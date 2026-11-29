@@ -159,6 +159,17 @@ void main() {
       );
     });
 
+    test('pesan jaringan menjelaskan draf tersimpan dan retry manual', () {
+      expect(
+        pesanGagalKirim(
+          fb('unavailable'),
+          saatUpload: false,
+          draftTersimpan: true,
+        ),
+        '$koneksi Draf tersimpan di perangkat; tekan Coba lagi setelah koneksi pulih.',
+      );
+    });
+
     test('permission-denied dan sesi', () {
       expect(
         pesanGagalKirim(fb('permission-denied'), saatUpload: false),

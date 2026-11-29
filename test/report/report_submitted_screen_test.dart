@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 import 'package:sifasilitas/models/report_models.dart';
-import 'package:sifasilitas/screens/home/pelapor_home.dart';
 import 'package:sifasilitas/screens/report/category_section.dart';
 import 'package:sifasilitas/screens/report/report_submitted_screen.dart';
-import 'package:sifasilitas/widgets/pelapor_bottom_nav_bar.dart';
+import 'package:sifasilitas/screens/tracking/report_chat_screen.dart';
+import 'package:sifasilitas/screens/tracking/report_tracking_screen.dart';
+import 'package:sifasilitas/services/report_repository.dart';
 
 const _user = AppUser(
   uid: 'u1',
@@ -28,6 +30,29 @@ const _proyektor = FacilityCategory(
   namaObjek: 'Proyektor & Layar Presentasi',
   prioritasDefault: 'tinggi',
   targetSlaJam: 4,
+);
+
+const _trackingReport = Report(
+  id: 'rep1',
+  ticketNumber: 'SF-20261128-AB12',
+  reporterUid: 'u1',
+  reporterName: 'Pelapor Uji',
+  reporterSubRole: 'mahasiswa',
+  locationId: 'loc_gda_201',
+  kodeRuangan: 'QR-GDA-201',
+  namaGedung: 'Gedung A',
+  namaRuangan: 'Ruang Kuliah A-201',
+  categoryId: 'cat_proyektor',
+  namaObjek: 'Proyektor & Layar Presentasi',
+  prioritas: 'tinggi',
+  prioritasRank: 2,
+  targetSlaJam: 4,
+  deskripsi: 'Proyektor tidak menyala.',
+  fotoSebelumUrl: '',
+  status: ReportStatus.reported,
+  upvotesCount: 1,
+  supporterUids: ['u1'],
+  confirmedByReporter: false,
 );
 
 const _tiketBaru = {
@@ -60,22 +85,25 @@ void main() {
     String prioritas = 'darurat',
   }) async {
     await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: TextButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => ReportSubmittedScreen(
-                    result: result,
-                    user: _user,
-                    location: _gda201,
-                    category: _proyektor,
-                    prioritas: prioritas,
+      Provider<ReportRepository>.value(
+        value: _SubmittedReportRepository(),
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => ReportSubmittedScreen(
+                      result: result,
+                      user: _user,
+                      location: _gda201,
+                      category: _proyektor,
+                      prioritas: prioritas,
+                    ),
                   ),
                 ),
+                child: const Text('beranda palsu'),
               ),
-              child: const Text('beranda palsu'),
             ),
           ),
         ),
@@ -116,6 +144,21 @@ void main() {
     expect(find.text('Target penanganan'), findsNothing);
   });
 
+  testWidgets('hasil laporan gabungan membuka chat pada tiket yang ada', (
+    tester,
+  ) async {
+    await pumpHasil(tester, _digabung);
+
+    final chatButton = find.text('Chat Admin tentang tiket ini');
+    expect(chatButton, findsOneWidget);
+    await tester.ensureVisible(chatButton);
+    await tester.tap(chatButton);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ReportChatScreen), findsOneWidget);
+    expect(find.text('#SF-20261127-ZZ99'), findsOneWidget);
+  });
+
   testWidgets('sudah mendukung: tidak ada perubahan', (tester) async {
     await pumpHasil(tester, _sudahMendukung);
 
@@ -151,7 +194,7 @@ void main() {
     expect(find.text('beranda palsu'), findsOneWidget);
   });
 
-  testWidgets('Lihat status laporan membuka beranda pelapor tab Riwayat', (
+  testWidgets('Lihat status laporan membuka tracking tiket yang dikirim', (
     tester,
   ) async {
     await pumpHasil(tester, _tiketBaru);
@@ -161,10 +204,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(ReportSubmittedScreen), findsNothing);
-    final home = tester.widget<PelaporHome>(find.byType(PelaporHome));
-    expect(home.initialTab, PelaporTab.riwayat);
+    expect(find.byType(ReportTrackingScreen), findsOneWidget);
+    expect(find.text('#SF-20261128-AB12'), findsOneWidget);
+    expect(find.text('Progres Penanganan'), findsOneWidget);
 
-    // Back dari Riwayat kembali ke halaman pertama.
+    // Back dari tracking kembali ke halaman pertama, bukan layar sukses.
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('beranda palsu'), findsOneWidget);
@@ -179,4 +223,27 @@ void main() {
 
     expect(tester.takeException(), isNull);
   });
+}
+
+class _SubmittedReportRepository implements ReportRepository {
+  @override
+  Stream<Report?> watchReport(String id) =>
+      Stream.value(id == _trackingReport.id ? _trackingReport : null);
+
+  @override
+  Stream<List<ReportLog>> watchLogs(String reportId) =>
+      Stream.value(const <ReportLog>[]);
+
+  @override
+  Stream<List<ReportChatMessage>> watchChatMessages(String reportId) =>
+      Stream.value(const <ReportChatMessage>[]);
+
+  @override
+  Future<void> markChatRead({
+    required String reportId,
+    required String readerUid,
+  }) async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

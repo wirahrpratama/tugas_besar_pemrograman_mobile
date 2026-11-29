@@ -9,6 +9,7 @@ import '../../theme/app_spacing.dart';
 import '../../widgets/app_top_bar.dart';
 import '../../widgets/report_photo.dart';
 import '../../widgets/seed_master_data_button.dart';
+import '../tracking/report_chat_screen.dart';
 
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key, required this.user});
@@ -173,6 +174,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                           child: _AdminReportCard(
                             report: report,
                             actorUid: widget.user.uid,
+                            user: widget.user,
                           ),
                         ),
                   ],
@@ -264,7 +266,10 @@ class _AdminWelcomeCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.primaryDark,
                     borderRadius: BorderRadius.circular(20),
@@ -524,10 +529,15 @@ class _FilterDropdown<T> extends StatelessWidget {
 }
 
 class _AdminReportCard extends StatelessWidget {
-  const _AdminReportCard({required this.report, required this.actorUid});
+  const _AdminReportCard({
+    required this.report,
+    required this.actorUid,
+    required this.user,
+  });
 
   final Report report;
   final String actorUid;
+  final AppUser user;
 
   @override
   Widget build(BuildContext context) {
@@ -569,12 +579,152 @@ class _AdminReportCard extends StatelessWidget {
             'Pelapor: ${report.reporterName} · ${report.upvotesCount} upvote',
             style: Theme.of(context).textTheme.bodySmall,
           ),
+          if (report.status == ReportStatus.resolved &&
+              report.confirmedByReporter) ...[
+            const SizedBox(height: AppSpacing.md),
+            _AdminReportFeedback(
+              report: report,
+              repository: context.read<ReportRepository>(),
+            ),
+          ],
           const SizedBox(height: AppSpacing.md),
+          OutlinedButton.icon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => ReportChatScreen(report: report, user: user),
+              ),
+            ),
+            icon: const Icon(Icons.chat_bubble_outline_rounded),
+            label: const Text('Chat Pelapor'),
+          ),
+          const SizedBox(height: AppSpacing.sm),
           _AdminActions(report: report, actorUid: actorUid),
         ],
       ),
     );
   }
+}
+
+class _AdminReportFeedback extends StatelessWidget {
+  const _AdminReportFeedback({
+    required this.report,
+    required this.repository,
+  });
+
+  final Report report;
+  final ReportRepository repository;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return StreamBuilder<ReportFeedback?>(
+      stream: repository.watchReportFeedback(report.id, report.reporterUid),
+      builder: (context, snapshot) {
+        Widget content;
+        if (snapshot.hasError) {
+          content = Text(
+            'Penilaian gagal dimuat. Periksa koneksi lalu buka tiket lagi.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: AppColors.danger,
+            ),
+          );
+        } else if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
+          content = const LinearProgressIndicator();
+        } else {
+          final feedback = snapshot.data;
+          if (feedback == null) {
+            content = Text(
+              'Pelapor belum mengirim penilaian.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.muted,
+              ),
+            );
+          } else {
+            content = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    ...List<Widget>.generate(
+                      5,
+                      (index) => Icon(
+                        index < feedback.rating
+                            ? Icons.star_rounded
+                            : Icons.star_outline_rounded,
+                        color: AppColors.warning,
+                        size: 18,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    Text(
+                      '${feedback.rating}/5',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: AppColors.ink,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  feedback.comment.isEmpty
+                      ? 'Tidak ada komentar.'
+                      : feedback.comment,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppColors.ink,
+                  ),
+                ),
+                if (feedback.createdAt case final createdAt?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.xs),
+                    child: Text(
+                      'Dikirim ${_formatFeedbackDate(createdAt)}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          }
+        }
+
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(AppSpacing.md),
+          decoration: BoxDecoration(
+            color: AppColors.surfaceVariant,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Umpan balik Pelapor',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: AppColors.ink,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              content,
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+String _formatFeedbackDate(DateTime dateTime) {
+  final local = dateTime.toLocal();
+  final day = local.day.toString().padLeft(2, '0');
+  final month = local.month.toString().padLeft(2, '0');
+  final hour = local.hour.toString().padLeft(2, '0');
+  final minute = local.minute.toString().padLeft(2, '0');
+  return '$day/$month/${local.year} $hour:$minute';
 }
 
 class _StatusAndPriority extends StatelessWidget {

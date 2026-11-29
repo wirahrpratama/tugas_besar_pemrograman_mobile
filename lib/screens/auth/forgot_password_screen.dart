@@ -6,6 +6,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
 import '../../utils/validators.dart';
 import '../../widgets/loading_button.dart';
+import '../../widgets/app_top_bar.dart';
 import 'auth_scaffold.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
@@ -58,7 +59,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AuthScaffold(
-      appBar: AppBar(title: const Text('Lupa Password')),
+      appBar: const AppTopBar(title: 'Lupa Password'),
       child: Form(
         key: _formKey,
         child: Column(
@@ -120,15 +121,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               ),
               child: Column(
                 children: [
-                  _StepRow(
-                    number: 1,
-                    text: 'Masukkan email yang terdaftar',
-                  ),
+                  _StepRow(number: 1, text: 'Masukkan email yang terdaftar'),
                   const SizedBox(height: AppSpacing.sm),
-                  _StepRow(
-                    number: 2,
-                    text: 'Cek kotak masuk atau folder spam',
-                  ),
+                  _StepRow(number: 2, text: 'Cek kotak masuk atau folder spam'),
                   const SizedBox(height: AppSpacing.sm),
                   _StepRow(
                     number: 3,
@@ -215,11 +210,7 @@ class _StepRow extends StatelessWidget {
         Expanded(
           child: Text(
             text,
-            style: TextStyle(
-              fontSize: 13,
-              color: AppColors.ink,
-              height: 1.4,
-            ),
+            style: TextStyle(fontSize: 13, color: AppColors.ink, height: 1.4),
           ),
         ),
       ],

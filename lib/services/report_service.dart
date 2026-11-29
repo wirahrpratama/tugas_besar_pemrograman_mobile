@@ -34,6 +34,10 @@ class ReportService {
   /// reported -> verified -> assigned -> in_progress -> resolved
   /// serta resolved -> in_progress (hanya lewat [confirmResolution]).
   static bool isValidTransition(ReportStatus current, ReportStatus next) {
+    if (current == ReportStatus.reported &&
+        next == ReportStatus.cancelled) {
+      return true;
+    }
     if (next == ReportStatus.rejected &&
         (current == ReportStatus.reported || current == ReportStatus.verified)) {
       return true;
@@ -50,8 +54,14 @@ class ReportService {
       case ReportStatus.resolved:
         return next == ReportStatus.inProgress;
       case ReportStatus.rejected:
+      case ReportStatus.cancelled:
         return false;
     }
+  }
+
+  static List<String> _stringList(dynamic value) {
+    if (value is! Iterable) return const <String>[];
+    return value.whereType<String>().toList();
   }
 
   /// Tabel peran perubahan status lewat [updateReportStatus]:
@@ -80,6 +90,7 @@ class ReportService {
             currentAssignedUid.isNotEmpty &&
             currentAssignedUid == actorUid;
       case ReportStatus.reported:
+      case ReportStatus.cancelled:
         return false;
     }
   }
@@ -395,6 +406,92 @@ class ReportService {
         'status_lama': currentStatus.value,
         'status_baru': newStatus.value,
         'catatan': catatan,
+        'created_at': FieldValue.serverTimestamp(),
+      });
+    });
+  }
+
+  static bool canReporterCancel({
+    required ReportStatus status,
+    required String reporterUid,
+    required String actorUid,
+    required List<String> supporterUids,
+    required int upvotesCount,
+  }) {
+    return status == ReportStatus.reported &&
+        reporterUid == actorUid &&
+        upvotesCount == 1 &&
+        supporterUids.length == 1 &&
+        supporterUids.single == actorUid;
+  }
+
+  /// Membatalkan laporan yang belum diverifikasi dan belum didukung pengguna lain.
+  Future<void> cancelUnverifiedReport({
+    required String reportId,
+    required String reporterUid,
+    String? reason,
+  }) async {
+    final reportRef = _db.collection('reports').doc(reportId);
+    final logRef = reportRef.collection('logs').doc();
+    final trimmedReason = reason?.trim() ?? '';
+    if (trimmedReason.length > 500) {
+      throw ArgumentError.value(
+        reason,
+        'reason',
+        'Alasan maksimal 500 karakter.',
+      );
+    }
+
+    await _db.runTransaction((transaction) async {
+      final reportSnap = await transaction.get(reportRef);
+      final data = reportSnap.data();
+      if (!reportSnap.exists || data == null) {
+        throw StateError('Laporan tidak ditemukan.');
+      }
+
+      final reporterId = (data['reporter_uid'] ?? '').toString();
+      final status = ReportStatus.fromString(
+        (data['status'] ?? 'reported').toString(),
+      );
+      final supporterUids = _stringList(data['supporter_uids']);
+      final upvotesCount = (data['upvotes_count'] as num?)?.toInt() ?? 1;
+      if (!canReporterCancel(
+        status: status,
+        reporterUid: reporterId,
+        actorUid: reporterUid,
+        supporterUids: supporterUids,
+        upvotesCount: upvotesCount,
+      )) {
+        throw StateError(
+          'Laporan hanya dapat dibatalkan oleh pelapor asli sebelum diverifikasi '
+          'dan sebelum didukung pengguna lain.',
+        );
+      }
+
+      final locationId = (data['location_id'] ?? '').toString();
+      final categoryId = (data['category_id'] ?? '').toString();
+      final lockRef = _db
+          .collection('active_tickets')
+          .doc(activeTicketKey(locationId, categoryId));
+      final lockSnap = await transaction.get(lockRef);
+      final shouldDeleteLock =
+          lockSnap.exists && lockSnap.data()?['report_id'] == reportId;
+
+      transaction.update(reportRef, {
+        'status': ReportStatus.cancelled.value,
+        'updated_at': FieldValue.serverTimestamp(),
+        'cancelled_at': FieldValue.serverTimestamp(),
+      });
+      if (shouldDeleteLock) transaction.delete(lockRef);
+      transaction.set(logRef, {
+        'actor_uid': reporterUid,
+        'actor_nama': (data['reporter_name'] ?? '').toString(),
+        'actor_role': UserRole.pelapor.name,
+        'status_lama': ReportStatus.reported.value,
+        'status_baru': ReportStatus.cancelled.value,
+        'catatan': trimmedReason.isEmpty
+            ? 'Laporan dibatalkan oleh pelapor sebelum diverifikasi.'
+            : trimmedReason,
         'created_at': FieldValue.serverTimestamp(),
       });
     });

@@ -106,17 +106,23 @@ String? prioritasUntukDikirim(
 /// `ReportService.submitReport`. Menerima `Object` (bukan `Exception`) karena
 /// `uploadPhoto` juga melempar `StateError`/`ArgumentError`, yang di Dart
 /// termasuk *Error*, bukan *Exception*.
-String pesanGagalKirim(Object error, {required bool saatUpload}) {
+String pesanGagalKirim(
+  Object error, {
+  required bool saatUpload,
+  bool draftTersimpan = false,
+}) {
   const koneksi =
       'Tidak dapat terhubung ke server. Periksa koneksi internet lalu coba '
       'lagi.';
   const sesi = 'Sesi masuk berakhir. Silakan masuk lagi.';
 
-  if (error is TimeoutException || error is SocketException) return koneksi;
+  if (error is TimeoutException || error is SocketException) {
+    return _pesanKoneksi(koneksi, draftTersimpan);
+  }
   if (error is FirebaseException) {
     switch (error.code) {
       case 'unavailable' || 'network-request-failed' || 'deadline-exceeded':
-        return koneksi;
+        return _pesanKoneksi(koneksi, draftTersimpan);
       case 'permission-denied':
         return 'Akses ditolak server. Coba keluar lalu masuk lagi.';
       case 'unauthenticated':
@@ -141,6 +147,11 @@ String pesanGagalKirim(Object error, {required bool saatUpload}) {
   return saatUpload
       ? 'Gagal mengunggah foto. Coba lagi.'
       : 'Gagal mengirim laporan. Coba lagi.';
+}
+
+String _pesanKoneksi(String pesan, bool draftTersimpan) {
+  if (!draftTersimpan) return pesan;
+  return '$pesan Draf tersimpan di perangkat; tekan Coba lagi setelah koneksi pulih.';
 }
 
 /// Tiga kemungkinan hasil `ReportService.submitReport`.

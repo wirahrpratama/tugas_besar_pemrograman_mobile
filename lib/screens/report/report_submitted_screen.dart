@@ -4,8 +4,8 @@ import '../../models/report_models.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_top_bar.dart';
-import '../../widgets/pelapor_bottom_nav_bar.dart' show PelaporTab;
-import '../home/pelapor_home.dart';
+import '../tracking/report_chat_screen.dart';
+import '../tracking/report_tracking_screen.dart';
 import 'category_section.dart' show PriorityChip;
 import 'report_form_logic.dart';
 import 'report_section_header.dart';
@@ -38,16 +38,43 @@ class ReportSubmittedScreen extends StatelessWidget {
     Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
-  /// Sementara layar detail tiket (milik Rafi, `lib/screens/tracking/`) belum
-  /// ada: buka tab Riwayat beranda pelapor, yang menampilkan status laporan.
-  /// Bila layar detail sudah ada, cukup buka detail dengan
-  /// `result['report_id']`.
   void _lihatStatus(BuildContext context) {
+    final reportId = result['report_id']?.toString().trim();
+    if (reportId == null || reportId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'ID laporan tidak tersedia. Buka Riwayat untuk melihat status.',
+          ),
+        ),
+      );
+      return;
+    }
+
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
-        builder: (_) => PelaporHome(user: user, initialTab: PelaporTab.riwayat),
+        builder: (_) => ReportTrackingScreen(reportId: reportId, user: user),
       ),
       (route) => route.isFirst,
+    );
+  }
+
+  void _chatAdmin(BuildContext context) {
+    final reportId = result['report_id']?.toString().trim();
+    if (reportId == null || reportId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('ID laporan tidak tersedia untuk chat.')),
+      );
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ReportChatScreen(
+          reportId: reportId,
+          ticketNumber: result['ticket_number']?.toString(),
+          user: user,
+        ),
+      ),
     );
   }
 
@@ -100,6 +127,14 @@ class ReportSubmittedScreen extends StatelessWidget {
                   onPressed: () => _lihatStatus(context),
                 ),
                 const SizedBox(height: AppSpacing.sm),
+                if (varian == VarianHasil.digabung) ...[
+                  AppButton(
+                    variant: AppButtonVariant.outline,
+                    label: 'Chat Admin tentang tiket ini',
+                    onPressed: () => _chatAdmin(context),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
                 AppButton(
                   variant: AppButtonVariant.outline,
                   label: 'Kembali ke beranda',

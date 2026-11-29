@@ -21,14 +21,15 @@ enum UserRole {
   }
 }
 
-/// 5 Status resmi sesuai Slide Opsi 5 (+ rejected jika laporan tidak valid)
+/// Status resmi laporan, termasuk penolakan Admin dan pembatalan Pelapor.
 enum ReportStatus {
   reported,
   verified,
   assigned,
   inProgress,
   resolved,
-  rejected;
+  rejected,
+  cancelled;
 
   String get value {
     switch (this) {
@@ -44,6 +45,8 @@ enum ReportStatus {
         return 'resolved';
       case ReportStatus.rejected:
         return 'rejected';
+      case ReportStatus.cancelled:
+        return 'cancelled';
     }
   }
 
@@ -61,6 +64,8 @@ enum ReportStatus {
         return 'Resolved (Selesai Diperbaiki)';
       case ReportStatus.rejected:
         return 'Rejected (Ditolak)';
+      case ReportStatus.cancelled:
+        return 'Cancelled (Dibatalkan Pelapor)';
     }
   }
 
@@ -76,6 +81,8 @@ enum ReportStatus {
         return ReportStatus.resolved;
       case 'rejected':
         return ReportStatus.rejected;
+      case 'cancelled':
+        return ReportStatus.cancelled;
       default:
         return ReportStatus.reported;
     }
@@ -155,14 +162,14 @@ class AppUser {
   }
 
   Map<String, dynamic> toMap() => {
-        'nama': nama,
-        'identity_number': identityNumber,
-        'email': email,
-        'sub_role': subRole,
-        'role': role.name,
-        if (photoUrl != null) 'photo_url': photoUrl,
-        if (pendingEmail != null) 'pending_email': pendingEmail,
-      };
+    'nama': nama,
+    'identity_number': identityNumber,
+    'email': email,
+    'sub_role': subRole,
+    'role': role.name,
+    if (photoUrl != null) 'photo_url': photoUrl,
+    if (pendingEmail != null) 'pending_email': pendingEmail,
+  };
 }
 
 class CampusLocation {
@@ -195,12 +202,12 @@ class CampusLocation {
   }
 
   Map<String, dynamic> toMap() => {
-        'id': id,
-        'kode_ruangan': kodeRuangan,
-        'nama_gedung': namaGedung,
-        'nama_ruangan': namaRuangan,
-        'lantai': lantai,
-      };
+    'id': id,
+    'kode_ruangan': kodeRuangan,
+    'nama_gedung': namaGedung,
+    'nama_ruangan': namaRuangan,
+    'lantai': lantai,
+  };
 }
 
 class FacilityCategory {
@@ -230,11 +237,11 @@ class FacilityCategory {
   }
 
   Map<String, dynamic> toMap() => {
-        'id': id,
-        'nama_objek': namaObjek,
-        'prioritas_default': prioritasDefault,
-        'target_sla_jam': targetSlaJam,
-      };
+    'id': id,
+    'nama_objek': namaObjek,
+    'prioritas_default': prioritasDefault,
+    'target_sla_jam': targetSlaJam,
+  };
 }
 
 class Report {
@@ -336,12 +343,15 @@ class Report {
       namaObjek: (data['nama_objek'] ?? '').toString(),
       prioritas: prioritas,
       prioritasRank:
-          (data['prioritas_rank'] as num?)?.toInt() ?? priorityRankFor(prioritas),
+          (data['prioritas_rank'] as num?)?.toInt() ??
+          priorityRankFor(prioritas),
       targetSlaJam: (data['target_sla_jam'] as num?)?.toInt() ?? 12,
       deskripsi: (data['deskripsi'] ?? '').toString(),
       fotoSebelumUrl: (data['foto_sebelum_url'] ?? '').toString(),
       fotoSesudahUrl: _nullableString(data['foto_sesudah_url']),
-      status: ReportStatus.fromString((data['status'] ?? 'reported').toString()),
+      status: ReportStatus.fromString(
+        (data['status'] ?? 'reported').toString(),
+      ),
       assignedTeknisiUid: _nullableString(data['assigned_teknisi_uid']),
       assignedTeknisiNama: _nullableString(data['assigned_teknisi_nama']),
       upvotesCount: (data['upvotes_count'] as num?)?.toInt() ?? 1,
@@ -354,35 +364,34 @@ class Report {
   }
 
   Map<String, dynamic> toMap() => {
-        'ticket_number': ticketNumber,
-        'reporter_uid': reporterUid,
-        'reporter_name': reporterName,
-        'reporter_sub_role': reporterSubRole,
-        'location_id': locationId,
-        'kode_ruangan': kodeRuangan,
-        'nama_gedung': namaGedung,
-        'nama_ruangan': namaRuangan,
-        'category_id': categoryId,
-        'nama_objek': namaObjek,
-        'prioritas': prioritas,
-        'prioritas_rank': prioritasRank,
-        'target_sla_jam': targetSlaJam,
-        'deskripsi': deskripsi,
-        'foto_sebelum_url': fotoSebelumUrl,
-        'foto_sesudah_url': fotoSesudahUrl,
-        'status': status.value,
-        'assigned_teknisi_uid': assignedTeknisiUid,
-        'assigned_teknisi_nama': assignedTeknisiNama,
-        'upvotes_count': upvotesCount,
-        'supporter_uids': List<String>.from(supporterUids),
-        'confirmed_by_reporter': confirmedByReporter,
-        'created_at':
-            createdAt != null ? Timestamp.fromDate(createdAt!) : null,
-        'sla_deadline':
-            slaDeadline != null ? Timestamp.fromDate(slaDeadline!) : null,
-        'updated_at':
-            updatedAt != null ? Timestamp.fromDate(updatedAt!) : null,
-      };
+    'ticket_number': ticketNumber,
+    'reporter_uid': reporterUid,
+    'reporter_name': reporterName,
+    'reporter_sub_role': reporterSubRole,
+    'location_id': locationId,
+    'kode_ruangan': kodeRuangan,
+    'nama_gedung': namaGedung,
+    'nama_ruangan': namaRuangan,
+    'category_id': categoryId,
+    'nama_objek': namaObjek,
+    'prioritas': prioritas,
+    'prioritas_rank': prioritasRank,
+    'target_sla_jam': targetSlaJam,
+    'deskripsi': deskripsi,
+    'foto_sebelum_url': fotoSebelumUrl,
+    'foto_sesudah_url': fotoSesudahUrl,
+    'status': status.value,
+    'assigned_teknisi_uid': assignedTeknisiUid,
+    'assigned_teknisi_nama': assignedTeknisiNama,
+    'upvotes_count': upvotesCount,
+    'supporter_uids': List<String>.from(supporterUids),
+    'confirmed_by_reporter': confirmedByReporter,
+    'created_at': createdAt != null ? Timestamp.fromDate(createdAt!) : null,
+    'sla_deadline': slaDeadline != null
+        ? Timestamp.fromDate(slaDeadline!)
+        : null,
+    'updated_at': updatedAt != null ? Timestamp.fromDate(updatedAt!) : null,
+  };
 }
 
 class ReportLog {
@@ -416,25 +425,108 @@ class ReportLog {
       id: id,
       actorUid: (data['actor_uid'] ?? '').toString(),
       actorNama: (data['actor_nama'] ?? '').toString(),
-      actorRole: UserRole.fromString((data['actor_role'] ?? 'pelapor').toString()),
+      actorRole: UserRole.fromString(
+        (data['actor_role'] ?? 'pelapor').toString(),
+      ),
       statusLama: rawOld != null ? ReportStatus.fromString(rawOld) : null,
-      statusBaru:
-          ReportStatus.fromString((data['status_baru'] ?? 'reported').toString()),
+      statusBaru: ReportStatus.fromString(
+        (data['status_baru'] ?? 'reported').toString(),
+      ),
       catatan: (data['catatan'] ?? '').toString(),
       createdAt: _parseDateTime(data['created_at']),
     );
   }
 
   Map<String, dynamic> toMap() => {
-        'actor_uid': actorUid,
-        'actor_nama': actorNama,
-        'actor_role': actorRole.name,
-        'status_lama': statusLama?.value,
-        'status_baru': statusBaru.value,
-        'catatan': catatan,
-        'created_at':
-            createdAt != null ? Timestamp.fromDate(createdAt!) : null,
-      };
+    'actor_uid': actorUid,
+    'actor_nama': actorNama,
+    'actor_role': actorRole.name,
+    'status_lama': statusLama?.value,
+    'status_baru': statusBaru.value,
+    'catatan': catatan,
+    'created_at': createdAt != null ? Timestamp.fromDate(createdAt!) : null,
+  };
+}
+
+class ReportChatMessage {
+  final String id;
+  final String senderUid;
+  final String senderName;
+  final UserRole senderRole;
+  final String text;
+  final String? photoRef;
+  final DateTime? createdAt;
+
+  const ReportChatMessage({
+    required this.id,
+    required this.senderUid,
+    required this.senderName,
+    required this.senderRole,
+    required this.text,
+    this.photoRef,
+    this.createdAt,
+  });
+
+  factory ReportChatMessage.fromDoc(
+    DocumentSnapshot<Map<String, dynamic>> doc,
+  ) {
+    return ReportChatMessage.fromMap(
+      doc.id,
+      _requireDocData(doc, 'pesan chat'),
+    );
+  }
+
+  factory ReportChatMessage.fromMap(String id, Map<String, dynamic> data) {
+    return ReportChatMessage(
+      id: id,
+      senderUid: (data['sender_uid'] ?? '').toString(),
+      senderName: (data['sender_name'] ?? '').toString(),
+      senderRole: UserRole.fromString(
+        (data['sender_role'] ?? 'pelapor').toString(),
+      ),
+      text: (data['text'] ?? '').toString(),
+      photoRef: _nullableString(data['photo_ref']),
+      createdAt: _parseDateTime(data['created_at']),
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+    'sender_uid': senderUid,
+    'sender_name': senderName,
+    'sender_role': senderRole.name,
+    'text': text,
+    if (photoRef != null) 'photo_ref': photoRef,
+    'created_at': createdAt != null ? Timestamp.fromDate(createdAt!) : null,
+  };
+}
+
+class ReportFeedback {
+  final String reporterUid;
+  final int rating;
+  final String comment;
+  final DateTime? createdAt;
+
+  const ReportFeedback({
+    required this.reporterUid,
+    required this.rating,
+    required this.comment,
+    this.createdAt,
+  });
+
+  factory ReportFeedback.fromDoc(
+    DocumentSnapshot<Map<String, dynamic>> doc,
+  ) {
+    return ReportFeedback.fromMap(_requireDocData(doc, 'umpan balik laporan'));
+  }
+
+  factory ReportFeedback.fromMap(Map<String, dynamic> data) {
+    return ReportFeedback(
+      reporterUid: (data['reporter_uid'] ?? '').toString(),
+      rating: (data['rating'] as num?)?.toInt() ?? 0,
+      comment: (data['comment'] ?? '').toString(),
+      createdAt: _parseDateTime(data['created_at']),
+    );
+  }
 }
 
 class Supporter {
@@ -442,11 +534,7 @@ class Supporter {
   final String nama;
   final DateTime? createdAt;
 
-  const Supporter({
-    required this.userUid,
-    required this.nama,
-    this.createdAt,
-  });
+  const Supporter({required this.userUid, required this.nama, this.createdAt});
 
   factory Supporter.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     return Supporter.fromMap(doc.id, _requireDocData(doc, 'pendukung'));
@@ -462,9 +550,8 @@ class Supporter {
   }
 
   Map<String, dynamic> toMap() => {
-        'user_uid': userUid,
-        'nama': nama,
-        'created_at':
-            createdAt != null ? Timestamp.fromDate(createdAt!) : null,
-      };
+    'user_uid': userUid,
+    'nama': nama,
+    'created_at': createdAt != null ? Timestamp.fromDate(createdAt!) : null,
+  };
 }

@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sifasilitas/models/report_models.dart';
 import 'package:sifasilitas/screens/report/create_report_screen.dart';
 import 'package:sifasilitas/screens/report/report_submitted_screen.dart';
@@ -69,10 +71,21 @@ void main() {
   late FakeAiClassifier ai;
   late FakePhotoStore photos;
   late FakeReportService service;
+  late Directory draftRoot;
 
-  setUp(() {
-    // Path tidak harus ada: pratinjau gagal dimuat ditangani errorBuilder.
-    picker = FakeImagePicker()..hasil = XFile('/tmp/sifasilitas_uji.jpg');
+  String savedDraftPhotoPath() =>
+      '${draftRoot.path}${Platform.pathSeparator}picked-photo.jpg';
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    draftRoot = await Directory.systemTemp.createTemp('sifasilitas-draft-');
+    addTearDown(() => draftRoot.delete(recursive: true));
+    final pickedPhoto = File(
+      '${draftRoot.path}${Platform.pathSeparator}picked-photo.jpg',
+    );
+    await pickedPhoto.writeAsBytes([1, 2, 3]);
+    // File uji minimal cukup untuk memeriksa penyimpanan salinan draf.
+    picker = FakeImagePicker()..hasil = XFile(pickedPhoto.path);
     repo = FakeReportRepository()
       ..categories = const [_lampu, _proyektor, _toilet];
     ai = FakeAiClassifier();
@@ -81,7 +94,10 @@ void main() {
   });
 
   /// Form dibuka dari halaman awal ("pemindai" palsu), supaya pop bisa diuji.
-  Future<void> pumpForm(WidgetTester tester) async {
+  Future<void> pumpForm(
+    WidgetTester tester, {
+    String? initialCategoryId,
+  }) async {
     await tester.pumpWidget(
       MultiProvider(
         providers: [
@@ -97,9 +113,16 @@ void main() {
               body: TextButton(
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute(
-                    builder: (_) => const CreateReportScreen(
+                    builder: (_) => CreateReportScreen(
                       user: _user,
                       location: _gda201,
+                      initialCategoryId: initialCategoryId,
+                      draftDirectoryProvider: () async => draftRoot,
+                      draftPhotoFileSystem: DraftPhotoFileSystem(
+                        copy: (source, _) async => source,
+                        exists: (_) async => true,
+                        delete: (_) async {},
+                      ),
                     ),
                   ),
                 ),
@@ -163,6 +186,24 @@ void main() {
     expect(find.text('0/500'), findsOneWidget);
   });
 
+  testWidgets('kategori dari pintasan Beranda terpilih pada form', (
+    tester,
+  ) async {
+    final categories = StreamController<List<FacilityCategory>>();
+    repo.categoriesStream = categories.stream;
+    await pumpForm(tester, initialCategoryId: 'cat_lampu');
+
+    categories.add(const [_lampu, _proyektor, _toilet]);
+    await tester.pumpAndSettle();
+
+    final dropdown = tester.widget<DropdownButtonFormField<String>>(
+      find.byType(DropdownButtonFormField<String>),
+    );
+    expect(dropdown.initialValue, 'cat_lampu');
+    expect(find.text('Lampu'), findsOneWidget);
+    await categories.close();
+  });
+
   testWidgets('error belum tampil sebelum submit', (tester) async {
     await pumpForm(tester);
 
@@ -197,13 +238,22 @@ void main() {
   );
 
   testWidgets('foto + deskripsi valid membuka layar hasil', (tester) async {
-    await pumpForm(tester);
+    await pumpForm(tester, initialCategoryId: 'cat_lampu');
 
     await tapTombol(tester, 'Ambil foto');
+    expect(picker.sources, [ImageSource.camera]);
+    expect(tester.takeException(), isNull);
+    expect(find.text('Ambil ulang'), findsOneWidget);
+    expect(pratinjau(), findsOneWidget);
+    expect(find.text('Lampu'), findsOneWidget);
     await tester.enterText(deskripsi(), _valid);
     await selesaiMengetik(tester);
     await tapKirim(tester);
 
+    expect(find.text(_wajib), findsNothing);
+    expect(find.text(_fotoWajib), findsNothing);
+    expect(find.text(_kategoriWajib), findsNothing);
+    expect(service.calls, hasLength(1));
     expect(find.byType(ReportSubmittedScreen), findsOneWidget);
     expect(find.byType(CreateReportScreen), findsNothing);
   });
@@ -226,7 +276,7 @@ void main() {
 
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.text('Buang laporan ini?'), findsOneWidget);
+      expect(find.text('Simpan draf dan keluar?'), findsOneWidget);
 
       await tester.tap(find.text('Lanjut mengisi'));
       await tester.pumpAndSettle();
@@ -235,21 +285,30 @@ void main() {
     },
   );
 
-  testWidgets('back sistem saat terisi lalu Buang laporan menutup form', (
-    tester,
-  ) async {
-    await pumpForm(tester);
-    await tester.enterText(deskripsi(), _valid);
+  testWidgets(
+    'back sistem menyimpan draf dan draf dipulihkan saat dibuka lagi',
+    (tester) async {
+      await pumpForm(tester);
+      await tester.enterText(deskripsi(), _valid);
+      await tapTombol(tester, 'Ambil foto');
 
-    // Tombol back Android.
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Buang laporan'));
-    await tester.pumpAndSettle();
+      // Tombol back Android.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Simpan & keluar'));
+      await tester.pumpAndSettle();
 
-    expect(find.byType(CreateReportScreen), findsNothing);
-    expect(find.text('pemindai'), findsOneWidget);
-  });
+      expect(find.byType(CreateReportScreen), findsNothing);
+      expect(find.text('pemindai'), findsOneWidget);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('report_draft_u1_loc_gda_201'), contains(_valid));
+
+      await tester.tap(find.text('pemindai'));
+      await tester.pumpAndSettle();
+      expect(find.text(_valid), findsOneWidget);
+      expect(pratinjau(), findsOneWidget);
+    },
+  );
 
   testWidgets('Ubah lokasi kembali ke pemindai, lewat konfirmasi bila terisi', (
     tester,
@@ -265,7 +324,7 @@ void main() {
     await tester.enterText(deskripsi(), _valid);
     await tester.tap(find.text('Ubah'));
     await tester.pumpAndSettle();
-    expect(find.text('Buang laporan ini?'), findsOneWidget);
+    expect(find.text('Simpan draf dan keluar?'), findsOneWidget);
   });
 
   group('foto kerusakan', () {
@@ -346,7 +405,7 @@ void main() {
       await tapTombol(tester, 'Pilih dari galeri');
       expect(picker.sources, [ImageSource.camera]);
 
-      buka.complete(XFile('/tmp/sifasilitas_uji.jpg'));
+      buka.complete(XFile(picker.hasil!.path));
       await tester.pumpAndSettle();
       expect(pratinjau(), findsOneWidget);
     });
@@ -358,7 +417,7 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
 
-      expect(find.text('Buang laporan ini?'), findsOneWidget);
+      expect(find.text('Simpan draf dan keluar?'), findsOneWidget);
     });
   });
 
@@ -652,7 +711,7 @@ void main() {
 
       await tapKirim(tester);
 
-      expect(photos.uploads, ['/tmp/sifasilitas_uji.jpg']);
+      expect(photos.uploads, [savedDraftPhotoPath()]);
       final call = service.calls.single;
       expect(call.reporter.uid, 'u1');
       expect(call.location.id, 'loc_gda_201');
@@ -718,7 +777,11 @@ void main() {
       await isiLengkap(tester);
 
       await tapKirim(tester);
-      expect(find.text(koneksi), findsOneWidget);
+      expect(find.textContaining(koneksi), findsOneWidget);
+      expect(
+        find.textContaining('Draf tersimpan di perangkat'),
+        findsOneWidget,
+      );
       expect(find.text(_valid), findsOneWidget);
       expect(pratinjau(), findsOneWidget);
       expect(service.calls, isEmpty);
@@ -759,16 +822,17 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      picker.hasil = XFile('/tmp/sifasilitas_baru.jpg');
+      final newPhoto = File(
+        '${draftRoot.path}${Platform.pathSeparator}new-photo.jpg',
+      );
+      await newPhoto.writeAsBytes([4, 5, 6]);
+      picker.hasil = XFile(newPhoto.path);
       await tapTombol(tester, 'Ambil ulang');
       service.error = null;
       photos.ref = 'photo:uji2';
       await tapKirim(tester);
 
-      expect(photos.uploads, [
-        '/tmp/sifasilitas_uji.jpg',
-        '/tmp/sifasilitas_baru.jpg',
-      ]);
+      expect(photos.uploads, [savedDraftPhotoPath(), savedDraftPhotoPath()]);
       expect(service.calls.last.fotoSebelumUrl, 'photo:uji2');
     });
 
@@ -797,7 +861,11 @@ void main() {
       await tester.pump(const Duration(seconds: 31));
       await tester.pump();
 
-      expect(find.text(koneksi), findsOneWidget);
+      expect(find.textContaining(koneksi), findsOneWidget);
+      expect(
+        find.textContaining('Draf tersimpan di perangkat'),
+        findsOneWidget,
+      );
       expect(
         tester.widget<LoadingButton>(find.byType(LoadingButton)).loading,
         isFalse,

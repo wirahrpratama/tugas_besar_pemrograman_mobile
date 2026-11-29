@@ -11,15 +11,116 @@ import 'package:sifasilitas/services/photo_store.dart';
 import 'package:sifasilitas/services/report_repository.dart';
 
 final _tinyPngBytes = Uint8List.fromList(<int>[
-  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
-  0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
-  0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
-  0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
-  0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+  0x89,
+  0x50,
+  0x4E,
+  0x47,
+  0x0D,
+  0x0A,
+  0x1A,
+  0x0A,
+  0x00,
+  0x00,
+  0x00,
+  0x0D,
+  0x49,
+  0x48,
+  0x44,
+  0x52,
+  0x00,
+  0x00,
+  0x00,
+  0x01,
+  0x00,
+  0x00,
+  0x00,
+  0x01,
+  0x08,
+  0x06,
+  0x00,
+  0x00,
+  0x00,
+  0x1F,
+  0x15,
+  0xC4,
+  0x89,
+  0x00,
+  0x00,
+  0x00,
+  0x0A,
+  0x49,
+  0x44,
+  0x41,
+  0x54,
+  0x78,
+  0x9C,
+  0x63,
+  0x00,
+  0x01,
+  0x00,
+  0x00,
+  0x05,
+  0x00,
+  0x01,
+  0x0D,
+  0x0A,
+  0x2D,
+  0xB4,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x49,
+  0x45,
+  0x4E,
+  0x44,
+  0xAE,
+  0x42,
+  0x60,
+  0x82,
 ]);
 
 void main() {
+  testWidgets(
+    'profil Pelapor membuka ringkasan privasi dan bantuan hapus akun',
+    (tester) async {
+      const pelapor = AppUser(
+        uid: 'rep-1',
+        nama: 'Pelapor',
+        identityNumber: '241402053',
+        email: 'pelapor@email.com',
+        subRole: 'mahasiswa',
+        role: UserRole.pelapor,
+      );
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            Provider<AuthService>.value(value: _FakeAuthService(pelapor)),
+            Provider<ReportRepository>.value(value: _FakeReportRepo(const [])),
+          ],
+          child: const MaterialApp(home: ProfileScreen(uid: 'rep-1')),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Privasi & Data'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Privasi & Data'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Informasi penggunaan data'), findsOneWidget);
+      expect(find.text('Klasifikasi AI'), findsOneWidget);
+      expect(find.text('Minta penghapusan akun'), findsOneWidget);
+      expect(
+        find.textContaining('Akun dan data terkait tidak langsung terhapus'),
+        findsOneWidget,
+      );
+    },
+  );
+
   testWidgets('ProfileScreen menampilkan statistik dan ikon peran teknisi', (
     tester,
   ) async {
@@ -71,6 +172,35 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Gagal memuat profil'), findsOneWidget);
+  });
+
+  testWidgets('statistik laporan menampilkan error, bukan angka nol palsu', (
+    tester,
+  ) async {
+    const user = AppUser(
+      uid: 'tek-1',
+      nama: 'Budi Santoso',
+      identityNumber: '198801012015011001',
+      email: 'budi@email.com',
+      subRole: '',
+      role: UserRole.teknisi,
+    );
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          Provider<AuthService>.value(value: _FakeAuthService(user)),
+          Provider<ReportRepository>.value(
+            value: _FakeReportRepo(const [], error: StateError('offline')),
+          ),
+        ],
+        child: const MaterialApp(home: ProfileScreen(uid: 'tek-1')),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Statistik laporan gagal dimuat.'), findsOneWidget);
+    expect(find.text('0'), findsNothing);
+    expect(find.text('Coba lagi'), findsOneWidget);
   });
 
   testWidgets('ProfileScreen dapat mengajukan perubahan dan cek status email', (
@@ -309,13 +439,18 @@ class _FakePhotoStore implements PhotoStore {
 }
 
 class _FakeReportRepo implements ReportRepository {
-  _FakeReportRepo(this.reports);
+  _FakeReportRepo(this.reports, {this.error});
 
   final List<Report> reports;
+  final Object? error;
 
   @override
   Stream<List<Report>> watchReportsForTeknisi(String uid) =>
-      Stream.value(reports);
+      error == null ? Stream.value(reports) : Stream.error(error!);
+
+  @override
+  Stream<List<Report>> watchReportsForReporter(String uid) =>
+      error == null ? Stream.value(reports) : Stream.error(error!);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

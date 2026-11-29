@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sifasilitas/models/report_models.dart';
 import 'package:sifasilitas/screens/report/create_report_screen.dart';
 import 'package:sifasilitas/screens/report/scan_qr_screen.dart';
@@ -79,7 +80,10 @@ void main() {
   group('SelectLocationScreen', () {
     late FakeReportRepository repo;
 
-    setUp(() => repo = FakeReportRepository(locations: _semua));
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+      repo = FakeReportRepository(locations: _semua);
+    });
 
     /// Layar dibuka dari tombol di halaman awal, supaya hasil `pop` bisa
     /// ditangkap di [hasil].
@@ -250,6 +254,37 @@ void main() {
 
       expect(hasil, [_lab301]);
       expect(find.byType(SelectLocationScreen), findsNothing);
+    });
+
+    testWidgets('pencarian menemukan ruangan melalui nama atau kode', (
+      tester,
+    ) async {
+      await pumpScreen(tester);
+      await tester.enterText(find.byType(TextField), 'QR-LAB-301');
+      await tester.pumpAndSettle();
+
+      await pilih(tester, 'Gedung', 'Gedung Laboratorium');
+      await pilih(tester, 'Ruangan', 'Lab Komputer 301 · Lantai 3');
+      expect(find.text('Lab Komputer 301 · Lantai 3'), findsOneWidget);
+      expect(find.text('Ruang Kelas 201 · Lantai 2'), findsNothing);
+    });
+
+    testWidgets('lokasi terakhir tersedia sebagai pilihan cepat', (
+      tester,
+    ) async {
+      final hasil = await pumpScreen(tester);
+      await pilih(tester, 'Gedung', 'Gedung Laboratorium');
+      await pilih(tester, 'Ruangan', 'Lab Komputer 301 · Lantai 3');
+      await tester.tap(find.text('Lanjut buat laporan'));
+      await tester.pumpAndSettle();
+      expect(hasil, [_lab301]);
+
+      await tester.tap(find.text('buka'));
+      await tester.pumpAndSettle();
+      expect(find.text('Terakhir dipilih'), findsOneWidget);
+      await tester.tap(find.text('Terakhir dipilih'));
+      await tester.pumpAndSettle();
+      expect(hasil, [_lab301, _lab301]);
     });
 
     testWidgets('ruangan terpilih yang terhapus dari master dikosongkan', (

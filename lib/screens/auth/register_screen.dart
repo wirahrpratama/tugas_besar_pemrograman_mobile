@@ -7,6 +7,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
 import '../../utils/validators.dart';
 import '../../widgets/loading_button.dart';
+import '../../widgets/app_top_bar.dart';
 import 'auth_scaffold.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -98,7 +99,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
 
     return AuthScaffold(
-      appBar: AppBar(title: const Text('Daftar Akun')),
+      appBar: const AppTopBar(title: 'Daftar Akun'),
       child: Form(
         key: _formKey,
         child: AutofillGroup(
@@ -318,8 +319,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         labelText: 'Konfirmasi Password',
                         prefixIcon: Icon(Icons.lock_reset_outlined),
                       ),
-                      validator: (v) =>
-                          Validators.confirmPassword(v, _passwordController.text),
+                      validator: (v) => Validators.confirmPassword(
+                        v,
+                        _passwordController.text,
+                      ),
                     ),
                   ],
                 ),
@@ -382,8 +385,7 @@ class _RoleChip extends StatelessWidget {
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 11,
-                fontWeight:
-                    selected ? FontWeight.w700 : FontWeight.w500,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                 color: selected ? AppColors.primary : AppColors.muted,
               ),
             ),
@@ -429,12 +431,7 @@ class _SectionLabel extends StatelessWidget {
           ),
         ),
         const SizedBox(width: AppSpacing.sm),
-        Expanded(
-          child: Container(
-            height: 1,
-            color: color.withAlpha(40),
-          ),
-        ),
+        Expanded(child: Container(height: 1, color: color.withAlpha(40))),
       ],
     );
   }

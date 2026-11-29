@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/report_models.dart';
 import '../../services/report_repository.dart';
@@ -47,6 +48,7 @@ class SelectLocationScreen extends StatefulWidget {
 
 class _SelectLocationScreenState extends State<SelectLocationScreen> {
   final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _searchController;
 
   /// Pola pertemuan 09: error belum tampil sebelum pengguna menekan tombol;
   /// setelah submit gagal, error diperbarui setiap kali pilihan berubah.
@@ -59,11 +61,39 @@ class _SelectLocationScreenState extends State<SelectLocationScreen> {
 
   String? _gedung;
   String? _ruanganId;
+  String? _recentLocationId;
 
   @override
   void initState() {
     super.initState();
+    _searchController = TextEditingController()
+      ..addListener(() => setState(() {}));
     _locations = context.read<ReportRepository>().watchLocations();
+    _loadRecentLocation();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadRecentLocation() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final recentLocationId = prefs.getString(
+        'pelapor_recent_location_${widget.user.uid}',
+      );
+      if (mounted) setState(() => _recentLocationId = recentLocationId);
+    } on Exception {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Lokasi terakhir tidak dapat dimuat.'),
+          ),
+        );
+      }
+    }
   }
 
   void _muatUlang() {
@@ -72,12 +102,33 @@ class _SelectLocationScreenState extends State<SelectLocationScreen> {
     });
   }
 
-  void _lanjut(CampusLocation? terpilih) {
-    final valid = _formKey.currentState!.validate();
+  Future<void> _lanjut(
+    CampusLocation? terpilih, {
+    bool skipValidation = false,
+  }) async {
+    final valid = skipValidation || (_formKey.currentState?.validate() ?? false);
     if (!valid || terpilih == null) {
       setState(() => _autovalidateMode = AutovalidateMode.onUserInteraction);
       return;
     }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        'pelapor_recent_location_${widget.user.uid}',
+        terpilih.id,
+      );
+    } on Exception {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Ruangan dipilih, tetapi lokasi terakhir tidak dapat disimpan.',
+            ),
+          ),
+        );
+      }
+    }
+    if (!mounted) return;
     Navigator.of(context).pop(terpilih);
   }
 
@@ -144,18 +195,29 @@ class _SelectLocationScreenState extends State<SelectLocationScreen> {
 
   Widget _buildForm(List<CampusLocation> locations) {
     final theme = Theme.of(context);
-    final gedungList = daftarGedung(locations);
+    final query = _searchController.text.trim().toLowerCase();
+    final matchingLocations = query.isEmpty
+        ? locations
+        : locations.where((location) {
+            return location.namaGedung.toLowerCase().contains(query) ||
+                location.namaRuangan.toLowerCase().contains(query) ||
+                location.kodeRuangan.toLowerCase().contains(query);
+          }).toList();
+    final gedungList = daftarGedung(matchingLocations);
     // Data master bisa berubah saat layar terbuka. Pilihan yang sudah tidak
     // ada di daftar dianggap kosong, supaya dropdown tidak menerima nilai
     // tanpa item (assert "exactly one item").
     final gedung = gedungList.contains(_gedung) ? _gedung : null;
-    final ruanganList = ruanganDiGedung(locations, gedung);
+    final ruanganList = ruanganDiGedung(matchingLocations, gedung);
     // Bawaan DropdownButton = titleMedium (w600), lebih tebal dari teks input
     // di form lain; samakan ke bodyLarge.
     final dropdownStyle = theme.textTheme.bodyLarge?.copyWith(
       color: theme.colorScheme.onSurface,
     );
     final terpilih = ruanganList.where((l) => l.id == _ruanganId).firstOrNull;
+    final recentLocation = locations
+        .where((location) => location.id == _recentLocationId)
+        .firstOrNull;
 
     return SingleChildScrollView(
       padding: AppSpacing.paddingAllLg,
@@ -166,12 +228,57 @@ class _SelectLocationScreenState extends State<SelectLocationScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Pilih gedung, lalu ruangan tempat fasilitas yang rusak.',
+              'Cari dan pilih ruangan tempat fasilitas yang rusak.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
+            if (recentLocation != null) ...[
+              const SizedBox(height: AppSpacing.md),
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.history_rounded),
+                  title: const Text('Terakhir dipilih'),
+                  subtitle: Text(
+                    '${recentLocation.namaRuangan} · '
+                    '${recentLocation.namaGedung} · '
+                    '${recentLocation.kodeRuangan}',
+                  ),
+                  trailing: const Icon(Icons.arrow_forward_rounded),
+                  onTap: () => _lanjut(
+                    recentLocation,
+                    skipValidation: true,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: AppSpacing.xl),
+            TextField(
+              controller: _searchController,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                labelText: 'Cari gedung, ruangan, atau kode',
+                prefixIcon: const Icon(Icons.search_rounded),
+                suffixIcon: query.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Hapus pencarian',
+                        onPressed: _searchController.clear,
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            if (query.isNotEmpty && matchingLocations.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                child: Text(
+                  'Ruangan tidak ditemukan. Periksa nama atau kode ruangan.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ),
             // initialValue (bukan `value`, yang deprecated sejak Flutter
             // 3.33). Bila initialValue berubah, field ikut memperbarui nilainya.
             DropdownButtonFormField<String>(

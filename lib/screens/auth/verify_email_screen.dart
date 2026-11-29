@@ -7,6 +7,7 @@ import '../../services/auth_service.dart';
 import '../../theme/app_icon_size.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_button.dart';
+import '../../widgets/app_top_bar.dart';
 import '../../widgets/loading_button.dart';
 import 'auth_scaffold.dart';
 
@@ -102,7 +103,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
     final theme = Theme.of(context);
     final canResend = !_sending && _cooldownLeft <= 0;
     return AuthScaffold(
-      appBar: AppBar(title: const Text('Verifikasi Email')),
+      appBar: const AppTopBar(title: 'Verifikasi Email'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

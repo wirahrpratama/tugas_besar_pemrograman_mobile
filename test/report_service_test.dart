@@ -5,9 +5,7 @@ import 'package:sifasilitas/services/report_service.dart';
 
 // ignore: subtype_of_sealed_class
 class _FakeSnap<T extends Object?> extends Fake implements DocumentSnapshot<T> {
-  _FakeSnap(this.id, T? data)
-      : exists = data != null,
-        _data = data;
+  _FakeSnap(this.id, T? data) : exists = data != null, _data = data;
 
   @override
   final String id;
@@ -97,8 +95,9 @@ class _FakeTx extends Fake implements Transaction {
     DocumentReference<Object?> documentReference,
     Map<Object, Object?> data,
   ) {
-    final current =
-        Map<String, dynamic>.from(_store.docs[documentReference.path] ?? {});
+    final current = Map<String, dynamic>.from(
+      _store.docs[documentReference.path] ?? {},
+    );
     final casted = data.map((k, v) => MapEntry(k.toString(), v));
     current.addAll(casted);
     _store.docs[documentReference.path] = current;
@@ -136,12 +135,17 @@ void main() {
   group('ReportService.isValidTransition', () {
     // Satu-satunya transisi yang sah (current -> daftar next).
     const allowed = <ReportStatus, Set<ReportStatus>>{
-      ReportStatus.reported: {ReportStatus.verified, ReportStatus.rejected},
+      ReportStatus.reported: {
+        ReportStatus.verified,
+        ReportStatus.rejected,
+        ReportStatus.cancelled,
+      },
       ReportStatus.verified: {ReportStatus.assigned, ReportStatus.rejected},
       ReportStatus.assigned: {ReportStatus.inProgress},
       ReportStatus.inProgress: {ReportStatus.resolved},
       ReportStatus.resolved: {ReportStatus.inProgress},
       ReportStatus.rejected: {},
+      ReportStatus.cancelled: {},
     };
 
     for (final current in ReportStatus.values) {
@@ -152,6 +156,113 @@ void main() {
         });
       }
     }
+  });
+
+  group('ReportService.canReporterCancel', () {
+    test(
+      'hanya pelapor asli dapat batalkan tiket reported tanpa pendukung',
+      () {
+        expect(
+          ReportService.canReporterCancel(
+            status: ReportStatus.reported,
+            reporterUid: 'pelapor-1',
+            actorUid: 'pelapor-1',
+            supporterUids: const ['pelapor-1'],
+            upvotesCount: 1,
+          ),
+          isTrue,
+        );
+        expect(
+          ReportService.canReporterCancel(
+            status: ReportStatus.reported,
+            reporterUid: 'pelapor-1',
+            actorUid: 'pelapor-2',
+            supporterUids: const ['pelapor-1', 'pelapor-2'],
+            upvotesCount: 2,
+          ),
+          isFalse,
+        );
+        expect(
+          ReportService.canReporterCancel(
+            status: ReportStatus.verified,
+            reporterUid: 'pelapor-1',
+            actorUid: 'pelapor-1',
+            supporterUids: const ['pelapor-1'],
+            upvotesCount: 1,
+          ),
+          isFalse,
+        );
+        expect(
+          ReportService.canReporterCancel(
+            status: ReportStatus.reported,
+            reporterUid: 'pelapor-1',
+            actorUid: 'pelapor-1',
+            supporterUids: const ['pelapor-1', 'pelapor-2'],
+            upvotesCount: 2,
+          ),
+          isFalse,
+        );
+      },
+    );
+  });
+
+  group('ReportService.cancelUnverifiedReport', () {
+    test(
+      'membatalkan, menghapus lock yang cocok, dan mencatat audit log',
+      () async {
+        final firestore = _FakeFirestore();
+        final reportPath = 'reports/report-1';
+        final lockPath =
+            'active_tickets/${ReportService.activeTicketKey('loc-1', 'cat-1')}';
+        firestore.store.docs[reportPath] = {
+          'reporter_uid': 'pelapor-1',
+          'reporter_name': 'Pelapor Satu',
+          'location_id': 'loc-1',
+          'category_id': 'cat-1',
+          'status': 'reported',
+          'supporter_uids': ['pelapor-1'],
+          'upvotes_count': 1,
+        };
+        firestore.store.docs[lockPath] = {'report_id': 'report-1'};
+
+        await ReportService(firestore: firestore).cancelUnverifiedReport(
+          reportId: 'report-1',
+          reporterUid: 'pelapor-1',
+          reason: 'Salah memilih ruangan.',
+        );
+
+        expect(firestore.store.docs[reportPath]!['status'], 'cancelled');
+        expect(firestore.store.docs[lockPath], isNull);
+        final log = firestore.store.docs['reports/report-1/logs/doc_1_abcdef'];
+        expect(log?['actor_uid'], 'pelapor-1');
+        expect(log?['actor_role'], 'pelapor');
+        expect(log?['status_lama'], 'reported');
+        expect(log?['status_baru'], 'cancelled');
+        expect(log?['catatan'], 'Salah memilih ruangan.');
+      },
+    );
+
+    test('menolak pembatalan jika laporan sudah memiliki pendukung', () async {
+      final firestore = _FakeFirestore();
+      firestore.store.docs['reports/report-2'] = {
+        'reporter_uid': 'pelapor-1',
+        'location_id': 'loc-1',
+        'category_id': 'cat-1',
+        'status': 'reported',
+        'supporter_uids': ['pelapor-1', 'pelapor-2'],
+        'upvotes_count': 2,
+      };
+
+      await expectLater(
+        ReportService(firestore: firestore).cancelUnverifiedReport(
+          reportId: 'report-2',
+          reporterUid: 'pelapor-1',
+        ),
+        throwsStateError,
+      );
+      expect(firestore.store.ops, isEmpty);
+      expect(firestore.store.docs['reports/report-2']!['status'], 'reported');
+    });
   });
 
   group('ReportService.canChangeStatus (tabel peran)', () {
@@ -188,13 +299,25 @@ void main() {
     });
 
     test('teknisi lain (bukan yang ditugaskan) ditolak', () {
-      expect(can(UserRole.teknisi, ReportStatus.inProgress, assigned: other), isFalse);
-      expect(can(UserRole.teknisi, ReportStatus.resolved, assigned: other), isFalse);
+      expect(
+        can(UserRole.teknisi, ReportStatus.inProgress, assigned: other),
+        isFalse,
+      );
+      expect(
+        can(UserRole.teknisi, ReportStatus.resolved, assigned: other),
+        isFalse,
+      );
     });
 
     test('tiket belum punya teknisi: in_progress/resolved ditolak', () {
-      expect(can(UserRole.teknisi, ReportStatus.inProgress, assigned: null), isFalse);
-      expect(can(UserRole.teknisi, ReportStatus.resolved, assigned: ''), isFalse);
+      expect(
+        can(UserRole.teknisi, ReportStatus.inProgress, assigned: null),
+        isFalse,
+      );
+      expect(
+        can(UserRole.teknisi, ReportStatus.resolved, assigned: ''),
+        isFalse,
+      );
     });
 
     test('admin tidak boleh in_progress/resolved walau UID-nya sama', () {
@@ -301,187 +424,218 @@ void main() {
       service = ReportService(firestore: db);
     });
 
-    test('submitReport mengisi prioritas_rank & supporter_uids dan merge menambah pendukung', () async {
-      final res1 = await service.submitReport(
-        reporter: pelapor,
-        location: lokasi,
-        category: kategori,
-        deskripsi: 'AC mati',
-        fotoSebelumUrl: 'photo:p1',
-        aiSuggestedPriority: 'darurat',
-      );
-      expect(res1['merged'], isFalse);
+    test(
+      'submitReport mengisi prioritas_rank & supporter_uids dan merge menambah pendukung',
+      () async {
+        final res1 = await service.submitReport(
+          reporter: pelapor,
+          location: lokasi,
+          category: kategori,
+          deskripsi: 'AC mati',
+          fotoSebelumUrl: 'photo:p1',
+          aiSuggestedPriority: 'darurat',
+        );
+        expect(res1['merged'], isFalse);
 
-      final reportPath =
-          db.store.ops.firstWhere((o) => o.path.startsWith('reports/') && !o.path.contains('/logs/') && !o.path.contains('/supporters/')).path;
-      final created = db.store.docs[reportPath]!;
-      expect(created['prioritas'], 'darurat');
-      expect(created['prioritas_rank'], 1);
-      expect(created['supporter_uids'], ['u_pelapor']);
+        final reportPath = db.store.ops
+            .firstWhere(
+              (o) =>
+                  o.path.startsWith('reports/') &&
+                  !o.path.contains('/logs/') &&
+                  !o.path.contains('/supporters/'),
+            )
+            .path;
+        final created = db.store.docs[reportPath]!;
+        expect(created['prioritas'], 'darurat');
+        expect(created['prioritas_rank'], 1);
+        expect(created['supporter_uids'], ['u_pelapor']);
 
-      final res2 = await service.submitReport(
-        reporter: pendukung,
-        location: lokasi,
-        category: kategori,
-        deskripsi: 'AC juga mati',
-        fotoSebelumUrl: 'photo:p2',
-      );
-      expect(res2['merged'], isTrue);
-      expect(res2['already_supported'], isFalse);
-      final mergeUpdate = db.store.ops.lastWhere(
-        (o) => o.op == 'update' && o.path == reportPath,
-      );
-      expect(mergeUpdate.data.containsKey('supporter_uids'), isTrue);
-      expect(mergeUpdate.data.containsKey('upvotes_count'), isTrue);
-    });
+        final res2 = await service.submitReport(
+          reporter: pendukung,
+          location: lokasi,
+          category: kategori,
+          deskripsi: 'AC juga mati',
+          fotoSebelumUrl: 'photo:p2',
+        );
+        expect(res2['merged'], isTrue);
+        expect(res2['already_supported'], isFalse);
+        final mergeUpdate = db.store.ops.lastWhere(
+          (o) => o.op == 'update' && o.path == reportPath,
+        );
+        expect(mergeUpdate.data.containsKey('supporter_uids'), isTrue);
+        expect(mergeUpdate.data.containsKey('upvotes_count'), isTrue);
+      },
+    );
 
-    test('submitReport mengembalikan report_id di ketiga cabang (baru, gabung, sudah mendukung)', () async {
-      final baru = await service.submitReport(
-        reporter: pelapor,
-        location: lokasi,
-        category: kategori,
-        deskripsi: 'AC mati',
-        fotoSebelumUrl: 'photo:p1',
-      );
-      final reportPath = db.store.ops
-          .firstWhere((o) =>
-              o.path.startsWith('reports/') &&
-              !o.path.contains('/logs/') &&
-              !o.path.contains('/supporters/'))
-          .path;
-      final reportId = reportPath.split('/')[1];
-      expect(baru['merged'], isFalse);
-      expect(baru['report_id'], reportId);
+    test(
+      'submitReport mengembalikan report_id di ketiga cabang (baru, gabung, sudah mendukung)',
+      () async {
+        final baru = await service.submitReport(
+          reporter: pelapor,
+          location: lokasi,
+          category: kategori,
+          deskripsi: 'AC mati',
+          fotoSebelumUrl: 'photo:p1',
+        );
+        final reportPath = db.store.ops
+            .firstWhere(
+              (o) =>
+                  o.path.startsWith('reports/') &&
+                  !o.path.contains('/logs/') &&
+                  !o.path.contains('/supporters/'),
+            )
+            .path;
+        final reportId = reportPath.split('/')[1];
+        expect(baru['merged'], isFalse);
+        expect(baru['report_id'], reportId);
 
-      final gabung = await service.submitReport(
-        reporter: pendukung,
-        location: lokasi,
-        category: kategori,
-        deskripsi: 'AC juga mati',
-        fotoSebelumUrl: 'photo:p2',
-      );
-      expect(gabung['merged'], isTrue);
-      expect(gabung['already_supported'], isFalse);
-      expect(gabung['report_id'], reportId);
+        final gabung = await service.submitReport(
+          reporter: pendukung,
+          location: lokasi,
+          category: kategori,
+          deskripsi: 'AC juga mati',
+          fotoSebelumUrl: 'photo:p2',
+        );
+        expect(gabung['merged'], isTrue);
+        expect(gabung['already_supported'], isFalse);
+        expect(gabung['report_id'], reportId);
 
-      final ulang = await service.submitReport(
-        reporter: pendukung,
-        location: lokasi,
-        category: kategori,
-        deskripsi: 'Masih mati',
-        fotoSebelumUrl: 'photo:p3',
-      );
-      expect(ulang['merged'], isTrue);
-      expect(ulang['already_supported'], isTrue);
-      expect(ulang['report_id'], reportId);
-    });
+        final ulang = await service.submitReport(
+          reporter: pendukung,
+          location: lokasi,
+          category: kategori,
+          deskripsi: 'Masih mati',
+          fotoSebelumUrl: 'photo:p3',
+        );
+        expect(ulang['merged'], isTrue);
+        expect(ulang['already_supported'], isTrue);
+        expect(ulang['report_id'], reportId);
+      },
+    );
 
-    test('updateReportStatus menolak teknisi mengembalikan resolved -> in_progress', () async {
-      db.store.docs['reports/rep1'] = {
-        'reporter_uid': 'u_pelapor',
-        'assigned_teknisi_uid': 'u_teknisi',
-        'location_id': 'loc_r101',
-        'category_id': 'cat_ac',
-        'status': 'resolved',
-        'confirmed_by_reporter': false,
-      };
+    test(
+      'updateReportStatus menolak teknisi mengembalikan resolved -> in_progress',
+      () async {
+        db.store.docs['reports/rep1'] = {
+          'reporter_uid': 'u_pelapor',
+          'assigned_teknisi_uid': 'u_teknisi',
+          'location_id': 'loc_r101',
+          'category_id': 'cat_ac',
+          'status': 'resolved',
+          'confirmed_by_reporter': false,
+        };
 
-      await expectLater(
-        service.updateReportStatus(
-          reportId: 'rep1',
-          actorUid: 'u_teknisi',
-          newStatus: ReportStatus.inProgress,
-          catatan: 'Coba buka ulang',
-        ),
-        throwsA(
-          predicate((e) => e.toString().contains('403 Forbidden')),
-        ),
-      );
-    });
+        await expectLater(
+          service.updateReportStatus(
+            reportId: 'rep1',
+            actorUid: 'u_teknisi',
+            newStatus: ReportStatus.inProgress,
+            catatan: 'Coba buka ulang',
+          ),
+          throwsA(predicate((e) => e.toString().contains('403 Forbidden'))),
+        );
+      },
+    );
 
-    test('confirmResolution terima: set confirmed_by_reporter dan tulis log', () async {
-      db.store.docs['reports/rep1'] = {
-        'reporter_uid': 'u_pelapor',
-        'location_id': 'loc_r101',
-        'category_id': 'cat_ac',
-        'status': 'resolved',
-        'confirmed_by_reporter': false,
-      };
+    test(
+      'confirmResolution terima: set confirmed_by_reporter dan tulis log',
+      () async {
+        db.store.docs['reports/rep1'] = {
+          'reporter_uid': 'u_pelapor',
+          'location_id': 'loc_r101',
+          'category_id': 'cat_ac',
+          'status': 'resolved',
+          'confirmed_by_reporter': false,
+        };
 
-      await service.confirmResolution('rep1', 'u_pelapor', diterima: true);
+        await service.confirmResolution('rep1', 'u_pelapor', diterima: true);
 
-      expect(db.store.docs['reports/rep1']!['confirmed_by_reporter'], isTrue);
-      expect(db.store.docs['reports/rep1']!['status'], 'resolved');
+        expect(db.store.docs['reports/rep1']!['confirmed_by_reporter'], isTrue);
+        expect(db.store.docs['reports/rep1']!['status'], 'resolved');
 
-      final logOp = db.store.ops.lastWhere(
-        (o) => o.path.startsWith('reports/rep1/logs/'),
-      );
-      expect(logOp.data['actor_uid'], 'u_pelapor');
-      expect(logOp.data['status_lama'], 'resolved');
-      expect(logOp.data['status_baru'], 'resolved');
-      expect((logOp.data['catatan'] as String).isNotEmpty, isTrue);
-    });
+        final logOp = db.store.ops.lastWhere(
+          (o) => o.path.startsWith('reports/rep1/logs/'),
+        );
+        expect(logOp.data['actor_uid'], 'u_pelapor');
+        expect(logOp.data['status_lama'], 'resolved');
+        expect(logOp.data['status_baru'], 'resolved');
+        expect((logOp.data['catatan'] as String).isNotEmpty, isTrue);
+      },
+    );
 
-    test('confirmResolution tolak: wajib catatan, kembalikan status ke in_progress, pulihkan lock, tulis log', () async {
-      db.store.docs['reports/rep1'] = {
-        'reporter_uid': 'u_pelapor',
-        'location_id': 'loc_r101',
-        'category_id': 'cat_ac',
-        'status': 'resolved',
-        'confirmed_by_reporter': false,
-      };
+    test(
+      'confirmResolution tolak: wajib catatan, kembalikan status ke in_progress, pulihkan lock, tulis log',
+      () async {
+        db.store.docs['reports/rep1'] = {
+          'reporter_uid': 'u_pelapor',
+          'location_id': 'loc_r101',
+          'category_id': 'cat_ac',
+          'status': 'resolved',
+          'confirmed_by_reporter': false,
+        };
 
-      await expectLater(
-        service.confirmResolution(
+        await expectLater(
+          service.confirmResolution(
+            'rep1',
+            'u_pelapor',
+            diterima: false,
+            catatan: '   ',
+          ),
+          throwsA(
+            predicate((e) => e.toString().contains('422 Validasi Gagal')),
+          ),
+        );
+
+        await service.confirmResolution(
           'rep1',
           'u_pelapor',
           diterima: false,
-          catatan: '   ',
-        ),
-        throwsA(predicate((e) => e.toString().contains('422 Validasi Gagal'))),
-      );
+          catatan: 'AC masih meneteskan air',
+        );
 
-      await service.confirmResolution(
-        'rep1',
-        'u_pelapor',
-        diterima: false,
-        catatan: 'AC masih meneteskan air',
-      );
+        expect(db.store.docs['reports/rep1']!['status'], 'in_progress');
+        expect(
+          db.store.docs['reports/rep1']!['confirmed_by_reporter'],
+          isFalse,
+        );
+        expect(
+          db.store.docs['active_tickets/loc_r101_cat_ac']?['report_id'],
+          'rep1',
+        );
 
-      expect(db.store.docs['reports/rep1']!['status'], 'in_progress');
-      expect(db.store.docs['reports/rep1']!['confirmed_by_reporter'], isFalse);
-      expect(
-        db.store.docs['active_tickets/loc_r101_cat_ac']?['report_id'],
-        'rep1',
-      );
+        final logOp = db.store.ops.lastWhere(
+          (o) => o.path.startsWith('reports/rep1/logs/'),
+        );
+        expect(logOp.data['status_lama'], 'resolved');
+        expect(logOp.data['status_baru'], 'in_progress');
+        expect(logOp.data['catatan'], 'AC masih meneteskan air');
+      },
+    );
 
-      final logOp = db.store.ops.lastWhere(
-        (o) => o.path.startsWith('reports/rep1/logs/'),
-      );
-      expect(logOp.data['status_lama'], 'resolved');
-      expect(logOp.data['status_baru'], 'in_progress');
-      expect(logOp.data['catatan'], 'AC masih meneteskan air');
-    });
+    test(
+      'confirmResolution menolak aktor bukan pelapor asli dan status bukan resolved',
+      () async {
+        db.store.docs['reports/rep1'] = {
+          'reporter_uid': 'u_pelapor',
+          'location_id': 'loc_r101',
+          'category_id': 'cat_ac',
+          'status': 'resolved',
+          'confirmed_by_reporter': false,
+        };
 
-    test('confirmResolution menolak aktor bukan pelapor asli dan status bukan resolved', () async {
-      db.store.docs['reports/rep1'] = {
-        'reporter_uid': 'u_pelapor',
-        'location_id': 'loc_r101',
-        'category_id': 'cat_ac',
-        'status': 'resolved',
-        'confirmed_by_reporter': false,
-      };
+        await expectLater(
+          service.confirmResolution('rep1', 'u_pendukung', diterima: true),
+          throwsA(predicate((e) => e.toString().contains('403 Forbidden'))),
+        );
 
-      await expectLater(
-        service.confirmResolution('rep1', 'u_pendukung', diterima: true),
-        throwsA(predicate((e) => e.toString().contains('403 Forbidden'))),
-      );
-
-      db.store.docs['reports/rep1']!['status'] = 'in_progress';
-      await expectLater(
-        service.confirmResolution('rep1', 'u_pelapor', diterima: true),
-        throwsA(predicate((e) => e.toString().contains('422 Transisi Ilegal'))),
-      );
-    });
+        db.store.docs['reports/rep1']!['status'] = 'in_progress';
+        await expectLater(
+          service.confirmResolution('rep1', 'u_pelapor', diterima: true),
+          throwsA(
+            predicate((e) => e.toString().contains('422 Transisi Ilegal')),
+          ),
+        );
+      },
+    );
   });
 }

@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/report_models.dart';
 import '../../services/ai_classifier_service.dart';
@@ -20,6 +23,20 @@ import 'report_form_logic.dart';
 import 'report_section_header.dart';
 import 'report_submitted_screen.dart';
 
+class DraftPhotoFileSystem {
+  const DraftPhotoFileSystem({
+    this.documentsDirectory,
+    required this.copy,
+    required this.exists,
+    required this.delete,
+  });
+
+  final Future<Directory> Function()? documentsDirectory;
+  final Future<File> Function(File source, File destination) copy;
+  final Future<bool> Function(String path) exists;
+  final Future<void> Function(File photo) delete;
+}
+
 /// Layar form laporan: lokasi, foto, deskripsi, fasilitas + saran AI, lalu
 /// kirim (upload foto → `submitReport`).
 class CreateReportScreen extends StatefulWidget {
@@ -27,10 +44,16 @@ class CreateReportScreen extends StatefulWidget {
     super.key,
     required this.user,
     required this.location,
+    this.initialCategoryId,
+    this.draftDirectoryProvider,
+    this.draftPhotoFileSystem,
   });
 
   final AppUser user;
   final CampusLocation location;
+  final String? initialCategoryId;
+  final Future<Directory> Function()? draftDirectoryProvider;
+  final DraftPhotoFileSystem? draftPhotoFileSystem;
 
   @override
   State<CreateReportScreen> createState() => _CreateReportScreenState();
@@ -52,12 +75,15 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   /// memasang picker palsu (lihat test/report/fake_image_picker.dart).
   late final ImagePicker _picker;
 
-  /// Foto terpilih. `XFile` hanya berlaku selama sesi app; diunggah saat
-  /// kirim lewat `PhotoStore.uploadPhoto(File(_foto!.path))`.
+  /// Foto draf disalin ke direktori dokumen aplikasi agar tetap tersedia
+  /// setelah aplikasi ditutup; diunggah saat kirim lewat PhotoStore.
   XFile? _foto;
 
   /// True selama kamera/galeri terbuka; mencegah picker dibuka dua kali.
   bool _sedangMemilihFoto = false;
+  Timer? _draftSaveTimer;
+  bool _draftReady = false;
+  bool _draftSaveErrorShown = false;
 
   /// Kunci ke FormField foto, untuk memberi tahu Form bahwa nilainya berubah
   /// (didChange) sehingga error foto ikut diperbarui seperti field teks.
@@ -119,13 +145,18 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   void initState() {
     super.initState();
     _picker = context.read<ImagePicker?>() ?? ImagePicker();
+    _kategoriId = widget.initialCategoryId;
+    _kategoriDipilihManual = widget.initialCategoryId != null;
     _deskripsiFocus.addListener(_onFokusDeskripsiBerubah);
+    _deskripsi.addListener(_scheduleDraftSave);
     _muatKategori();
+    unawaited(_restoreDraft());
   }
 
   @override
   void dispose() {
     _kategoriSub?.cancel();
+    _draftSaveTimer?.cancel();
     _deskripsiFocus.dispose();
     _deskripsi.dispose();
     super.dispose();
@@ -133,13 +164,29 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
 
   void _muatKategori() {
     _kategoriSub?.cancel();
-    _kategoriSub = context.read<ReportRepository>().watchCategories().listen(
-      (list) => setState(() {
+    _kategoriSub = context.read<ReportRepository>().watchCategories().listen((
+      list,
+    ) {
+      setState(() {
         _kategoriList = list;
         _gagalMemuatKategori = false;
-      }),
-      onError: (Object _) => setState(() => _gagalMemuatKategori = true),
-    );
+      });
+      final initialCategoryId = widget.initialCategoryId;
+      if (initialCategoryId == null ||
+          !list.any((category) => category.id == initialCategoryId)) {
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final fieldState = _kategoriFieldKey.currentState;
+        if (!mounted ||
+            _kategoriId != initialCategoryId ||
+            fieldState == null ||
+            fieldState.value == initialCategoryId) {
+          return;
+        }
+        fieldState.didChange(initialCategoryId);
+      });
+    }, onError: (Object _) => setState(() => _gagalMemuatKategori = true));
   }
 
   void _muatUlangKategori() {
@@ -204,6 +251,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
         _kategoriDipilihManual = false;
       }
     });
+    if (terapkan) _scheduleDraftSave();
     // Bila error "Pilih kategori" sudah tampil (submit gagal sebelumnya),
     // perbarui setelah frame ini, saat dropdown sudah memakai nilai saran.
     if (terapkan && _autovalidateMode != AutovalidateMode.disabled) {
@@ -218,10 +266,203 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
       _kategoriId = id;
       _kategoriDipilihManual = true;
     });
+    _scheduleDraftSave();
   }
 
-  /// True bila ada isian yang akan hilang kalau layar ditutup.
-  bool get _adaIsian => _foto != null || _deskripsi.text.trim().isNotEmpty;
+  String get _draftKey =>
+      'report_draft_${widget.user.uid}_${widget.location.id}';
+
+  Future<Directory> _draftPhotoDirectory() async {
+    final provider =
+        widget.draftDirectoryProvider ??
+        widget.draftPhotoFileSystem?.documentsDirectory;
+    final documentsDirectory = provider == null
+        ? await getApplicationDocumentsDirectory()
+        : await provider();
+    return Directory(
+      '${documentsDirectory.path}${Platform.pathSeparator}report_drafts',
+    );
+  }
+
+  Future<File> _persistDraftPhoto(XFile photo) async {
+    final directory = await _draftPhotoDirectory();
+    final safeName = '${widget.user.uid}_${widget.location.id}'.replaceAll(
+      RegExp(r'[^A-Za-z0-9_-]'),
+      '_',
+    );
+    final destination = File(
+      '${directory.path}${Platform.pathSeparator}$safeName.jpg',
+    );
+    final source = File(photo.path);
+    final fileSystem = widget.draftPhotoFileSystem;
+    if (fileSystem != null) return fileSystem.copy(source, destination);
+    await directory.create(recursive: true);
+    if (!await source.exists()) {
+      throw FileSystemException(
+        'File foto tidak ditemukan untuk disimpan sebagai draf.',
+        photo.path,
+      );
+    }
+    if (source.absolute.path != destination.absolute.path) {
+      await source.copy(destination.path);
+    }
+    return destination;
+  }
+
+  Future<void> _deleteDraftPhoto() async {
+    final directory = await _draftPhotoDirectory();
+    final safeName = '${widget.user.uid}_${widget.location.id}'.replaceAll(
+      RegExp(r'[^A-Za-z0-9_-]'),
+      '_',
+    );
+    final photo = File(
+      '${directory.path}${Platform.pathSeparator}$safeName.jpg',
+    );
+    final fileSystem = widget.draftPhotoFileSystem;
+    if (fileSystem != null) {
+      await fileSystem.delete(photo);
+      return;
+    }
+    if (await photo.exists()) await photo.delete();
+  }
+
+  bool get _adaIsian =>
+      _foto != null ||
+      _deskripsi.text.trim().isNotEmpty ||
+      (_kategoriId != null && _kategoriId != widget.initialCategoryId);
+
+  Future<void> _restoreDraft() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final rawDraft = prefs.getString(_draftKey);
+      if (rawDraft == null) {
+        _draftReady = true;
+        return;
+      }
+
+      final decoded = jsonDecode(rawDraft);
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException('Format draf tidak valid.');
+      }
+      final description = decoded['description'];
+      final categoryId = decoded['category_id'];
+      final photoPath = decoded['photo_path'];
+      if (description is! String ||
+          (categoryId != null && categoryId is! String) ||
+          (photoPath != null && photoPath is! String)) {
+        throw const FormatException('Data draf tidak valid.');
+      }
+
+      XFile? savedPhoto;
+      var missingPhoto = false;
+      if (photoPath is String && photoPath.isNotEmpty) {
+        final exists =
+            await (widget.draftPhotoFileSystem?.exists(photoPath) ??
+                File(photoPath).exists());
+        if (exists) {
+          savedPhoto = XFile(photoPath);
+        } else {
+          missingPhoto = true;
+        }
+      }
+      if (!mounted) return;
+
+      setState(() {
+        _deskripsi.text = description;
+        _foto = savedPhoto;
+        _kategoriId =
+            widget.initialCategoryId ??
+            (categoryId is String ? categoryId : null);
+      });
+      _draftReady = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (savedPhoto != null) {
+          _fotoFieldKey.currentState?.didChange(savedPhoto);
+        }
+        if (_kategoriId != null) {
+          _kategoriFieldKey.currentState?.didChange(_kategoriId);
+        }
+      });
+      if (description.isNotEmpty || savedPhoto != null || categoryId != null) {
+        final message = missingPhoto
+            ? 'Draf dipulihkan. Tambahkan kembali foto yang tersimpan di draf.'
+            : 'Draf laporan sebelumnya berhasil dipulihkan.';
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text(message)));
+          }
+        });
+      }
+      if (missingPhoto) {
+        await prefs.setString(
+          _draftKey,
+          jsonEncode({
+            'description': description,
+            'category_id': categoryId,
+            'photo_path': null,
+          }),
+        );
+      }
+    } on Exception {
+      _draftReady = true;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Draf sebelumnya tidak dapat dipulihkan. Isian baru tetap bisa disimpan.',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  void _scheduleDraftSave() {
+    if (!_draftReady || _mengirim) return;
+    _draftSaveTimer?.cancel();
+    _draftSaveTimer = Timer(
+      const Duration(milliseconds: 450),
+      () => unawaited(_saveDraftNow().then<void>((_) {})),
+    );
+  }
+
+  Future<bool> _saveDraftNow() async {
+    if (!_draftReady || _mengirim) return false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!_adaIsian) {
+        await prefs.remove(_draftKey);
+        await _deleteDraftPhoto();
+        return true;
+      }
+      final photoPath = _foto == null
+          ? null
+          : (await _persistDraftPhoto(_foto!)).path;
+      await prefs.setString(
+        _draftKey,
+        jsonEncode({
+          'description': _deskripsi.text,
+          'category_id': _kategoriId,
+          'photo_path': photoPath,
+        }),
+      );
+      _draftSaveErrorShown = false;
+      return true;
+    } on Exception {
+      if (mounted && !_draftSaveErrorShown) {
+        _draftSaveErrorShown = true;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Draf gagal disimpan di perangkat ini.'),
+          ),
+        );
+      }
+      return false;
+    }
+  }
 
   Future<void> _pilihFoto(ImageSource source) async {
     if (_sedangMemilihFoto) return;
@@ -243,6 +484,16 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
       pesanError = pesanGagalAmbilFoto('', source);
     }
     if (!mounted) return;
+    if (hasil != null) {
+      try {
+        hasil = XFile((await _persistDraftPhoto(hasil)).path);
+      } on Exception {
+        pesanError =
+            'Foto dipilih, tetapi salinan draf tidak dapat disimpan. '
+            'Foto tetap bisa dikirim selama form ini terbuka.';
+      }
+    }
+    if (!mounted) return;
 
     // hasil null = pengguna membatalkan: foto lama tetap dipakai.
     setState(() {
@@ -252,7 +503,10 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
         _fotoRef = null; // foto baru harus diunggah ulang
       }
     });
-    if (hasil != null) _fotoFieldKey.currentState?.didChange(hasil);
+    if (hasil != null) {
+      _fotoFieldKey.currentState?.didChange(hasil);
+      _scheduleDraftSave();
+    }
     if (pesanError != null) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
@@ -278,6 +532,10 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     final reportService = context.read<ReportService>();
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
+
+    _draftSaveTimer?.cancel();
+    final draftTersimpan = await _saveDraftNow();
+    if (!mounted) return;
 
     setState(() {
       _mengirim = true;
@@ -310,6 +568,21 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
           .timeout(_batasWaktu);
       if (!mounted) return;
 
+      _draftSaveTimer?.cancel();
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_draftKey);
+        await _deleteDraftPhoto();
+      } on Exception {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Laporan terkirim, tetapi draf lokal belum dapat dihapus.',
+            ),
+          ),
+        );
+      }
+
       // pushReplacement: form dikeluarkan dari tumpukan, jadi back dari layar
       // hasil tidak kembali ke form yang sudah terkirim.
       unawaited(
@@ -337,7 +610,13 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
-            content: Text(pesanGagalKirim(e, saatUpload: saatUpload)),
+            content: Text(
+              pesanGagalKirim(
+                e,
+                saatUpload: saatUpload,
+                draftTersimpan: draftTersimpan,
+              ),
+            ),
             // SnackBar muncul di bawah dan menutupi tombol Kirim selama
             // beberapa detik, jadi aksi coba lagi disediakan di sini.
             action: SnackBarAction(label: 'Coba lagi', onPressed: _kirim),
@@ -354,6 +633,8 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     if (didPop || _mengirim) return;
     final keluar = !_adaIsian || await _konfirmasiBuang();
     if (!keluar || !mounted) return;
+    if (_adaIsian) await _saveDraftNow();
+    if (!mounted) return;
     // pop() langsung, bukan maybePop(), supaya tidak memicu PopScope lagi.
     Navigator.of(context).pop();
   }
@@ -362,8 +643,10 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     final buang = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Buang laporan ini?'),
-        content: const Text('Foto dan deskripsi yang sudah diisi akan hilang.'),
+        title: const Text('Simpan draf dan keluar?'),
+        content: const Text(
+          'Isian laporan akan disimpan di perangkat ini agar bisa dilanjutkan nanti.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -371,7 +654,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Buang laporan'),
+            child: const Text('Simpan & keluar'),
           ),
         ],
       ),
