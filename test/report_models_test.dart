@@ -80,10 +80,7 @@ class _FakePhotoCollection extends Fake
   @override
   DocumentReference<Map<String, dynamic>> doc([String? path]) {
     final id = path ?? 'photo_${refs.length + 1}';
-    return refs.putIfAbsent(
-      id,
-      () => _FakePhotoDocRef(id, docs, getCounts),
-    );
+    return refs.putIfAbsent(id, () => _FakePhotoDocRef(id, docs, getCounts));
   }
 }
 
@@ -119,15 +116,97 @@ class _MemoryPhotoStore implements PhotoStore {
 
 // PNG 1x1 transparan valid untuk menguji widget Image.memory.
 final _tinyPngBytes = Uint8List.fromList(<int>[
-  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
-  0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
-  0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
-  0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
-  0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+  0x89,
+  0x50,
+  0x4E,
+  0x47,
+  0x0D,
+  0x0A,
+  0x1A,
+  0x0A,
+  0x00,
+  0x00,
+  0x00,
+  0x0D,
+  0x49,
+  0x48,
+  0x44,
+  0x52,
+  0x00,
+  0x00,
+  0x00,
+  0x01,
+  0x00,
+  0x00,
+  0x00,
+  0x01,
+  0x08,
+  0x06,
+  0x00,
+  0x00,
+  0x00,
+  0x1F,
+  0x15,
+  0xC4,
+  0x89,
+  0x00,
+  0x00,
+  0x00,
+  0x0A,
+  0x49,
+  0x44,
+  0x41,
+  0x54,
+  0x78,
+  0x9C,
+  0x63,
+  0x00,
+  0x01,
+  0x00,
+  0x00,
+  0x05,
+  0x00,
+  0x01,
+  0x0D,
+  0x0A,
+  0x2D,
+  0xB4,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x49,
+  0x45,
+  0x4E,
+  0x44,
+  0xAE,
+  0x42,
+  0x60,
+  0x82,
 ]);
 
 void main() {
+  group('status pembatalan dan umpan balik', () {
+    test('status cancelled round-trip', () {
+      expect(ReportStatus.fromString('cancelled'), ReportStatus.cancelled);
+      expect(ReportStatus.cancelled.value, 'cancelled');
+      expect(ReportStatus.cancelled.label, contains('Dibatalkan'));
+    });
+
+    test('memetakan umpan balik rating dan komentar', () {
+      final feedback = ReportFeedback.fromMap({
+        'reporter_uid': 'pelapor-1',
+        'rating': 4,
+        'comment': 'Sudah diperbaiki dengan baik.',
+      });
+
+      expect(feedback.reporterUid, 'pelapor-1');
+      expect(feedback.rating, 4);
+      expect(feedback.comment, 'Sudah diperbaiki dengan baik.');
+      expect(feedback.createdAt, isNull);
+    });
+  });
+
   group('CampusLocation fromDoc & toMap', () {
     test('memetakan dokumen valid dan round-trip toMap', () {
       final doc = _FakeDocumentSnapshot(
@@ -424,6 +503,25 @@ void main() {
     });
   });
 
+  group('ReportChatMessage fromMap & toMap', () {
+    test('memuat dan menyimpan referensi foto lampiran', () {
+      final createdAt = DateTime(2026, 5, 14, 10, 30);
+      final message = ReportChatMessage.fromMap('msg-1', {
+        'sender_uid': 'u1',
+        'sender_name': 'Pelapor',
+        'sender_role': 'pelapor',
+        'text': 'Foto kerusakannya.',
+        'photo_ref': 'photo:photo123',
+        'created_at': Timestamp.fromDate(createdAt),
+      });
+
+      expect(message.photoRef, 'photo:photo123');
+      expect(message.text, 'Foto kerusakannya.');
+      expect(message.toMap()['photo_ref'], 'photo:photo123');
+      expect((message.toMap()['created_at'] as Timestamp).toDate(), createdAt);
+    });
+  });
+
   group('PhotoStore & ReportPhoto', () {
     test('isPhotoRef dan photoIdFromRef memvalidasi prefix photo:', () {
       expect(PhotoStore.isPhotoRef('photo:abc123'), isTrue);
@@ -440,47 +538,56 @@ void main() {
       expect(store.loadPhoto('photo:'), throwsArgumentError);
     });
 
-    test('uploadPhoto menurunkan kualitas sampai < 200 KB dan mengisi cache', () async {
-      final db = _FakePhotoFirestore();
-      final auth = _FakeAuth(_FakeUser('u_pelapor'));
-      final qualitiesTried = <int>[];
+    test(
+      'uploadPhoto menurunkan kualitas sampai < 200 KB dan mengisi cache',
+      () async {
+        final db = _FakePhotoFirestore();
+        final auth = _FakeAuth(_FakeUser('u_pelapor'));
+        final qualitiesTried = <int>[];
 
-      final store = FirestorePhotoStore(
-        firestore: db,
-        auth: auth,
-        compressor: (file, {required minWidth, required minHeight, required quality}) async {
-          qualitiesTried.add(quality);
-          expect(minWidth, 1024);
-          expect(minHeight, 1024);
-          if (quality >= 60) {
-            return Uint8List(210 * 1024); // > 200 KB pada kualitas awal
-          }
-          return _tinyPngBytes; // < 200 KB pada kualitas berikutnya
-        },
-      );
+        final store = FirestorePhotoStore(
+          firestore: db,
+          auth: auth,
+          compressor:
+              (
+                file, {
+                required minWidth,
+                required minHeight,
+                required quality,
+              }) async {
+                qualitiesTried.add(quality);
+                expect(minWidth, 1024);
+                expect(minHeight, 1024);
+                if (quality >= 60) {
+                  return Uint8List(210 * 1024); // > 200 KB pada kualitas awal
+                }
+                return _tinyPngBytes; // < 200 KB pada kualitas berikutnya
+              },
+        );
 
-      final ref = await store.uploadPhoto(File('dummy.jpg'));
-      expect(ref, 'photo:photo_1');
-      expect(qualitiesTried, [60, 45]);
+        final ref = await store.uploadPhoto(File('dummy.jpg'));
+        expect(ref, 'photo:photo_1');
+        expect(qualitiesTried, [60, 45]);
 
-      final stored = db.photos.docs['photo_1']!;
-      expect(stored['owner_uid'], 'u_pelapor');
-      expect(stored['mime_type'], 'image/jpeg');
-      expect(stored['data_base64'], base64Encode(_tinyPngBytes));
+        final stored = db.photos.docs['photo_1']!;
+        expect(stored['owner_uid'], 'u_pelapor');
+        expect(stored['mime_type'], 'image/jpeg');
+        expect(stored['data_base64'], base64Encode(_tinyPngBytes));
 
-      // loadPhoto mengambil dari cache memori tanpa memanggil Firestore get().
-      final loaded = await store.loadPhoto(ref);
-      expect(loaded, _tinyPngBytes);
-      expect(db.photos.getCounts['photo_1'] ?? 0, 0);
+        // loadPhoto mengambil dari cache memori tanpa memanggil Firestore get().
+        final loaded = await store.loadPhoto(ref);
+        expect(loaded, _tinyPngBytes);
+        expect(db.photos.getCounts['photo_1'] ?? 0, 0);
 
-      // Setelah clearCache(), loadPhoto membaca dari Firestore sekali lalu cache lagi.
-      store.clearCache();
-      final reloaded = await store.loadPhoto(ref);
-      expect(reloaded, _tinyPngBytes);
-      expect(db.photos.getCounts['photo_1'], 1);
-      await store.loadPhoto(ref);
-      expect(db.photos.getCounts['photo_1'], 1);
-    });
+        // Setelah clearCache(), loadPhoto membaca dari Firestore sekali lalu cache lagi.
+        store.clearCache();
+        final reloaded = await store.loadPhoto(ref);
+        expect(reloaded, _tinyPngBytes);
+        expect(db.photos.getCounts['photo_1'], 1);
+        await store.loadPhoto(ref);
+        expect(db.photos.getCounts['photo_1'], 1);
+      },
+    );
 
     test('uploadPhoto menolak jika hasil kompresi tetap >= 200 KB', () async {
       final db = _FakePhotoFirestore();
@@ -488,14 +595,16 @@ void main() {
       final store = FirestorePhotoStore(
         firestore: db,
         auth: auth,
-        compressor: (file, {required minWidth, required minHeight, required quality}) async =>
-            Uint8List(PhotoStore.maxBytes),
+        compressor:
+            (
+              file, {
+              required minWidth,
+              required minHeight,
+              required quality,
+            }) async => Uint8List(PhotoStore.maxBytes),
       );
 
-      await expectLater(
-        store.uploadPhoto(File('besar.jpg')),
-        throwsStateError,
-      );
+      await expectLater(store.uploadPhoto(File('besar.jpg')), throwsStateError);
       expect(db.photos.docs, isEmpty);
     });
 
@@ -515,26 +624,27 @@ void main() {
       expect(find.byType(Image), findsOneWidget);
     });
 
-    testWidgets('ReportPhoto menampilkan errorWidget saat ref tidak ditemukan', (
-      tester,
-    ) async {
-      final store = _MemoryPhotoStore({});
+    testWidgets(
+      'ReportPhoto menampilkan errorWidget saat ref tidak ditemukan',
+      (tester) async {
+        final store = _MemoryPhotoStore({});
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ReportPhoto(
-              ref: 'photo:missing',
-              photoStore: store,
-              errorWidget: const Text('Foto gagal dimuat'),
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ReportPhoto(
+                ref: 'photo:missing',
+                photoStore: store,
+                errorWidget: const Text('Foto gagal dimuat'),
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.text('Foto gagal dimuat'), findsOneWidget);
-    });
+        expect(find.text('Foto gagal dimuat'), findsOneWidget);
+      },
+    );
   });
 
   group('AppUser fromMap & toMap', () {

@@ -123,7 +123,7 @@ service cloud.firestore {
     // Dokumen kunci anti-duplikasi: menunjuk satu tiket aktif per
     // lokasi + kategori. Dibuat bersama tiket baru (atau dipulihkan
     // saat pelapor menolak hasil perbaikan), dihapus saat tiket
-    // resolved/rejected (lihat ReportService).
+    // resolved/rejected/cancelled (lihat ReportService).
     // ---------------------------------------------------------------
 
     match /active_tickets/{ticketKey} {
@@ -167,12 +167,12 @@ service cloud.firestore {
       allow update: if (pointsToNewOwnReport() || pointsToReopenedOwnReport())
           && (!exists(reportPathOf(resource.data.get('report_id', '_')))
               || get(reportPathOf(resource.data.get('report_id', '_'))).data.status
-                 in ['resolved', 'rejected']);
+                 in ['resolved', 'rejected', 'cancelled']);
 
-      // Menghapus kunci: hanya bersamaan dengan tiketnya menjadi resolved/rejected.
+      // Menghapus kunci: hanya bersamaan dengan tiket selesai, ditolak, atau dibatalkan.
       allow delete: if signedIn()
           && getAfter(reportPathOf(resource.data.report_id)).data.status
-             in ['resolved', 'rejected'];
+             in ['resolved', 'rejected', 'cancelled'];
     }
 
     // ---------------------------------------------------------------
@@ -183,6 +183,15 @@ service cloud.firestore {
 
       function reportPath() {
         return /databases/$(database)/documents/reports/$(reportId);
+      }
+
+      function canAccessConversation() {
+        let report = get(reportPath()).data;
+        return isAdmin()
+            || (signedIn()
+                && (report.reporter_uid == request.auth.uid
+                    || request.auth.uid
+                       in report.get('supporter_uids', [])));
       }
 
       function supporterPath(uid) {
@@ -282,6 +291,21 @@ service cloud.firestore {
             );
       }
 
+      // Pelapor asli hanya boleh membatalkan tiket reported yang belum didukung
+      // pengguna lain. Status dan waktu batal berubah dalam satu operasi.
+      function isReporterCancelUpdate() {
+        let newData = request.resource.data;
+        return isOwner(resource.data.reporter_uid)
+            && roleOf(request.auth.uid) == 'pelapor'
+            && resource.data.status == 'reported'
+            && resource.data.get('supporter_uids', []) == [request.auth.uid]
+            && resource.data.get('upvotes_count', 0) == 1
+            && newData.status == 'cancelled'
+            && newData.updated_at == request.time
+            && newData.cancelled_at == request.time
+            && changedKeys().hasOnly(['status', 'updated_at', 'cancelled_at']);
+      }
+
       // Log wajib atas nama pemanggil sendiri dengan role aslinya (dari
       // users/{uid}), created_at wajib waktu server (serverTimestamp()), dan
       // status_baru wajib sama dengan status tiket setelah operasi.
@@ -322,6 +346,14 @@ service cloud.firestore {
                 && isTeknisi()
                 && get(reportPath()).data.get('assigned_teknisi_uid', null)
                    == request.auth.uid)
+              || (d.status_baru == 'cancelled'
+                && isOwner(get(reportPath()).data.reporter_uid)
+                && roleOf(request.auth.uid) == 'pelapor'
+                && get(reportPath()).data.status == 'reported'
+                && get(reportPath()).data.get('supporter_uids', [])
+                   == [request.auth.uid]
+                && d.get('catatan', '') is string
+                && d.catatan.size() <= 500)
             );
       }
 
@@ -353,7 +385,8 @@ service cloud.firestore {
       allow update: if isAdminStatusUpdate()
           || isTeknisiStatusUpdate()
           || isUpvoteUpdate()
-          || isReporterConfirmUpdate();
+          || isReporterConfirmUpdate()
+          || isReporterCancelUpdate();
       allow delete: if false;
 
       // supporters/{uid}: dokumen milik pengguna sendiri, hanya dibuat sekali.
@@ -373,6 +406,93 @@ service cloud.firestore {
         allow create: if isInitialLog()
             || isStatusChangeLog()
             || isReporterConfirmationLog();
+        allow update, delete: if false;
+      }
+
+      // Umpan balik hanya dapat dibuat sekali oleh pelapor setelah konfirmasi.
+      // Pelapor lain tidak dapat membaca komentar; Admin dapat meninjaunya.
+      match /feedback/{reporterUid} {
+        allow read: if isAdmin() || isOwner(reporterUid);
+        allow create: if isOwner(reporterUid)
+            && exists(reportPath())
+            && get(reportPath()).data.reporter_uid == reporterUid
+            && get(reportPath()).data.status == 'resolved'
+            && get(reportPath()).data.get('confirmed_by_reporter', false) == true
+            && request.resource.data.keys().hasAll([
+              'reporter_uid', 'rating', 'comment', 'created_at'
+            ])
+            && request.resource.data.keys().hasOnly([
+              'reporter_uid', 'rating', 'comment', 'created_at'
+            ])
+            && request.resource.data.reporter_uid == reporterUid
+            && request.resource.data.rating is int
+            && request.resource.data.rating >= 1
+            && request.resource.data.rating <= 5
+            && request.resource.data.comment is string
+            && request.resource.data.comment.size() <= 500
+            && request.resource.data.created_at == request.time;
+        allow update, delete: if false;
+      }
+
+      // chat_reads/{uid}: penanda baca pribadi untuk menampilkan pesan baru.
+      match /chat_reads/{readerUid} {
+        function isValidReadMarker() {
+          return request.resource.data.keys().hasAll(['read_at'])
+              && request.resource.data.keys().hasOnly(['read_at'])
+              && request.resource.data.read_at == request.time;
+        }
+
+        allow read: if isOwner(readerUid) && canAccessConversation();
+        allow create: if isOwner(readerUid)
+            && canAccessConversation()
+            && isValidReadMarker();
+        allow update: if isOwner(readerUid)
+            && canAccessConversation()
+            && isValidReadMarker()
+            && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['read_at']);
+        allow delete: if false;
+      }
+
+      // messages/{messageId}: percakapan laporan hanya untuk admin dan
+      // pelapor yang membuat atau mendukung laporan tersebut. Lampiran foto,
+      // bila ada, harus merupakan foto yang diunggah pengirim sendiri.
+      match /messages/{messageId} {
+        function ownsPhotoReference(photoRef) {
+          return photoRef is string
+              && photoRef.matches('photo:[A-Za-z0-9_-]+')
+              && exists(/databases/$(database)/documents/report_photos/$(photoRef.split(':')[1]))
+              && get(/databases/$(database)/documents/report_photos/$(photoRef.split(':')[1])).data.owner_uid
+                 == request.auth.uid;
+        }
+
+        function isValidMessage() {
+          let d = request.resource.data;
+          return signedIn()
+              && exists(userPath(request.auth.uid))
+              && canAccessConversation()
+              && roleOf(request.auth.uid) in ['pelapor', 'admin']
+              && d.keys().hasAll([
+                'sender_uid', 'sender_name', 'sender_role', 'text', 'created_at'
+              ])
+              && d.keys().hasOnly([
+                'sender_uid', 'sender_name', 'sender_role', 'text',
+                'photo_ref', 'created_at'
+              ])
+              && d.sender_uid == request.auth.uid
+              && d.sender_name == get(userPath(request.auth.uid)).data.get('nama', '')
+              && d.sender_role == roleOf(request.auth.uid)
+              && d.text is string
+              && d.text.size() <= 2000
+              && (d.text.size() > 0
+                  || ownsPhotoReference(d.get('photo_ref', null)))
+              && (d.get('photo_ref', null) == null
+                  || ownsPhotoReference(d.photo_ref))
+              && d.created_at == request.time;
+        }
+
+        allow read: if canAccessConversation();
+        allow create: if isValidMessage();
         allow update, delete: if false;
       }
     }

@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/report_models.dart';
+import 'photo_store.dart';
 
 /// Lapisan baca data Firestore untuk seluruh modul UI tanpa akses query langsung.
 class ReportRepository {
@@ -116,14 +119,206 @@ class ReportRepository {
         .map((snap) => snap.docs.map(ReportLog.fromDoc).toList());
   }
 
+  /// Aliran aktivitas terbaru untuk ringkasan pusat pembaruan.
+  Stream<ReportLog?> watchLatestLog(String reportId) {
+    return _db
+        .collection('reports')
+        .doc(reportId)
+        .collection('logs')
+        .orderBy('created_at', descending: true)
+        .limit(1)
+        .snapshots()
+        .map((snap) => snap.docs.isEmpty ? null : ReportLog.fromDoc(snap.docs.first));
+  }
+
+  /// Aliran umpan balik pribadi milik pelapor untuk laporan.
+  Stream<ReportFeedback?> watchReportFeedback(
+    String reportId,
+    String reporterUid,
+  ) {
+    return _db
+        .collection('reports')
+        .doc(reportId)
+        .collection('feedback')
+        .doc(reporterUid)
+        .snapshots()
+        .map((doc) => doc.exists ? ReportFeedback.fromDoc(doc) : null);
+  }
+
+  /// Menyimpan umpan balik satu kali setelah pelapor mengonfirmasi perbaikan.
+  Future<void> submitReportFeedback({
+    required String reportId,
+    required String reporterUid,
+    required int rating,
+    String comment = '',
+  }) async {
+    if (rating < 1 || rating > 5) {
+      throw ArgumentError.value(rating, 'rating', 'Rating harus 1 sampai 5.');
+    }
+    final trimmedComment = comment.trim();
+    if (trimmedComment.length > 500) {
+      throw ArgumentError.value(
+        comment,
+        'comment',
+        'Komentar maksimal 500 karakter.',
+      );
+    }
+
+    final reportRef = _db.collection('reports').doc(reportId);
+    final feedbackRef = reportRef.collection('feedback').doc(reporterUid);
+    await _db.runTransaction((transaction) async {
+      final reportSnap = await transaction.get(reportRef);
+      final feedbackSnap = await transaction.get(feedbackRef);
+      final report = reportSnap.data();
+      if (!reportSnap.exists ||
+          report == null ||
+          report['reporter_uid'] != reporterUid ||
+          report['status'] != ReportStatus.resolved.value ||
+          report['confirmed_by_reporter'] != true) {
+        throw StateError(
+          'Umpan balik hanya dapat dikirim oleh pelapor setelah mengonfirmasi perbaikan.',
+        );
+      }
+      if (feedbackSnap.exists) {
+        throw StateError('Umpan balik untuk laporan ini sudah pernah dikirim.');
+      }
+      transaction.set(feedbackRef, {
+        'reporter_uid': reporterUid,
+        'rating': rating,
+        'comment': trimmedComment,
+        'created_at': FieldValue.serverTimestamp(),
+      });
+    });
+  }
+
+  /// Aliran pesan untuk percakapan pelapor dan admin pada satu laporan.
+  Stream<List<ReportChatMessage>> watchChatMessages(String reportId) {
+    return _db
+        .collection('reports')
+        .doc(reportId)
+        .collection('messages')
+        .orderBy('created_at')
+        .snapshots()
+        .map((snap) => snap.docs.map(ReportChatMessage.fromDoc).toList());
+  }
+
+  /// Jumlah pesan dari lawan bicara yang dikirim setelah pengguna terakhir
+  /// membuka percakapan laporan tersebut.
+  Stream<int> watchUnreadChatCount(String reportId, String readerUid) {
+    return Stream<int>.multi((controller) {
+      List<ReportChatMessage>? messages;
+      DateTime? readAt;
+      var hasReadMarker = false;
+
+      void emitCount() {
+        final currentMessages = messages;
+        if (currentMessages == null || !hasReadMarker) return;
+        controller.add(
+          currentMessages.where((message) {
+            final createdAt = message.createdAt;
+            return message.senderUid != readerUid &&
+                createdAt != null &&
+                (readAt == null || createdAt.isAfter(readAt!));
+          }).length,
+        );
+      }
+
+      final messageSubscription = watchChatMessages(reportId).listen((value) {
+        messages = value;
+        emitCount();
+      }, onError: controller.addError);
+      final readSubscription = _db
+          .collection('reports')
+          .doc(reportId)
+          .collection('chat_reads')
+          .doc(readerUid)
+          .snapshots()
+          .listen((snapshot) {
+            final value = snapshot.data()?['read_at'];
+            readAt = switch (value) {
+              Timestamp timestamp => timestamp.toDate(),
+              DateTime dateTime => dateTime,
+              _ => null,
+            };
+            hasReadMarker = true;
+            emitCount();
+          }, onError: controller.addError);
+
+      controller.onCancel = () {
+        messageSubscription.cancel();
+        readSubscription.cancel();
+      };
+    });
+  }
+
+  /// Menandai percakapan telah dibaca sampai waktu server saat ini.
+  Future<void> markChatRead({
+    required String reportId,
+    required String readerUid,
+  }) async {
+    await _db
+        .collection('reports')
+        .doc(reportId)
+        .collection('chat_reads')
+        .doc(readerUid)
+        .set({'read_at': FieldValue.serverTimestamp()});
+  }
+
+  /// Mengirim pesan teks dan/atau foto ke percakapan laporan. Firestore Rules
+  /// memverifikasi identitas, peran, akses laporan, dan kepemilikan foto.
+  Future<void> sendChatMessage({
+    required String reportId,
+    required AppUser sender,
+    required String text,
+    String? photoRef,
+  }) async {
+    final trimmedText = text.trim();
+    final trimmedPhotoRef = photoRef?.trim();
+    if (trimmedText.isEmpty && (trimmedPhotoRef == null || trimmedPhotoRef.isEmpty)) {
+      throw ArgumentError.value(text, 'text', 'Pesan tidak boleh kosong.');
+    }
+    if (trimmedText.length > 2000) {
+      throw ArgumentError.value(
+        text,
+        'text',
+        'Pesan tidak boleh lebih dari 2000 karakter.',
+      );
+    }
+    if (trimmedPhotoRef != null && trimmedPhotoRef.isNotEmpty) {
+      final photoId = PhotoStore.photoIdFromRef(trimmedPhotoRef);
+      if (photoId == null ||
+          !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(photoId)) {
+        throw ArgumentError.value(
+          photoRef,
+          'photoRef',
+          'Referensi foto chat tidak valid.',
+        );
+      }
+    }
+    if (sender.role != UserRole.pelapor && sender.role != UserRole.admin) {
+      throw StateError('Hanya pelapor dan admin yang dapat mengirim pesan.');
+    }
+
+    await _db.collection('reports').doc(reportId).collection('messages').add({
+      'sender_uid': sender.uid,
+      'sender_name': sender.nama,
+      'sender_role': sender.role.name,
+      'text': trimmedText,
+      if (trimmedPhotoRef != null && trimmedPhotoRef.isNotEmpty)
+        'photo_ref': trimmedPhotoRef,
+      'created_at': FieldValue.serverTimestamp(),
+    });
+  }
+
   /// Daftar akun berperan `teknisi` (hanya diizinkan dibaca oleh admin).
   Future<List<AppUser>> listTeknisi() async {
     final snap = await _db
         .collection('users')
         .where('role', isEqualTo: UserRole.teknisi.name)
         .get();
-    final users =
-        snap.docs.map((doc) => AppUser.fromMap(doc.id, doc.data())).toList();
+    final users = snap.docs
+        .map((doc) => AppUser.fromMap(doc.id, doc.data()))
+        .toList();
     users.sort((a, b) => a.nama.compareTo(b.nama));
     return users;
   }

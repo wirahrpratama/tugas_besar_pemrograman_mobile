@@ -20,9 +20,10 @@ import 'select_location_screen.dart';
 /// terbaca atau kamera tidak bisa dipakai, pengguna bisa memilih ruangan
 /// manual lewat [SelectLocationScreen].
 class ScanQrScreen extends StatefulWidget {
-  const ScanQrScreen({super.key, required this.user});
+  const ScanQrScreen({super.key, required this.user, this.initialCategoryId});
 
   final AppUser user;
+  final String? initialCategoryId;
 
   @override
   State<ScanQrScreen> createState() => _ScanQrScreenState();
@@ -161,7 +162,35 @@ class _ScanQrScreenState extends State<ScanQrScreen>
     setState(() => _foundLocation = null);
   }
 
+  Future<void> _confirmLocation(CampusLocation location) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Pastikan lokasi laporan'),
+        content: Text(
+          'Laporan akan dicatat di:\n\n'
+          '${location.namaRuangan} (${location.kodeRuangan})\n'
+          '${location.namaGedung} · Lantai ${location.lantai}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Pindai ulang'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Ya, lokasi ini'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      await _bukaFormLaporan(location);
+    }
+  }
+
   Future<void> _bukaFormLaporan(CampusLocation location) async {
+    final draftPhotoFileSystem = context.read<DraftPhotoFileSystem?>();
     // Matikan kamera selama form terbuka agar tidak menyala di belakang layar.
     _isCoveredByOtherRoute = true;
     await _controller.stop();
@@ -169,8 +198,12 @@ class _ScanQrScreenState extends State<ScanQrScreen>
 
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) =>
-            CreateReportScreen(user: widget.user, location: location),
+        builder: (_) => CreateReportScreen(
+          user: widget.user,
+          location: location,
+          initialCategoryId: widget.initialCategoryId,
+          draftPhotoFileSystem: draftPhotoFileSystem,
+        ),
       ),
     );
     if (!mounted) return;
@@ -239,7 +272,7 @@ class _ScanQrScreenState extends State<ScanQrScreen>
               child: switch (_foundLocation) {
                 final location? => _LocationPanel(
                   location: location,
-                  onContinue: () => _bukaFormLaporan(location),
+                  onContinue: () => _confirmLocation(location),
                   onScanAgain: _scanAgain,
                 ),
                 null => _buildHint(),

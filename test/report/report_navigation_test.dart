@@ -1,10 +1,14 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sifasilitas/models/report_models.dart';
 import 'package:sifasilitas/screens/home/pelapor_home.dart';
+import 'package:sifasilitas/screens/report/create_report_screen.dart';
 import 'package:sifasilitas/screens/report/report_submitted_screen.dart';
 import 'package:sifasilitas/services/ai_classifier_service.dart';
 import 'package:sifasilitas/services/photo_store.dart';
@@ -37,14 +41,17 @@ const _gda201 = CampusLocation(
 
 void main() {
   late FakeScannerPlatform scanner;
+  late FakeReportService reportService;
 
   // ScanQrScreen memakai kamera; di test diganti platform palsu.
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     scanner = FakeScannerPlatform();
     MobileScannerPlatform.instance = scanner;
   });
 
   Future<void> pumpHome(WidgetTester tester) async {
+    reportService = FakeReportService();
     await tester.pumpWidget(
       MultiProvider(
         providers: [
@@ -61,7 +68,15 @@ void main() {
           ),
           Provider<AiClassifierService>.value(value: FakeAiClassifier()),
           Provider<PhotoStore>.value(value: FakePhotoStore()),
-          Provider<ReportService>.value(value: FakeReportService()),
+          Provider<ReportService>.value(value: reportService),
+          Provider<DraftPhotoFileSystem>.value(
+            value: DraftPhotoFileSystem(
+              documentsDirectory: () async => Directory.systemTemp,
+              copy: (source, _) async => source,
+              exists: (_) async => true,
+              delete: (_) async {},
+            ),
+          ),
           Provider<ImagePicker>.value(
             value: FakeImagePicker()..hasil = XFile('/tmp/sifasilitas_uji.jpg'),
           ),
@@ -100,6 +115,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Lanjut buat laporan'));
     await tester.pumpAndSettle();
+    expect(find.text('Pastikan lokasi laporan'), findsOneWidget);
+    expect(find.textContaining('QR-GDA-201'), findsNWidgets(2));
+    await tester.tap(find.text('Ya, lokasi ini'));
+    await tester.pumpAndSettle();
     expect(find.textContaining('QR-GDA-201'), findsOneWidget);
 
     // Tombol kirim memvalidasi form, jadi foto dan deskripsi diisi dulu.
@@ -114,7 +133,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Kirim laporan'));
     await tester.tap(find.text('Kirim laporan'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(reportService.calls, hasLength(1));
+    expect(
+      find.byType(ReportSubmittedScreen),
+      findsOneWidget,
+      reason: tester
+          .widgetList<SnackBar>(find.byType(SnackBar))
+          .map((snackBar) => snackBar.content.toString())
+          .join(', '),
+    );
     expect(find.text('SF-UJI-0001'), findsOneWidget);
 
     // Simulasi tombol back sistem.

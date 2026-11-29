@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../models/report_models.dart';
 import '../../services/auth_service.dart';
@@ -13,6 +16,7 @@ import '../../theme/app_spacing.dart';
 import '../../utils/validators.dart';
 import '../../widgets/app_top_bar.dart';
 import '../../widgets/report_photo.dart';
+import 'reporter_privacy_screen.dart';
 
 enum _PhotoAction { camera, gallery, remove }
 
@@ -353,6 +357,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ],
         ),
         actions: [
+          TextButton.icon(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              unawaited(_openHelpdeskEmail());
+            },
+            icon: const Icon(Icons.email_outlined),
+            label: const Text('Kirim email'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              unawaited(_copyHelpdeskEmail());
+            },
+            child: const Text('Salin email'),
+          ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Tutup'),
@@ -360,6 +379,50 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _openHelpdeskEmail() async {
+    final uri = Uri(
+      scheme: 'mailto',
+      path: 'sarpras@usu.ac.id',
+      queryParameters: {'subject': 'Bantuan SiFasilitas'},
+    );
+    try {
+      final opened = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened && mounted) {
+        _showSnack(
+          ScaffoldMessenger.of(context),
+          'Aplikasi email tidak ditemukan di perangkat ini.',
+        );
+      }
+    } on PlatformException {
+      if (mounted) {
+        _showSnack(
+          ScaffoldMessenger.of(context),
+          'Aplikasi email gagal dibuka.',
+        );
+      }
+    } on Exception {
+      if (mounted) {
+        _showSnack(
+          ScaffoldMessenger.of(context),
+          'Email bantuan tidak dapat dibuka. Silakan salin alamat email.',
+        );
+      }
+    }
+  }
+
+  Future<void> _copyHelpdeskEmail() async {
+    await Clipboard.setData(const ClipboardData(text: 'sarpras@usu.ac.id'));
+    if (mounted) {
+      _showSnack(
+        ScaffoldMessenger.of(context),
+        'Alamat email helpdesk disalin.',
+      );
+    }
   }
 
   void _showTentangDialog(BuildContext context) {
@@ -492,6 +555,84 @@ class _ProfileScreenState extends State<ProfileScreen> {
               final resolvedCount = reports.where((r) {
                 return r.status == ReportStatus.resolved;
               }).length;
+              final Widget metricsContent;
+              if (reportSnap.hasError) {
+                metricsContent = Padding(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.cloud_off_outlined,
+                        color: AppColors.danger,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      const Expanded(
+                        child: Text('Statistik laporan gagal dimuat.'),
+                      ),
+                      TextButton(
+                        onPressed: () => setState(() {}),
+                        child: const Text('Coba lagi'),
+                      ),
+                    ],
+                  ),
+                );
+              } else if (reportSnap.connectionState == ConnectionState.waiting &&
+                  !reportSnap.hasData) {
+                metricsContent = const Padding(
+                  padding: EdgeInsets.all(AppSpacing.xl),
+                  child: Center(
+                    child: SizedBox.square(
+                      dimension: 24,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                );
+              } else {
+                metricsContent = Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.lg,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _MetricColumn(
+                          icon: Icons.receipt_long_rounded,
+                          iconColor: AppColors.primary,
+                          nilai: '$totalReports',
+                          label: metrics.total,
+                        ),
+                      ),
+                      Container(
+                        width: 1,
+                        height: 44,
+                        color: AppColors.border,
+                      ),
+                      Expanded(
+                        child: _MetricColumn(
+                          icon: Icons.pending_actions_rounded,
+                          iconColor: AppColors.warning,
+                          nilai: '$inProgressCount',
+                          label: metrics.active,
+                        ),
+                      ),
+                      Container(
+                        width: 1,
+                        height: 44,
+                        color: AppColors.border,
+                      ),
+                      Expanded(
+                        child: _MetricColumn(
+                          icon: Icons.task_alt_rounded,
+                          iconColor: AppColors.success,
+                          nilai: '$resolvedCount',
+                          label: metrics.done,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }
 
               return ListView(
                 padding: const EdgeInsets.symmetric(
@@ -572,53 +713,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
                   // 2. Kartu Ringkasan Aktivitas (Sesuai Peran)
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                      vertical: AppSpacing.lg,
-                    ),
                     decoration: BoxDecoration(
                       color: AppColors.surface,
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(color: AppColors.border),
                     ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: _MetricColumn(
-                            icon: Icons.receipt_long_rounded,
-                            iconColor: AppColors.primary,
-                            nilai: '$totalReports',
-                            label: metrics.total,
-                          ),
-                        ),
-                        Container(
-                          width: 1,
-                          height: 44,
-                          color: AppColors.border,
-                        ),
-                        Expanded(
-                          child: _MetricColumn(
-                            icon: Icons.pending_actions_rounded,
-                            iconColor: AppColors.warning,
-                            nilai: '$inProgressCount',
-                            label: metrics.active,
-                          ),
-                        ),
-                        Container(
-                          width: 1,
-                          height: 44,
-                          color: AppColors.border,
-                        ),
-                        Expanded(
-                          child: _MetricColumn(
-                            icon: Icons.task_alt_rounded,
-                            iconColor: AppColors.success,
-                            nilai: '$resolvedCount',
-                            label: metrics.done,
-                          ),
-                        ),
-                      ],
-                    ),
+                    child: metricsContent,
                   ),
 
                   const SizedBox(height: AppSpacing.xl),
@@ -712,6 +812,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     child: Column(
                       children: [
+                        if (user.role == UserRole.pelapor) ...[
+                          _ProfileNavRow(
+                            icon: Icons.privacy_tip_outlined,
+                            label: 'Privasi & Data',
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    ReporterPrivacyScreen(user: user),
+                              ),
+                            ),
+                          ),
+                          const Divider(height: 1),
+                        ],
                         _ProfileNavRow(
                           icon: Icons.menu_book_rounded,
                           label: 'Panduan Pelaporan Fasilitas',

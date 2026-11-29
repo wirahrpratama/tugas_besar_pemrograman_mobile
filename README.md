@@ -8,7 +8,7 @@
 **SiFasilitas** adalah aplikasi mobile berbasis Flutter dan Google Firebase yang dirancang untuk mendigitalkan dan mengoptimalkan proses penanganan aduan sarana-prasarana kampus. Sistem ini menggantikan proses pelaporan manual dengan alur kerja yang transparan, terukur (berbasis SLA), dan terhindar dari duplikasi tiket.
 
 Aplikasi menerapkan **Role-Based Access Control (RBAC)** dengan 3 peran utama:
-1. **Pelapor (Mahasiswa, Dosen, Staf):** Memindai QR Code lokasi fasilitas, mengambil foto kerusakan fisik, mendapatkan rekomendasi kategori dan prioritas otomatis via AI, serta memantau linimasa perbaikan tiket secara *real-time*.
+1. **Pelapor (Mahasiswa, Dosen, Staf):** Membuat laporan, memantau status dan aktivitas terbaru, menghubungi Admin, membatalkan laporan yang belum diverifikasi dan belum didukung pengguna lain, serta memberi rating setelah mengonfirmasi perbaikan.
 2. **Admin Fasilitas:** Memverifikasi tiket masuk, menolak aduan yang tidak relevan/valid (*Rejected*), memprioritaskan antrean, dan menugaskan tiket kepada teknisi lapangan yang bertugas (*Assigned*).
 3. **Teknisi Perbaikan:** Menerima penugasan tugas kerja, memperbarui status pengerjaan ke tahap pengerjaan (*In Progress*), serta menutup tiket (*Resolved*) dengan kewajiban melampirkan foto bukti hasil perbaikan.
 
@@ -41,8 +41,8 @@ Aplikasi menerapkan **Role-Based Access Control (RBAC)** dengan 3 peran utama:
 | Aturan keamanan & indeks (`firestore.rules`, `firestore.indexes.json`) | Ada | Perlu di-deploy sendiri (lihat [Deploy Firestore Rules & Indexes](#5-deploy-firestore-rules--indexes)). |
 | Pemindai QR (`mobile_scanner`) | Belum UI | Dependensi, izin kamera (Android `CAMERA`, iOS `NSCameraUsageDescription`), dan `ReportRepository.getLocationByQr` sudah ada; layar pemindai QR belum dibuat. |
 | Foto kerusakan (`PhotoStore`, `ReportPhoto`) | Layanan & widget ada, belum ada UI picker | `FirestorePhotoStore` mengompres gambar (`< 200 KB`, maks 1024 px) dan menyimpannya sebagai base64 di `report_photos/{photoId}` (`"photo:{photoId}"`); widget `ReportPhoto` menampilkan referensi tersebut maupun URL. Layar kamera/galeri (`image_picker`) belum dibuat. |
-| Daftar/riwayat tiket, timeline log, konfirmasi pelapor | Layanan ada, belum ada UI | Kontrak `ReportRepository` (`watchReportsForReporter`, `watchReport`, `watchLogs`), `ReportService.confirmResolution`, serta aturan `firestore.rules` sudah tersedia; layar UI belum dibuat. |
-| Dashboard antrean admin/teknisi | Sebagian | `AdminDashboard` menyediakan antrean dengan filter status, urgensi, kategori serta aksi verifikasi/penugasan. `TeknisiDashboard` menyediakan daftar tugas, filter status, aksi mulai pengerjaan, dan penyelesaian dengan foto. |
+| Daftar/riwayat tiket, timeline log, konfirmasi, koreksi, rating | Ada | Pelapor dapat melihat tracking dan aktivitas, menghubungi Admin, membatalkan tiket yang belum diverifikasi dan belum didukung pengguna lain, serta memberi rating setelah konfirmasi penyelesaian. |
+| Dashboard antrean admin/teknisi | Sebagian | `AdminDashboard` menyediakan antrean dengan filter status, urgensi, kategori, aksi verifikasi/penugasan, serta ulasan rating dan komentar pada tiket yang telah dikonfirmasi selesai. `TeknisiDashboard` menyediakan daftar tugas, filter status, aksi mulai pengerjaan, dan penyelesaian dengan foto. |
 
 ---
 
@@ -53,6 +53,7 @@ Siklus hidup setiap tiket laporan dikontrol oleh *state machine* ketat pada `Rep
 ```mermaid
 stateDiagram-v2
     [*] --> Reported: Pelapor membuat laporan baru
+    Reported --> Cancelled: Pelapor asli membatalkan sebelum diverifikasi
     Reported --> Verified: Diverifikasi oleh Admin
     Reported --> Rejected: Ditolak oleh Admin (tidak valid)
     Verified --> Assigned: Admin menugaskan Teknisi
@@ -62,6 +63,7 @@ stateDiagram-v2
     Resolved --> InProgress: Pelapor menolak hasil perbaikan
     Resolved --> [*]
     Rejected --> [*]
+    Cancelled --> [*]
 ```
 
 ### Penjelasan Status Tiket:
@@ -70,7 +72,8 @@ stateDiagram-v2
 * **`assigned` (Assigned / Teknisi Ditugaskan):** Admin menugaskan teknisi spesifik (`assigned_teknisi_uid`) untuk menangani masalah tersebut.
 * **`in_progress` (In Progress / Sedang Dikerjakan):** Teknisi mengonfirmasi bahwa penanganan di lapangan sedang berlangsung.
 * **`resolved` (Resolved / Selesai Diperbaiki):** Perbaikan tuntas dan teknisi mengunggah foto bukti penyelesaian (`foto_sesudah_url`).
-* **`rejected` (Rejected / Ditolak):** Laporan dibatalkan/ditolak oleh admin disertai alasan tertulis.
+* **`rejected` (Rejected / Ditolak):** Laporan ditolak Admin disertai alasan tertulis.
+* **`cancelled` (Dibatalkan Pelapor):** Pelapor asli membatalkan laporan sebelum diverifikasi; laporan yang sudah didukung pengguna lain harus dimintakan bantuan Admin.
 
 ### Siapa yang Boleh Mengubah Status
 
@@ -81,6 +84,7 @@ stateDiagram-v2
 | `assigned` | Admin | `assignedTeknisiUid` wajib dan harus akun berperan `teknisi` |
 | `in_progress` | Teknisi yang ditugaskan pada tiket | |
 | `resolved` | Teknisi yang ditugaskan pada tiket | `fotoSesudahUrl` wajib |
+| `cancelled` | Pelapor asli | Hanya saat `reported` dan belum ada pendukung lain |
 | `reported` | Tidak ada | Hanya terjadi saat tiket dibuat |
 | Konfirmasi / tolak hasil (`resolved` ➔ `resolved` atau `in_progress`) | Pelapor asli tiket | Lewat `ReportService.confirmResolution`; `catatan` wajib diisi jika menolak (`diterima: false`) |
 
@@ -180,7 +184,7 @@ Firestore Root
     ├── deskripsi: string
     ├── foto_sebelum_url: string          # "photo:{photoId}" atau URL http/https
     ├── foto_sesudah_url: string | null   # "photo:{photoId}" atau URL http/https
-    ├── status: string ("reported" | "verified" | "assigned" | "in_progress" | "resolved" | "rejected")
+    ├── status: string ("reported" | "verified" | "assigned" | "in_progress" | "resolved" | "rejected" | "cancelled")
     ├── assigned_teknisi_uid: string | null
     ├── assigned_teknisi_nama: string | null
     ├── upvotes_count: number
@@ -189,19 +193,37 @@ Firestore Root
     ├── created_at: Timestamp (server)
     ├── sla_deadline: Timestamp           # jam perangkat saat dibuat + target_sla_jam
     ├── updated_at: Timestamp (server)
+    ├── cancelled_at: Timestamp (server, opsional)
     │
     ├── [subcollection] supporters/ {userUid}
     │   ├── user_uid: string
     │   ├── nama: string
     │   └── created_at: Timestamp (server)
     │
-    └── [subcollection] logs/ {logId}
-        ├── actor_uid: string
-        ├── actor_nama: string
-        ├── actor_role: string
-        ├── status_lama: string | null
-        ├── status_baru: string
-        ├── catatan: string
+    ├── [subcollection] logs/ {logId}
+    │   ├── actor_uid: string
+    │   ├── actor_nama: string
+    │   ├── actor_role: string
+    │   ├── status_lama: string | null
+    │   ├── status_baru: string
+    │   ├── catatan: string
+    │   └── created_at: Timestamp (server, == request.time)
+    │
+    ├── [subcollection] messages/ {messageId}
+    │   ├── sender_uid: string
+    │   ├── sender_name: string
+    │   ├── sender_role: string ("pelapor" | "admin")
+    │   ├── text: string (maks. 2000 karakter)
+    │   ├── photo_ref: string ("photo:{photoId}", opsional)
+    │   └── created_at: Timestamp (server, == request.time)
+    │
+    ├── [subcollection] chat_reads/ {readerUid}
+    │   └── read_at: Timestamp (server, == request.time)
+    │
+    └── [subcollection] feedback/ {reporterUid}
+        ├── reporter_uid: string
+        ├── rating: integer (1..5)
+        ├── comment: string (maks. 500 karakter)
         └── created_at: Timestamp (server, == request.time)
 ```
 
@@ -214,10 +236,15 @@ Role pengguna selalu dibaca dari `users/{uid}.role`, bukan dari data kiriman kli
 | `categories`, `locations` | Pengguna login | Admin |
 | `users/{uid}` | Pemilik akun, atau admin | **Buat:** pemilik, hanya `role: pelapor` dengan `sub_role` `mahasiswa`/`dosen`/`staf`. **Ubah:** pemilik (tanpa mengubah `role` dan `sub_role`), atau admin untuk akun lain. **Hapus:** tidak ada. |
 | `report_photos/{photoId}` | Pengguna login | **Buat:** pengguna login dengan `owner_uid == request.auth.uid`, `data_base64 <= 275.000` karakter, `created_at == request.time`. **Ubah/Hapus:** tidak ada. |
-| `active_tickets` | Pengguna login | Hanya bersamaan dengan tiket yang dibuat, dibuka ulang oleh pelapor (`confirmResolution`), atau diselesaikan/ditolak (lewat `ReportService`) |
-| `reports` | Pengguna login | **Buat:** pelapor, kondisi awal baku (`supporter_uids == [uid]`, `prioritas_rank in [1..4]`). **Ubah:** admin/teknisi sesuai tabel peran, upvote +1 (`supporter_uids`), konfirmasi/tolak hasil oleh pelapor asli. **Hapus:** tidak ada. |
+| `active_tickets` | Pengguna login | Hanya bersamaan dengan tiket yang dibuat, dibuka ulang oleh pelapor (`confirmResolution`), atau diselesaikan/ditolak/dibatalkan melalui `ReportService` |
+| `reports` | Pengguna login | **Buat:** pelapor, kondisi awal baku (`supporter_uids == [uid]`, `prioritas_rank in [1..4]`). **Ubah:** admin/teknisi sesuai tabel peran, upvote +1 (`supporter_uids`), konfirmasi/tolak hasil, atau pembatalan aman oleh pelapor asli. **Hapus:** tidak ada. |
 | `reports/*/supporters` | Pengguna login | Pemilik, dibuat sekali |
 | `reports/*/logs` | Pengguna login | Aktor berwenang (termasuk pelapor asli untuk log awal dan konfirmasi/tolak hasil), `created_at == request.time`, tidak bisa diubah atau dihapus |
+| `reports/*/messages` | Admin dan pelapor/pedukung laporan tersebut | Admin atau pelapor/pedukung mengirim atas UID dan peran sendiri; pesan teks maksimal 2000 karakter atau lampiran foto milik pengirim, timestamp server; tidak bisa diubah atau dihapus |
+| `reports/*/chat_reads/{uid}` | Pemilik penanda baca yang punya akses ke percakapan | Pemilik hanya dapat membuat/memperbarui `read_at` dengan timestamp server; tidak bisa dihapus |
+| `reports/*/feedback/{uid}` | Pelapor pemilik umpan balik, atau Admin | Pelapor asli hanya dapat membuat sekali setelah mengonfirmasi perbaikan; rating 1–5, komentar maksimal 500 karakter; tidak dapat diubah atau dihapus |
+
+Pembaruan status, aktivitas terbaru, dan pesan tersedia di Pusat Pembaruan serta indikator chat dalam aplikasi. Notifikasi hanya ditampilkan di dalam aplikasi ketika aplikasi digunakan; push notification ke tray sistem tidak digunakan. Form laporan menyimpan draf lokal sebelum mengirim; saat offline, pengiriman tidak diantrekan otomatis dan Pelapor harus menekan **Coba lagi** setelah koneksi pulih.
 
 ---
 
@@ -265,6 +292,7 @@ await service.confirmResolution(
 |---|---|
 | `Future<Map<String, dynamic>> submitReport({reporter, location, category, deskripsi, fotoSebelumUrl, aiSuggestedPriority})` | Satu transaksi: cek kunci `active_tickets`, lalu merge-upvote (`supporter_uids`, `upvotes_count`) atau buat tiket (`prioritas_rank`, `supporter_uids`) + supporter + log awal + kunci. |
 | `Future<void> updateReportStatus({reportId, actorUid, newStatus, catatan, assignedTeknisiUid, fotoSesudahUrl})` | Satu transaksi: otorisasi peran, validasi transisi dan parameter, update tiket, hapus kunci (bila `resolved`/`rejected`), tulis log. |
+| `Future<void> cancelUnverifiedReport({reportId, reporterUid, reason})` | Membatalkan laporan `reported` milik pelapor asli hanya jika belum ada pendukung lain; hapus kunci yang cocok dan tulis audit log secara atomik. |
 | `Future<void> confirmResolution(String reportId, String actorUid, {required bool diterima, String? catatan})` | Satu transaksi khusus pelapor asli pada tiket `resolved`: menerima (`confirmed_by_reporter = true`) atau menolak (`status = in_progress`, pulihkan kunci `active_tickets` bila kosong, `catatan` wajib), plus tulis log audit. |
 | `static bool isValidTransition(ReportStatus current, ReportStatus next)` | Transisi sah menurut state machine. |
 | `static bool canChangeStatus({role, actorUid, newStatus, currentAssignedUid})` | Tabel peran untuk `updateReportStatus` (untuk menampilkan/menyembunyikan tombol di UI). |
@@ -285,6 +313,11 @@ Semua query UI menggunakan `ReportRepository` (`lib/services/report_repository.d
 | `Stream<List<Report>> watchReportsForTeknisi(String uid)` | Stream tugas laporan yang ditugaskan kepada teknisi `uid`, diurutkan `prioritas_rank` lalu `created_at`. |
 | `Stream<Report?> watchReport(String id)` | Stream detail satu laporan secara real-time (`null` bila tidak ada). |
 | `Stream<List<ReportLog>> watchLogs(String reportId)` | Stream audit trail `reports/{reportId}/logs` secara kronologis (`created_at` ASC). |
+| `Stream<ReportLog?> watchLatestLog(String reportId)` | Mengambil satu aktivitas terbaru untuk ringkasan Pusat Pembaruan. |
+| `Stream<ReportFeedback?> watchReportFeedback(String reportId, String reporterUid)` | Stream umpan balik laporan; Firestore Rules membatasi baca kepada pelapor terkait dan Admin. |
+| `Future<void> submitReportFeedback({required reportId, required reporterUid, required rating, comment})` | Menyimpan satu rating 1–5 dan komentar opsional setelah pelapor mengonfirmasi perbaikan. |
+| `Stream<List<ReportChatMessage>> watchChatMessages(String reportId)` | Stream percakapan laporan secara kronologis; hanya admin dan pelapor/pedukung laporan dapat membaca. |
+| `Future<void> sendChatMessage({required String reportId, required AppUser sender, required String text, String? photoRef})` | Mengirim pesan teks (maksimal 2000 karakter), lampiran foto milik pengirim, atau keduanya ke percakapan laporan. |
 | `Future<List<AppUser>> listTeknisi()` | Daftar akun berperan `teknisi` untuk dialog penugasan admin (aturan Firestore hanya mengizinkan `admin`). |
 
 ### 3. Penyimpanan & Penampil Foto (`PhotoStore` & `ReportPhoto`)
@@ -303,7 +336,7 @@ Lihat pembagian kepemilikan file lengkap dan aturan PR di [docs/PEMBAGIAN_FILE.m
 Catatan:
 * **Perubahan dari versi lama:** `updateReportStatus` kini menerima `actorUid` (String), bukan `actor: AppUser`, dan parameter `assignedTeknisiNama` dihapus (nama teknisi diambil dari `users/{assignedTeknisiUid}`). Kode yang masih memakai signature lama tidak akan lolos kompilasi.
 * Pelanggaran aturan dilaporkan sebagai `Exception` dengan pesan berawalan `403 Forbidden:` (tidak berwenang) atau `422 ...` (transisi/validasi gagal); tiket yang tidak ada: `Laporan tidak ditemukan.`
-* Transaksi Firestore membutuhkan koneksi; saat offline akan gagal.
+* Transaksi Firestore membutuhkan koneksi; saat offline pengiriman laporan tidak otomatis diantrekan. Form menyimpan draf di perangkat dan Pelapor perlu menekan **Coba lagi** saat koneksi pulih.
 
 ---
 
@@ -378,7 +411,7 @@ Catatan:
 ### 1. Prasyarat
 * [Flutter SDK](https://docs.flutter.dev/get-started/install) **versi minimal 3.35** (membawa Dart 3.9.2; versi lebih lama gagal pada `flutter pub get`)
 * Android Studio / Xcode dengan emulator atau perangkat fisik (diperlukan kamera untuk QR Scanner)
-* [Firebase CLI](https://firebase.google.com/docs/cli) (`npm install -g firebase-tools`) dan akses ke proyek Firebase `sifasilitas-kampus`, untuk men-deploy `firestore.rules`
+* [Firebase CLI](https://firebase.google.com/docs/cli) (`npm install -g firebase-tools`) dan akses ke proyek Firebase `sifasilitas-kampus`
 * Konfigurasi Firebase sudah ada di repo: `lib/firebase_options.dart` dan `android/app/google-services.json`. `GoogleService-Info.plist` tidak diperlukan (inisialisasi lewat `firebase_options.dart`; berkas itu masuk `.gitignore`).
 
 ### 2. Instalasi Dependensi

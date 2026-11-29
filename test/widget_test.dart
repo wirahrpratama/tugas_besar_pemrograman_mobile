@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:sifasilitas/screens/auth/login_screen.dart';
 import 'package:sifasilitas/screens/auth/register_screen.dart';
 import 'package:sifasilitas/services/auth_service.dart';
+import 'package:sifasilitas/widgets/app_top_bar.dart';
 
 Widget _wrap(Widget child) {
   return Provider<AuthService>(
@@ -19,6 +20,10 @@ void main() {
   ) async {
     await tester.pumpWidget(_wrap(const LoginScreen()));
 
+    expect(find.byType(AppTopBar), findsOneWidget);
+    expect(find.byType(AppBackButton), findsNothing);
+    expect(find.byTooltip('Profil Akun'), findsNothing);
+
     await tester.tap(find.widgetWithText(FilledButton, 'Masuk'));
     await tester.pump();
 
@@ -31,6 +36,7 @@ void main() {
   ) async {
     await tester.pumpWidget(_wrap(const RegisterScreen()));
 
+    expect(find.byType(AppTopBar), findsOneWidget);
     expect(find.text('NIM'), findsOneWidget);
     expect(find.text('NIP'), findsNothing);
 

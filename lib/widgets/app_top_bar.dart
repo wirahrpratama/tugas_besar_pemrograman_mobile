@@ -56,10 +56,8 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
                   ? null
                   : () => Navigator.of(context).push(
                       MaterialPageRoute(
-                        builder: (_) => ProfileScreen(
-                          uid: profileUid!,
-                          userName: userName,
-                        ),
+                        builder: (_) =>
+                            ProfileScreen(uid: profileUid!, userName: userName),
                       ),
                     ));
 
@@ -78,10 +76,7 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
       leadingWidth: 60,
       leading: const Padding(
         padding: EdgeInsets.only(left: AppSpacing.md),
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: _TopBarLogo(),
-        ),
+        child: Align(alignment: Alignment.centerLeft, child: _TopBarLogo()),
       ),
       title: Text(
         title,
@@ -95,17 +90,18 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
       ),
       actions: [
         ...extraActions,
-        Padding(
-          padding: const EdgeInsets.only(right: AppSpacing.md),
-          child: Center(
-            child: _ProfileActionButton(
-              initials: _initials(userName),
-              photoUrl: photoUrl,
-              isActive: isProfileActive,
-              onTap: resolvedProfileTap,
+        if (profileUid != null || userName != null || photoUrl != null)
+          Padding(
+            padding: const EdgeInsets.only(right: AppSpacing.md),
+            child: Center(
+              child: _ProfileActionButton(
+                initials: _initials(userName),
+                photoUrl: photoUrl,
+                isActive: isProfileActive,
+                onTap: resolvedProfileTap,
+              ),
             ),
           ),
-        ),
       ],
     );
   }
@@ -121,20 +117,18 @@ class AppBackButton extends StatelessWidget {
     if (!(ModalRoute.of(context)?.canPop ?? false)) {
       return const SizedBox.shrink();
     }
-    return Container(
+    return SizedBox(
       width: 42,
       height: 36,
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.border),
-      ),
       child: BackButton(
         color: AppColors.ink,
         style: IconButton.styleFrom(
           padding: EdgeInsets.zero,
           iconSize: 18,
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          backgroundColor: Colors.transparent,
+          overlayColor: Colors.transparent,
+          splashFactory: NoSplash.splashFactory,
         ),
       ),
     );
@@ -218,7 +212,10 @@ class _ProfileActionButton extends StatelessWidget {
               decoration: BoxDecoration(
                 color: AppColors.primaryContainer,
                 shape: BoxShape.circle,
-                border: Border.all(color: AppColors.highlightBorder, width: 1.2),
+                border: Border.all(
+                  color: AppColors.highlightBorder,
+                  width: 1.2,
+                ),
               ),
               child: ClipOval(
                 child: Center(

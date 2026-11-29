@@ -3,10 +3,10 @@ import 'package:provider/provider.dart';
 
 import '../../services/auth_service.dart';
 import '../../theme/app_colors.dart';
-import '../../theme/app_icon_size.dart';
 import '../../theme/app_spacing.dart';
 import '../../utils/validators.dart';
 import '../../widgets/app_button.dart';
+import '../../widgets/app_top_bar.dart';
 import '../../widgets/loading_button.dart';
 import 'auth_scaffold.dart';
 import 'forgot_password_screen.dart';
@@ -53,41 +53,14 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AuthScaffold(
+      appBar: const AppTopBar(title: 'Masuk'),
       child: Form(
         key: _formKey,
         child: AutofillGroup(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: AppSpacing.xs),
-              Center(
-                child: Align(
-                  alignment: Alignment.center,
-                  heightFactor: 0.5,
-                  child: Image.asset(
-                    'assets/images/Sifasilitas.png',
-                    width: AppIconSize.splashLogo,
-                    height: AppIconSize.splashLogo,
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, __, ___) => const Icon(
-                      Icons.apartment_rounded,
-                      size: 120,
-                      color: AppColors.primary,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                'SiFasilitas',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.ink,
-                  letterSpacing: -0.3,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.xs),
+              const SizedBox(height: AppSpacing.md),
               Text(
                 'Masuk untuk mengakses layanan fasilitas kampus',
                 textAlign: TextAlign.center,

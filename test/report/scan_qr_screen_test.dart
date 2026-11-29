@@ -186,6 +186,16 @@ void main() {
 
     await tester.tap(find.text('Lanjut buat laporan'));
     await tester.pumpAndSettle();
+    expect(find.text('Pastikan lokasi laporan'), findsOneWidget);
+    expect(find.textContaining('Ruang Kelas 201 (QR-GDA-201)'), findsOneWidget);
+    await tester.tap(find.text('Pindai ulang'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CreateReportScreen), findsNothing);
+
+    await tester.tap(find.text('Lanjut buat laporan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ya, lokasi ini'));
+    await tester.pumpAndSettle();
     expect(find.byType(CreateReportScreen), findsOneWidget);
     expect(scanner.stopCalls, 1);
 
