@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 
 import '../../services/auth_service.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_icon_size.dart';
+import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../utils/validators.dart';
 import '../../widgets/loading_button.dart';
@@ -75,7 +77,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   shape: BoxShape.circle,
                   boxShadow: [
                     BoxShadow(
-                      color: AppColors.primary.withAlpha(51),
+                      color: AppColors.primary.withValues(alpha: 0.2),
                       blurRadius: 20,
                       offset: const Offset(0, 8),
                     ),
@@ -83,8 +85,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                 ),
                 child: const Icon(
                   Icons.lock_reset_rounded,
-                  size: 48,
-                  color: Colors.white,
+                  size: AppIconSize.medium,
+                  color: AppColors.surface,
                 ),
               ),
             ),
@@ -116,7 +118,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               padding: const EdgeInsets.all(AppSpacing.md),
               decoration: BoxDecoration(
                 color: AppColors.primaryContainer,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(AppRadius.lg),
                 border: Border.all(color: AppColors.highlightBorder),
               ),
               child: Column(
@@ -139,13 +141,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               padding: const EdgeInsets.all(AppSpacing.lg),
               decoration: BoxDecoration(
                 color: AppColors.surface,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(AppRadius.xxl),
                 border: Border.all(color: AppColors.border),
-                boxShadow: const [
+                boxShadow: [
                   BoxShadow(
-                    color: Color(0x0A0F172A),
+                    color: AppColors.ink.withValues(alpha: 0.04),
                     blurRadius: 12,
-                    offset: Offset(0, 4),
+                    offset: const Offset(0, 4),
                   ),
                 ],
               ),
@@ -185,6 +187,7 @@ class _StepRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -198,9 +201,8 @@ class _StepRow extends StatelessWidget {
           child: Center(
             child: Text(
               '$number',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 11,
+              style: textTheme.labelSmall?.copyWith(
+                color: AppColors.surface,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -210,7 +212,10 @@ class _StepRow extends StatelessWidget {
         Expanded(
           child: Text(
             text,
-            style: TextStyle(fontSize: 13, color: AppColors.ink, height: 1.4),
+            style: textTheme.bodySmall?.copyWith(
+              color: AppColors.ink,
+              height: 1.4,
+            ),
           ),
         ),
       ],

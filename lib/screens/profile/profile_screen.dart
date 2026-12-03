@@ -12,6 +12,7 @@ import '../../services/auth_service.dart';
 import '../../services/photo_store.dart';
 import '../../services/report_repository.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../utils/validators.dart';
 import '../../widgets/app_top_bar.dart';
@@ -58,24 +59,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (parts.isEmpty || parts[0].isEmpty) return '?';
     if (parts.length == 1) return parts[0][0].toUpperCase();
     return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
-  }
-
-  static IconData _roleBadgeIcon(AppUser user) {
-    switch (user.role) {
-      case UserRole.admin:
-        return Icons.admin_panel_settings_rounded;
-      case UserRole.teknisi:
-        return Icons.engineering_rounded;
-      case UserRole.pelapor:
-        switch (user.subRole) {
-          case 'dosen':
-            return Icons.cast_for_education_rounded;
-          case 'staf':
-            return Icons.badge_rounded;
-          default:
-            return Icons.school_rounded;
-        }
-    }
   }
 
   static String _chipLabel(AppUser user) {
@@ -165,9 +148,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   Icons.delete_outline_rounded,
                   color: AppColors.danger,
                 ),
-                title: const Text(
+                title: Text(
                   'Hapus foto profil',
-                  style: TextStyle(color: AppColors.danger),
+                  style: Theme.of(
+                    sheetContext,
+                  ).textTheme.bodyMedium?.copyWith(color: AppColors.danger),
                 ),
                 onTap: () => Navigator.pop(sheetContext, _PhotoAction.remove),
               ),
@@ -335,24 +320,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Layanan Fasilitas Kampus'),
-        content: const Column(
+        content: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
               'Biro Pengelolaan Fasilitas & Prasarana',
-              style: TextStyle(fontWeight: FontWeight.w600),
+              style: Theme.of(
+                ctx,
+              ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
             ),
-            SizedBox(height: AppSpacing.xs),
-            Text('Gedung Pusat Administrasi Lt. 2'),
-            SizedBox(height: AppSpacing.sm),
-            Text('Jam Operasional:'),
-            Text('Senin – Jumat : 08.00 – 16.00 WIB'),
-            SizedBox(height: AppSpacing.sm),
-            Text('Email Resmi:'),
+            const SizedBox(height: AppSpacing.xs),
+            const Text('Gedung Pusat Administrasi Lt. 2'),
+            const SizedBox(height: AppSpacing.sm),
+            const Text('Jam Operasional:'),
+            const Text('Senin – Jumat : 08.00 – 16.00 WIB'),
+            const SizedBox(height: AppSpacing.sm),
+            const Text('Email Resmi:'),
             Text(
               'sarpras@usu.ac.id',
-              style: TextStyle(fontWeight: FontWeight.w500),
+              style: Theme.of(
+                ctx,
+              ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
             ),
           ],
         ),
@@ -388,10 +377,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       queryParameters: {'subject': 'Bantuan SiFasilitas'},
     );
     try {
-      final opened = await launchUrl(
-        uri,
-        mode: LaunchMode.externalApplication,
-      );
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!opened && mounted) {
         _showSnack(
           ScaffoldMessenger.of(context),
@@ -430,24 +416,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Tentang SiFasilitas'),
-        content: const Column(
+        content: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
               'SiFasilitas Kampus',
-              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+              style: Theme.of(ctx).textTheme.titleMedium,
             ),
-            SizedBox(height: AppSpacing.xs),
-            Text('Versi 1.0.0 (Production Build)'),
-            SizedBox(height: AppSpacing.md),
-            Text(
+            const SizedBox(height: AppSpacing.xs),
+            const Text('Versi 1.0.0 (Production Build)'),
+            const SizedBox(height: AppSpacing.md),
+            const Text(
               'Sistem terpadu pelaporan sarana prasarana kampus berbasis AI Gemini dan pemindai QR ruangan.',
             ),
-            SizedBox(height: AppSpacing.md),
+            const SizedBox(height: AppSpacing.md),
             Text(
               'Dikembangkan untuk Tugas Besar Pemrograman Mobile.',
-              style: TextStyle(fontSize: 12, color: AppColors.muted),
+              style: Theme.of(
+                ctx,
+              ).textTheme.bodySmall?.copyWith(color: AppColors.muted),
             ),
           ],
         ),
@@ -488,7 +476,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const SizedBox(height: AppSpacing.xs),
             Text(
               subtitle,
-              style: theme.textTheme.bodySmall?.copyWith(color: AppColors.muted),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.muted,
+              ),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: AppSpacing.lg),
@@ -576,7 +566,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ],
                   ),
                 );
-              } else if (reportSnap.connectionState == ConnectionState.waiting &&
+              } else if (reportSnap.connectionState ==
+                      ConnectionState.waiting &&
                   !reportSnap.hasData) {
                 metricsContent = const Padding(
                   padding: EdgeInsets.all(AppSpacing.xl),
@@ -603,11 +594,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           label: metrics.total,
                         ),
                       ),
-                      Container(
-                        width: 1,
-                        height: 44,
-                        color: AppColors.border,
-                      ),
+                      Container(width: 1, height: 44, color: AppColors.border),
                       Expanded(
                         child: _MetricColumn(
                           icon: Icons.pending_actions_rounded,
@@ -616,11 +603,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           label: metrics.active,
                         ),
                       ),
-                      Container(
-                        width: 1,
-                        height: 44,
-                        color: AppColors.border,
-                      ),
+                      Container(width: 1, height: 44, color: AppColors.border),
                       Expanded(
                         child: _MetricColumn(
                           icon: Icons.task_alt_rounded,
@@ -648,13 +631,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     decoration: BoxDecoration(
                       color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(AppRadius.xxl),
                       border: Border.all(color: AppColors.border),
-                      boxShadow: const [
+                      boxShadow: [
                         BoxShadow(
-                          color: Color(0x080F172A),
+                          color: AppColors.ink.withValues(alpha: 0.03),
                           blurRadius: 10,
-                          offset: Offset(0, 2),
+                          offset: const Offset(0, 2),
                         ),
                       ],
                     ),
@@ -663,7 +646,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         _ProfileAvatar(
                           user: user,
                           initials: _getInitials(user.nama),
-                          badgeIcon: _roleBadgeIcon(user),
                           uploading: _uploadingPhoto,
                           onTap: () => _editFotoProfil(user),
                         ),
@@ -676,7 +658,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                           textAlign: TextAlign.center,
                         ),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: AppSpacing.xs),
                         Text(
                           user.email,
                           style: theme.textTheme.bodySmall?.copyWith(
@@ -688,11 +670,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: AppSpacing.md,
-                            vertical: 4,
+                            vertical: AppSpacing.xs,
                           ),
                           decoration: BoxDecoration(
                             color: AppColors.highlight,
-                            borderRadius: BorderRadius.circular(20),
+                            borderRadius: BorderRadius.circular(AppRadius.xxxl),
                             border: Border.all(
                               color: AppColors.highlightBorder,
                             ),
@@ -715,7 +697,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   Container(
                     decoration: BoxDecoration(
                       color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(AppRadius.xxl),
                       border: Border.all(color: AppColors.border),
                     ),
                     child: metricsContent,
@@ -731,7 +713,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   Container(
                     decoration: BoxDecoration(
                       color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(AppRadius.xxl),
                       border: Border.all(color: AppColors.border),
                     ),
                     child: Column(
@@ -745,8 +727,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             style: TextButton.styleFrom(
                               visualDensity: VisualDensity.compact,
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
+                                horizontal: AppSpacing.md,
+                                vertical: AppSpacing.xs,
                               ),
                             ),
                             child: const Text('Ubah'),
@@ -770,8 +752,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             style: TextButton.styleFrom(
                               visualDensity: VisualDensity.compact,
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
+                                horizontal: AppSpacing.md,
+                                vertical: AppSpacing.xs,
                               ),
                             ),
                             child: const Text('Ubah'),
@@ -807,7 +789,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   Container(
                     decoration: BoxDecoration(
                       color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(AppRadius.xxl),
                       border: Border.all(color: AppColors.border),
                     ),
                     child: Column(
@@ -854,18 +836,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: OutlinedButton.icon(
                       onPressed: () => _logout(context),
                       icon: const Icon(Icons.logout_rounded, size: 20),
-                      label: const Text(
+                      label: Text(
                         'Keluar dari Akun',
-                        style: TextStyle(fontWeight: FontWeight.w600),
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.danger,
                         side: BorderSide(
                           color: AppColors.danger.withValues(alpha: 0.35),
                         ),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        padding: const EdgeInsets.symmetric(
+                          vertical: AppSpacing.lg,
+                        ),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(AppRadius.lg),
                         ),
                       ),
                     ),
@@ -919,10 +905,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 }
 
 class _ProfileSectionHeader extends StatelessWidget {
-  const _ProfileSectionHeader({
-    required this.icon,
-    required this.title,
-  });
+  const _ProfileSectionHeader({required this.icon, required this.title});
 
   final IconData icon;
   final String title;
@@ -931,11 +914,14 @@ class _ProfileSectionHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: AppSpacing.sm),
+      padding: const EdgeInsets.only(
+        left: AppSpacing.xs,
+        bottom: AppSpacing.sm,
+      ),
       child: Row(
         children: [
           Icon(icon, size: 16, color: AppColors.muted),
-          const SizedBox(width: 6),
+          const SizedBox(width: AppSpacing.xs),
           Text(
             title,
             style: theme.textTheme.labelSmall?.copyWith(
@@ -970,7 +956,7 @@ class _MetricColumn extends StatelessWidget {
     return Column(
       children: [
         Icon(icon, size: 22, color: iconColor),
-        const SizedBox(height: 6),
+        const SizedBox(height: AppSpacing.xs),
         Text(
           nilai,
           style: theme.textTheme.headlineSmall?.copyWith(
@@ -978,7 +964,7 @@ class _MetricColumn extends StatelessWidget {
             color: AppColors.ink,
           ),
         ),
-        const SizedBox(height: 2),
+        const SizedBox(height: AppSpacing.xs),
         Text(
           label,
           style: theme.textTheme.labelSmall?.copyWith(
@@ -1022,7 +1008,7 @@ class _ProfileInfoRow extends StatelessWidget {
             height: 38,
             decoration: BoxDecoration(
               color: AppColors.primaryContainer.withValues(alpha: 0.5),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(AppRadius.md),
             ),
             child: Icon(icon, size: 20, color: AppColors.primary),
           ),
@@ -1038,7 +1024,7 @@ class _ProfileInfoRow extends StatelessWidget {
                     fontWeight: FontWeight.w500,
                   ),
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: AppSpacing.xs),
                 Text(
                   value,
                   style: theme.textTheme.bodyMedium?.copyWith(
@@ -1070,9 +1056,10 @@ class _ProfileNavRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(AppRadius.xxl),
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.lg,
@@ -1085,7 +1072,7 @@ class _ProfileNavRow extends StatelessWidget {
               height: 36,
               decoration: BoxDecoration(
                 color: AppColors.surfaceVariant,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(AppRadius.md),
               ),
               child: Icon(icon, size: 20, color: AppColors.primary),
             ),
@@ -1093,8 +1080,7 @@ class _ProfileNavRow extends StatelessWidget {
             Expanded(
               child: Text(
                 label,
-                style: const TextStyle(
-                  fontSize: 14,
+                style: theme.textTheme.bodyMedium?.copyWith(
                   fontWeight: FontWeight.w500,
                   color: AppColors.ink,
                 ),
@@ -1126,6 +1112,7 @@ class _PanduanStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.md),
       child: Row(
@@ -1141,9 +1128,8 @@ class _PanduanStep extends StatelessWidget {
             alignment: Alignment.center,
             child: Text(
               nomor,
-              style: const TextStyle(
+              style: theme.textTheme.labelMedium?.copyWith(
                 fontWeight: FontWeight.w700,
-                fontSize: 12,
                 color: AppColors.primary,
               ),
             ),
@@ -1155,15 +1141,16 @@ class _PanduanStep extends StatelessWidget {
               children: [
                 Text(
                   judul,
-                  style: const TextStyle(
+                  style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w600,
-                    fontSize: 13,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: AppSpacing.xs),
                 Text(
                   deskripsi,
-                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppColors.muted,
+                  ),
                 ),
               ],
             ),
@@ -1229,14 +1216,12 @@ class _ProfileAvatar extends StatelessWidget {
   const _ProfileAvatar({
     required this.user,
     required this.initials,
-    required this.badgeIcon,
     required this.uploading,
     required this.onTap,
   });
 
   final AppUser user;
   final String initials;
-  final IconData badgeIcon;
   final bool uploading;
   final VoidCallback onTap;
 
@@ -1261,84 +1246,47 @@ class _ProfileAvatar extends StatelessWidget {
         label: 'Ubah foto profil',
         child: GestureDetector(
           onTap: uploading ? null : onTap,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Container(
-                width: 76,
-                height: 76,
-                decoration: BoxDecoration(
-                  color: AppColors.primaryContainer,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: AppColors.highlightBorder,
-                    width: 2,
-                  ),
-                ),
-                child: ClipOval(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (hasPhoto)
-                        ReportPhoto(
-                          ref: trimmedPhoto,
-                          width: 76,
-                          height: 76,
-                          fit: BoxFit.cover,
-                          errorWidget: Center(child: initialsWidget),
-                        )
-                      else
-                        Center(child: initialsWidget),
-                      if (uploading)
-                        const ColoredBox(
-                          color: Color(0x660F172A),
-                          child: Center(
-                            child: SizedBox.square(
-                              dimension: 24,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.5,
-                                color: AppColors.surface,
-                              ),
-                            ),
+          child: Container(
+            width: 76,
+            height: 76,
+            decoration: BoxDecoration(
+              color: AppColors.primaryContainer,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: AppColors.highlightBorder,
+                width: 2,
+              ),
+            ),
+            child: ClipOval(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (hasPhoto)
+                    ReportPhoto(
+                      ref: trimmedPhoto,
+                      width: 76,
+                      height: 76,
+                      fit: BoxFit.cover,
+                      errorWidget: Center(child: initialsWidget),
+                    )
+                  else
+                    Center(child: initialsWidget),
+                  if (uploading)
+                    ColoredBox(
+                      color: AppColors.ink.withValues(alpha: 0.4),
+                      child: const Center(
+                        child: SizedBox.square(
+                          dimension: 24,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.5,
+                            color: AppColors.surface,
                           ),
                         ),
-                    ],
-                  ),
-                ),
+                      ),
+                    ),
+                ],
               ),
-              Positioned(
-                bottom: 0,
-                left: 0,
-                child: Container(
-                  width: 26,
-                  height: 26,
-                  decoration: BoxDecoration(
-                    color: AppColors.primary,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: AppColors.surface, width: 2),
-                  ),
-                  child: Icon(badgeIcon, size: 13, color: AppColors.surface),
-                ),
-              ),
-              Positioned(
-                bottom: 0,
-                right: 0,
-                child: Container(
-                  width: 26,
-                  height: 26,
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: AppColors.primary, width: 1.5),
-                  ),
-                  child: const Icon(
-                    Icons.camera_alt_rounded,
-                    size: 13,
-                    color: AppColors.primary,
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -1373,7 +1321,7 @@ class _PendingEmailNotice extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: AppColors.warningContainer,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(AppRadius.md),
         border: Border.all(color: AppColors.warning.withValues(alpha: 0.35)),
       ),
       child: Row(
@@ -1397,7 +1345,10 @@ class _PendingEmailNotice extends StatelessWidget {
             onPressed: syncing ? null : onCheckStatus,
             style: TextButton.styleFrom(
               visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.xs,
+              ),
             ),
             child: syncing
                 ? const SizedBox.square(

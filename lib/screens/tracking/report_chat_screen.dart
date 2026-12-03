@@ -10,6 +10,7 @@ import '../../models/report_models.dart';
 import '../../services/photo_store.dart';
 import '../../services/report_repository.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_top_bar.dart';
 import '../../widgets/report_photo.dart';
@@ -141,7 +142,8 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
   Widget build(BuildContext context) {
     final isAdmin = widget.user.role == UserRole.admin;
     final report = widget.report;
-    final ticketNumber = widget.ticketNumber ??
+    final ticketNumber =
+        widget.ticketNumber ??
         (report == null || report.ticketNumber.isEmpty
             ? _reportId
             : report.ticketNumber);
@@ -191,7 +193,7 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
                 stream: _messages,
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
-                    return const Center(
+                    return Center(
                       child: Padding(
                         padding: AppSpacing.paddingAllXl,
                         child: Text(
@@ -216,13 +218,14 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
                     });
                   }
                   if (messages.isEmpty) {
-                    return const Center(
+                    return Center(
                       child: Padding(
                         padding: AppSpacing.paddingAllXl,
                         child: Text(
                           'Belum ada pesan. Sampaikan informasi tambahan tentang laporan ini.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: AppColors.muted),
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: AppColors.muted),
                         ),
                       ),
                     );
@@ -265,7 +268,7 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
                         child: Row(
                           children: [
                             ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(AppRadius.sm),
                               child: Image.file(
                                 File(photo.path),
                                 width: 56,
@@ -373,7 +376,7 @@ class _ChatMessageBubble extends StatelessWidget {
           ),
           decoration: BoxDecoration(
             color: background,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(AppRadius.xl),
             border: Border.all(color: AppColors.border),
           ),
           child: Column(
@@ -392,7 +395,7 @@ class _ChatMessageBubble extends StatelessWidget {
                   ref: photoRef,
                   width: 240,
                   height: 180,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(AppRadius.md),
                 ),
               ],
               if (message.text.isNotEmpty) ...[

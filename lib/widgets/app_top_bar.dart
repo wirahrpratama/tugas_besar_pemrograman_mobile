@@ -110,7 +110,9 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
 /// Tombol kembali terpisah di bawah logo TopBar (bukan di dalam TopBar),
 /// sejajar vertikal dengan posisi logo di kiri atas.
 class AppBackButton extends StatelessWidget {
-  const AppBackButton({super.key});
+  const AppBackButton({super.key, this.color = AppColors.ink});
+
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
@@ -121,7 +123,7 @@ class AppBackButton extends StatelessWidget {
       width: 42,
       height: 36,
       child: BackButton(
-        color: AppColors.ink,
+        color: color,
         style: IconButton.styleFrom(
           padding: EdgeInsets.zero,
           iconSize: 18,
@@ -178,11 +180,11 @@ class _ProfileActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final fallback = initials != null
         ? Text(
             initials!,
-            style: const TextStyle(
-              fontSize: 12.5,
+            style: theme.textTheme.labelMedium?.copyWith(
               fontWeight: FontWeight.w800,
               color: AppColors.primaryDark,
               letterSpacing: 0.2,

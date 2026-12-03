@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
+import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_text_theme.dart';
 
@@ -45,50 +46,50 @@ class AppButton extends StatelessWidget {
             child: CircularProgressIndicator(strokeWidth: 2),
           )
         : icon != null
-            ? Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, size: 18),
-                  const SizedBox(width: AppSpacing.sm),
-                  Text(label),
-                ],
-              )
-            : Text(label);
-    return Center(child: child);
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 18),
+              const SizedBox(width: AppSpacing.sm),
+              Text(label),
+            ],
+          )
+        : Text(label);
+    return fullWidth ? Center(child: child) : child;
   }
 
   ButtonStyle _style(BuildContext context) {
     final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(AppRadius.md),
     );
     return switch (variant) {
       AppButtonVariant.danger => FilledButton.styleFrom(
-          backgroundColor: AppColors.danger,
-          foregroundColor: AppColors.surface,
-          minimumSize: const Size.fromHeight(48),
-          shape: shape,
-          textStyle: AppTextTheme.theme.labelLarge,
-        ),
+        backgroundColor: AppColors.danger,
+        foregroundColor: AppColors.surface,
+        minimumSize: const Size.fromHeight(48),
+        shape: shape,
+        textStyle: AppTextTheme.theme.labelLarge,
+      ),
       AppButtonVariant.secondary => FilledButton.styleFrom(
-          backgroundColor: AppColors.primaryContainer,
-          foregroundColor: AppColors.primary,
-          minimumSize: const Size.fromHeight(48),
-          shape: shape,
-          textStyle: AppTextTheme.theme.labelLarge,
-        ),
+        backgroundColor: AppColors.primaryContainer,
+        foregroundColor: AppColors.primary,
+        minimumSize: const Size.fromHeight(48),
+        shape: shape,
+        textStyle: AppTextTheme.theme.labelLarge,
+      ),
       AppButtonVariant.outline => OutlinedButton.styleFrom(
-          minimumSize: const Size.fromHeight(48),
-          shape: shape,
-          textStyle: AppTextTheme.theme.labelLarge,
-        ),
+        minimumSize: const Size.fromHeight(48),
+        shape: shape,
+        textStyle: AppTextTheme.theme.labelLarge,
+      ),
       AppButtonVariant.text => TextButton.styleFrom(
-          textStyle: AppTextTheme.theme.labelLarge,
-        ),
+        textStyle: AppTextTheme.theme.labelLarge,
+      ),
       AppButtonVariant.primary => FilledButton.styleFrom(
-          minimumSize: const Size.fromHeight(48),
-          shape: shape,
-          textStyle: AppTextTheme.theme.labelLarge,
-        ),
+        minimumSize: const Size.fromHeight(48),
+        shape: shape,
+        textStyle: AppTextTheme.theme.labelLarge,
+      ),
     };
   }
 
@@ -99,20 +100,16 @@ class AppButton extends StatelessWidget {
 
     final Widget button = switch (variant) {
       AppButtonVariant.outline => OutlinedButton(
-          onPressed: onTap,
-          style: _style(context),
-          child: child,
-        ),
+        onPressed: onTap,
+        style: _style(context),
+        child: child,
+      ),
       AppButtonVariant.text => TextButton(
-          onPressed: onTap,
-          style: _style(context),
-          child: child,
-        ),
-      _ => FilledButton(
-          onPressed: onTap,
-          style: _style(context),
-          child: child,
-        ),
+        onPressed: onTap,
+        style: _style(context),
+        child: child,
+      ),
+      _ => FilledButton(onPressed: onTap, style: _style(context), child: child),
     };
 
     if (!fullWidth) return button;

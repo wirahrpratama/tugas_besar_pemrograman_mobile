@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/report_models.dart';
 import '../../services/report_repository.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_top_bar.dart';
 import '../../widgets/pelapor_bottom_nav_bar.dart';
@@ -116,22 +119,34 @@ class _PelaporHomeState extends State<PelaporHome> {
       return;
     }
 
-    final location = await Navigator.of(context).push<CampusLocation>(
-      MaterialPageRoute(
-        builder: (_) => SelectLocationScreen(user: widget.user),
-      ),
-    );
-    if (!mounted || location == null) return;
+    DraftPhotoFileSystem? draftPhotoFileSystem;
+    try {
+      draftPhotoFileSystem = context.read<DraftPhotoFileSystem?>();
+    } catch (_) {
+      draftPhotoFileSystem = null;
+    }
 
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => CreateReportScreen(
-          user: widget.user,
-          location: location,
-          initialCategoryId: initialCategoryId,
+    final navigator = Navigator.of(context);
+    while (mounted) {
+      final location = await navigator.push<CampusLocation>(
+        MaterialPageRoute(
+          builder: (_) => SelectLocationScreen(user: widget.user),
         ),
-      ),
-    );
+      );
+      if (!mounted || location == null) return;
+
+      final shouldReselectLocation = await navigator.push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => CreateReportScreen(
+            user: widget.user,
+            location: location,
+            initialCategoryId: initialCategoryId,
+            draftPhotoFileSystem: draftPhotoFileSystem,
+          ),
+        ),
+      );
+      if (shouldReselectLocation != true) return;
+    }
   }
 
   void _clearSearchAndFilters() {
@@ -242,10 +257,9 @@ class _PelaporHomeState extends State<PelaporHome> {
             _currentTab == PelaporTab.beranda ||
                 _currentTab == PelaporTab.riwayat
             ? [
-                IconButton(
-                  tooltip: 'Pusat pembaruan',
+                _UpdatesBellButton(
+                  uid: widget.user.uid,
                   onPressed: _openUpdates,
-                  icon: const Icon(Icons.notifications_outlined),
                 ),
               ]
             : const [],
@@ -432,7 +446,9 @@ class _PelaporHomeState extends State<PelaporHome> {
       backgroundColor: AppColors.surface,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadius.xxxl),
+        ),
       ),
       builder: (sheetContext) => SafeArea(
         child: SingleChildScrollView(
@@ -538,17 +554,17 @@ class _PelaporHomeState extends State<PelaporHome> {
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: AppSpacing.sm,
-                  vertical: 4,
+                  vertical: AppSpacing.xs,
                 ),
                 decoration: BoxDecoration(
                   color: statusStyle.bgColor,
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(AppRadius.xxxl),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(statusStyle.icon, size: 14, color: statusStyle.color),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: AppSpacing.xs),
                     Text(
                       statusStyle.label,
                       style: theme.textTheme.labelSmall?.copyWith(
@@ -588,7 +604,7 @@ class _PelaporHomeState extends State<PelaporHome> {
                 size: 16,
                 color: AppColors.primaryDark,
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: AppSpacing.xs),
               Expanded(
                 child: Text(
                   '${report.namaRuangan} (${report.namaGedung})',
@@ -885,7 +901,7 @@ class _ReporterHistoryCard extends StatelessWidget {
           children: [
             InkWell(
               onTap: onTap,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(AppRadius.xl),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -910,7 +926,7 @@ class _ReporterHistoryCard extends StatelessWidget {
                           ),
                           decoration: BoxDecoration(
                             color: statusStyle.bgColor,
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(AppRadius.lg),
                           ),
                           child: Text(
                             statusStyle.label,
@@ -1021,4 +1037,91 @@ String _formatHistoryDate(DateTime dateTime) {
   ];
   final local = dateTime.toLocal();
   return '${local.day} ${months[local.month - 1]} ${local.year}';
+}
+
+class _UpdatesBellButton extends StatefulWidget {
+  const _UpdatesBellButton({required this.uid, required this.onPressed});
+
+  final String uid;
+  final VoidCallback onPressed;
+
+  @override
+  State<_UpdatesBellButton> createState() => _UpdatesBellButtonState();
+}
+
+class _UpdatesBellButtonState extends State<_UpdatesBellButton> {
+  StreamSubscription<List<Report>>? _reportsSub;
+  final Map<String, StreamSubscription<int>> _unreadSubs = {};
+  final Map<String, int> _unreadCounts = {};
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_reportsSub != null) return;
+    ReportRepository? repo;
+    try {
+      repo = context.read<ReportRepository?>();
+    } catch (_) {
+      repo = null;
+    }
+    if (repo == null) return;
+    try {
+      _reportsSub = repo.watchReportsForReporter(widget.uid).listen(
+        (reports) => _syncUnreadListeners(repo!, reports),
+        onError: (_) {},
+      );
+    } catch (_) {
+      _reportsSub = null;
+    }
+  }
+
+  void _syncUnreadListeners(ReportRepository repo, List<Report> reports) {
+    final activeIds = reports.map((r) => r.id).toSet();
+    final removedIds = _unreadSubs.keys
+        .where((id) => !activeIds.contains(id))
+        .toList();
+    for (final id in removedIds) {
+      _unreadSubs.remove(id)?.cancel();
+      _unreadCounts.remove(id);
+    }
+    for (final id in activeIds) {
+      if (_unreadSubs.containsKey(id)) continue;
+      try {
+        _unreadSubs[id] = repo.watchUnreadChatCount(id, widget.uid).listen(
+          (count) {
+            if (!mounted || _unreadCounts[id] == count) return;
+            setState(() => _unreadCounts[id] = count);
+          },
+          onError: (_) {},
+        );
+      } catch (_) {}
+    }
+    if (removedIds.isNotEmpty && mounted) {
+      setState(() {});
+    }
+  }
+
+  @override
+  void dispose() {
+    _reportsSub?.cancel();
+    for (final sub in _unreadSubs.values) {
+      sub.cancel();
+    }
+    _unreadSubs.clear();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final totalUnread = _unreadCounts.values.fold<int>(0, (a, b) => a + b);
+    return IconButton(
+      tooltip: 'Pusat pembaruan',
+      onPressed: widget.onPressed,
+      icon: Badge(
+        isLabelVisible: totalUnread > 0,
+        backgroundColor: AppColors.danger,
+        child: const Icon(Icons.notifications_outlined),
+      ),
+    );
+  }
 }

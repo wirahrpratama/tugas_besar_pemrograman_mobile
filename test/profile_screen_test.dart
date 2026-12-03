@@ -152,7 +152,6 @@ void main() {
     expect(find.text('Budi Santoso'), findsNWidgets(2));
     expect(find.text('BS'), findsNWidgets(2)); // TopBar + Avatar Header
     expect(find.text('Teknisi Lapangan'), findsNWidgets(2));
-    expect(find.byIcon(Icons.engineering_rounded), findsOneWidget);
     expect(find.text('Total Tugas'), findsOneWidget);
     expect(find.text('Dikerjakan'), findsOneWidget);
     expect(find.text('Selesai'), findsOneWidget);
@@ -298,7 +297,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(Icons.camera_alt_rounded));
+    await tester.tap(find.byTooltip('Ubah foto profil'));
     await tester.pumpAndSettle();
     expect(find.text('Ambil dari kamera'), findsOneWidget);
     expect(find.text('Pilih dari galeri'), findsOneWidget);
@@ -342,7 +341,7 @@ void main() {
 
     expect(find.byType(Image), findsWidgets);
 
-    await tester.tap(find.byIcon(Icons.camera_alt_rounded));
+    await tester.tap(find.byTooltip('Ubah foto profil'));
     await tester.pumpAndSettle();
     expect(find.text('Hapus foto profil'), findsOneWidget);
 
