@@ -635,8 +635,9 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     if (!keluar || !mounted) return;
     if (_adaIsian) await _saveDraftNow();
     if (!mounted) return;
-    // pop() langsung, bukan maybePop(), supaya tidak memicu PopScope lagi.
-    Navigator.of(context).pop();
+    // pop(true) menandakan pengguna keluar lewat Back/Ubah lokasi (bukan
+    // submit), agar pemanggil jalur manual bisa membuka ulang pemilih lokasi.
+    Navigator.of(context).pop(true);
   }
 
   Future<bool> _konfirmasiBuang() async {

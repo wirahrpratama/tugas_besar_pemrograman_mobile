@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../models/report_models.dart';
 import '../../../theme/app_colors.dart';
+import '../../../theme/app_icon_size.dart';
+import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
 import '../../../widgets/report_photo.dart';
 
@@ -174,7 +176,7 @@ class PelaporActiveReportsSection extends StatelessWidget {
             const SizedBox(height: AppSpacing.sm),
             InkWell(
               onTap: onViewHistory,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(AppRadius.md),
               child: Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: AppSpacing.md,
@@ -182,7 +184,7 @@ class PelaporActiveReportsSection extends StatelessWidget {
                 ),
                 decoration: BoxDecoration(
                   color: AppColors.highlight,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(AppRadius.md),
                   border: Border.all(color: AppColors.highlightBorder),
                 ),
                 child: Row(
@@ -197,7 +199,7 @@ class PelaporActiveReportsSection extends StatelessWidget {
                     ),
                     const Icon(
                       Icons.arrow_forward_ios_rounded,
-                      size: 13,
+                      size: AppIconSize.xs,
                       color: AppColors.primaryDark,
                     ),
                   ],
@@ -262,7 +264,7 @@ class PelaporActiveReportsSection extends StatelessWidget {
                     color: AppColors.primaryDark,
                   ),
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: AppSpacing.xs),
                 Text(
                   'Tidak ada aduan aktif saat ini. Laporkan segera bila menemukan kerusakan.',
                   style: theme.textTheme.bodySmall?.copyWith(
@@ -279,7 +281,7 @@ class PelaporActiveReportsSection extends StatelessWidget {
               minimumSize: const Size(0, 36),
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(AppRadius.md),
               ),
             ),
             child: const Text('Lapor'),
@@ -307,7 +309,7 @@ class _StateBox extends StatelessWidget {
       padding: AppSpacing.paddingAllLg,
       decoration: BoxDecoration(
         color: color,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppRadius.xxl),
         border: Border.all(color: borderColor),
       ),
       child: child,
@@ -334,13 +336,13 @@ class _ActiveReportCarouselCard extends StatelessWidget {
       width: 186,
       child: Material(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppRadius.xl),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(AppRadius.xl),
           child: Container(
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(AppRadius.xl),
               border: Border.all(color: AppColors.border),
               boxShadow: [
                 BoxShadow(
@@ -355,7 +357,7 @@ class _ActiveReportCarouselCard extends StatelessWidget {
               children: [
                 ClipRRect(
                   borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(13),
+                    top: Radius.circular(AppRadius.xl),
                   ),
                   child: SizedBox(
                     height: 82,
@@ -374,25 +376,26 @@ class _ActiveReportCarouselCard extends StatelessWidget {
                         else
                           _FallbackReportHeader(statusStyle: statusStyle),
                         Positioned(
-                          top: 6,
-                          left: 6,
-                          right: 6,
+                          top: AppSpacing.sm,
+                          left: AppSpacing.sm,
+                          right: AppSpacing.sm,
                           child: Align(
                             alignment: Alignment.topLeft,
                             child: Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 3,
+                                horizontal: AppSpacing.sm,
+                                vertical: AppSpacing.xs,
                               ),
                               decoration: BoxDecoration(
                                 color: AppColors.surface,
-                                borderRadius: BorderRadius.circular(20),
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.xxxl,
+                                ),
                               ),
                               child: Text(
                                 statusStyle.label,
                                 style: theme.textTheme.labelSmall?.copyWith(
                                   color: statusStyle.color,
-                                  fontSize: 9.5,
                                   fontWeight: FontWeight.w700,
                                 ),
                                 maxLines: 1,
@@ -407,7 +410,7 @@ class _ActiveReportCarouselCard extends StatelessWidget {
                 ),
                 Expanded(
                   child: Padding(
-                    padding: const EdgeInsets.all(10),
+                    padding: const EdgeInsets.all(AppSpacing.md),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -418,41 +421,38 @@ class _ActiveReportCarouselCard extends StatelessWidget {
                           style: theme.textTheme.labelLarge?.copyWith(
                             fontWeight: FontWeight.w700,
                             color: AppColors.ink,
-                            fontSize: 13,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: AppSpacing.xs),
                         Row(
                           children: [
                             const Icon(
                               Icons.flag_rounded,
-                              size: 11,
+                              size: AppIconSize.xs,
                               color: AppColors.accent,
                             ),
-                            const SizedBox(width: 2),
+                            const SizedBox(width: AppSpacing.xs),
                             Text(
                               _capitalize(report.prioritas),
                               style: theme.textTheme.labelSmall?.copyWith(
                                 color: AppColors.ink,
-                                fontSize: 10,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                            const SizedBox(width: 6),
+                            const SizedBox(width: AppSpacing.sm),
                             const Icon(
                               Icons.schedule_rounded,
-                              size: 11,
+                              size: AppIconSize.xs,
                               color: AppColors.muted,
                             ),
-                            const SizedBox(width: 2),
+                            const SizedBox(width: AppSpacing.xs),
                             Expanded(
                               child: Text(
                                 '${report.targetSlaJam} Jam',
                                 style: theme.textTheme.labelSmall?.copyWith(
                                   color: AppColors.muted,
-                                  fontSize: 10,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -460,15 +460,15 @@ class _ActiveReportCarouselCard extends StatelessWidget {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 5),
+                        const SizedBox(height: AppSpacing.xs),
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
+                            horizontal: AppSpacing.sm,
+                            vertical: AppSpacing.xs,
                           ),
                           decoration: BoxDecoration(
                             color: AppColors.highlight,
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(AppRadius.lg),
                             border: Border.all(
                               color: AppColors.highlightBorder,
                             ),
@@ -481,13 +481,12 @@ class _ActiveReportCarouselCard extends StatelessWidget {
                                 size: 11,
                                 color: AppColors.primaryDark,
                               ),
-                              const SizedBox(width: 3),
+                              const SizedBox(width: AppSpacing.xs),
                               Flexible(
                                 child: Text(
                                   '${report.namaRuangan} (${report.namaGedung})',
                                   style: theme.textTheme.labelSmall?.copyWith(
                                     color: AppColors.primaryDark,
-                                    fontSize: 9.5,
                                     fontWeight: FontWeight.w600,
                                   ),
                                   maxLines: 1,
@@ -508,13 +507,12 @@ class _ActiveReportCarouselCard extends StatelessWidget {
                                 style: theme.textTheme.labelMedium?.copyWith(
                                   color: AppColors.ink,
                                   fontWeight: FontWeight.w700,
-                                  fontSize: 11.5,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                            const SizedBox(width: 4),
+                            const SizedBox(width: AppSpacing.xs),
                             SizedBox(
                               width: 98,
                               child: FilledButton(
@@ -522,16 +520,15 @@ class _ActiveReportCarouselCard extends StatelessWidget {
                                 style: FilledButton.styleFrom(
                                   minimumSize: const Size(0, 28),
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
+                                    horizontal: AppSpacing.sm,
                                   ),
                                   shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(8),
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.sm,
+                                    ),
                                   ),
                                   textStyle: theme.textTheme.labelSmall
-                                      ?.copyWith(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w700,
-                                      ),
+                                      ?.copyWith(fontWeight: FontWeight.w700),
                                 ),
                                 child: const FittedBox(
                                   fit: BoxFit.scaleDown,

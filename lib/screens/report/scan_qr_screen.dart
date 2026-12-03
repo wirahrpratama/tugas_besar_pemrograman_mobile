@@ -6,6 +6,8 @@ import 'package:provider/provider.dart';
 
 import '../../models/report_models.dart';
 import '../../services/report_repository.dart';
+import '../../theme/app_colors.dart';
+import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_top_bar.dart';
@@ -260,7 +262,7 @@ class _ScanQrScreenState extends State<ScanQrScreen>
                 const Positioned(
                   top: AppSpacing.sm,
                   left: AppSpacing.md,
-                  child: AppBackButton(),
+                  child: AppBackButton(color: AppColors.surface),
                 ),
               ],
             ),
@@ -287,7 +289,6 @@ class _ScanQrScreenState extends State<ScanQrScreen>
   Widget _buildScanner() {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final colorScheme = Theme.of(context).colorScheme;
         // Bingkai bidik persegi di tengah. Rect yang sama dipakai untuk
         // overlay DAN scanWindow, jadi QR di luar bingkai tidak ikut terbaca.
         final side = constraints.biggest.shortestSide * 0.7;
@@ -300,18 +301,18 @@ class _ScanQrScreenState extends State<ScanQrScreen>
           controller: _controller,
           scanWindow: scanWindow,
           onDetect: (capture) => unawaited(_onDetect(capture)),
-          placeholderBuilder: (context) => ColoredBox(
-            color: colorScheme.surfaceContainerHighest,
-            child: const Center(child: CircularProgressIndicator()),
+          placeholderBuilder: (context) => const ColoredBox(
+            color: AppColors.surfaceVariant,
+            child: Center(child: CircularProgressIndicator()),
           ),
           errorBuilder: _buildCameraError,
           overlayBuilder: (context, _) => ScanWindowOverlay(
             controller: _controller,
             scanWindow: scanWindow,
-            borderColor: colorScheme.primary,
+            borderColor: AppColors.primary,
             borderWidth: 4,
-            borderRadius: BorderRadius.circular(16),
-            color: colorScheme.scrim.withValues(alpha: 0.5),
+            borderRadius: BorderRadius.circular(AppRadius.xxl),
+            color: AppColors.ink.withValues(alpha: 0.5),
           ),
         );
       },
@@ -319,7 +320,6 @@ class _ScanQrScreenState extends State<ScanQrScreen>
   }
 
   Widget _buildCameraError(BuildContext context, MobileScannerException error) {
-    final colorScheme = Theme.of(context).colorScheme;
     final isPermission =
         error.errorCode == MobileScannerErrorCode.permissionDenied;
     final message = switch (error.errorCode) {
@@ -335,17 +335,17 @@ class _ScanQrScreenState extends State<ScanQrScreen>
             'manual di bawah.',
     };
     return ColoredBox(
-      color: colorScheme.surfaceContainerHighest,
+      color: AppColors.surfaceVariant,
       child: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(AppSpacing.xl),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
                 isPermission ? Icons.no_photography_outlined : Icons.error,
                 size: 48,
-                color: colorScheme.error,
+                color: AppColors.danger,
               ),
               const SizedBox(height: AppSpacing.lg),
               Text(
@@ -353,7 +353,7 @@ class _ScanQrScreenState extends State<ScanQrScreen>
                 textAlign: TextAlign.center,
                 style: Theme.of(
                   context,
-                ).textTheme.bodyMedium?.copyWith(color: colorScheme.onSurface),
+                ).textTheme.bodyMedium?.copyWith(color: AppColors.ink),
               ),
               const SizedBox(height: AppSpacing.lg),
               AppButton(
@@ -377,7 +377,7 @@ class _ScanQrScreenState extends State<ScanQrScreen>
                 dimension: 20,
                 child: CircularProgressIndicator(strokeWidth: 2),
               ),
-              SizedBox(width: 12),
+              SizedBox(width: AppSpacing.md),
               Text('Memeriksa QR…'),
             ],
           )
@@ -422,14 +422,13 @@ class _LocationPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final colorScheme = Theme.of(context).colorScheme;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
-            Icon(Icons.meeting_room_outlined, color: colorScheme.primary),
+            const Icon(Icons.meeting_room_outlined, color: AppColors.primary),
             const SizedBox(width: AppSpacing.md),
             Expanded(
               child: Text(location.namaRuangan, style: textTheme.titleMedium),
@@ -441,7 +440,7 @@ class _LocationPanel extends StatelessWidget {
           '${location.kodeRuangan} · ${location.namaGedung} · '
           'Lantai ${location.lantai}',
           style: textTheme.bodyMedium?.copyWith(
-            color: colorScheme.onSurfaceVariant,
+            color: AppColors.muted,
           ),
         ),
         const SizedBox(height: AppSpacing.lg),

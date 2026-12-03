@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 
 import '../../services/auth_service.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_icon_size.dart';
+import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../utils/validators.dart';
 import '../../widgets/app_button.dart';
@@ -60,7 +62,29 @@ class _LoginScreenState extends State<LoginScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Center(
+                child: Image.asset(
+                  'assets/images/Sifasilitas.png',
+                  width: AppIconSize.logo,
+                  height: AppIconSize.logo,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => const Icon(
+                    Icons.apartment_rounded,
+                    size: AppIconSize.large,
+                    color: AppColors.primary,
+                  ),
+                ),
+              ),
               const SizedBox(height: AppSpacing.md),
+              Text(
+                'SiFasilitas',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.headlineMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xs),
               Text(
                 'Masuk untuk mengakses layanan fasilitas kampus',
                 textAlign: TextAlign.center,
@@ -75,13 +99,13 @@ class _LoginScreenState extends State<LoginScreen> {
                 padding: const EdgeInsets.all(AppSpacing.lg),
                 decoration: BoxDecoration(
                   color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(AppRadius.xxl),
                   border: Border.all(color: AppColors.border),
-                  boxShadow: const [
+                  boxShadow: [
                     BoxShadow(
-                      color: Color(0x0A0F172A),
+                      color: AppColors.ink.withValues(alpha: 0.04),
                       blurRadius: 12,
-                      offset: Offset(0, 4),
+                      offset: const Offset(0, 4),
                     ),
                   ],
                 ),

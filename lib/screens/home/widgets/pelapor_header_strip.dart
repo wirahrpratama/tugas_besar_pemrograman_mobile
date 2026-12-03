@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../models/report_models.dart';
 import '../../../theme/app_colors.dart';
+import '../../../theme/app_icon_size.dart';
+import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
 
 /// Baris header identitas pelapor yang ringkas dengan badge statistik di kanan,
@@ -51,7 +53,7 @@ class PelaporHeaderStrip extends StatelessWidget {
       children: [
         Icon(
           _subRoleIcon(user.subRole),
-          size: 20,
+          size: AppIconSize.md,
           color: AppColors.primary,
         ),
         const SizedBox(width: AppSpacing.sm),
@@ -77,26 +79,24 @@ class PelaporHeaderStrip extends StatelessWidget {
                     _subtitleText(),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: AppColors.muted,
-                      fontSize: 11,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 1,
+                      horizontal: AppSpacing.sm,
+                      vertical: AppSpacing.xs,
                     ),
                     decoration: BoxDecoration(
                       color: AppColors.highlight,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(AppRadius.md),
                       border: Border.all(color: AppColors.highlightBorder),
                     ),
                     child: Text(
                       _capitalize(user.subRole),
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: AppColors.primaryDark,
-                        fontSize: 10,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -112,13 +112,13 @@ class PelaporHeaderStrip extends StatelessWidget {
           value: isLoading ? '-' : '$activeCount',
           valueColor: activeCount > 0 ? AppColors.warning : AppColors.primary,
         ),
-        const SizedBox(width: 5),
+        const SizedBox(width: AppSpacing.xs),
         _CompactStatBadge(
           label: 'Selesai',
           value: isLoading ? '-' : '$resolvedCount',
           valueColor: AppColors.success,
         ),
-        const SizedBox(width: 5),
+        const SizedBox(width: AppSpacing.xs),
         _CompactStatBadge(
           label: 'Total',
           value: isLoading ? '-' : '$totalCount',
@@ -145,10 +145,13 @@ class _CompactStatBadge extends StatelessWidget {
     final theme = Theme.of(context);
     return Container(
       constraints: const BoxConstraints(minWidth: 38),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: AppSpacing.xs,
+      ),
       decoration: BoxDecoration(
         color: AppColors.surfaceVariant,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(AppRadius.md),
         border: Border.all(color: AppColors.border),
       ),
       child: Column(
@@ -165,7 +168,6 @@ class _CompactStatBadge extends StatelessWidget {
           Text(
             label,
             style: theme.textTheme.labelSmall?.copyWith(
-              fontSize: 9,
               color: AppColors.muted,
               fontWeight: FontWeight.w500,
               height: 1.1,
@@ -203,26 +205,20 @@ class PelaporSearchBar extends StatelessWidget {
       height: 44,
       decoration: BoxDecoration(
         color: AppColors.surfaceVariant,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(color: AppColors.border.withValues(alpha: 0.7)),
       ),
       child: Row(
         children: [
           const SizedBox(width: AppSpacing.md),
-          const Icon(
-            Icons.search_rounded,
-            size: 19,
-            color: AppColors.muted,
-          ),
+          const Icon(Icons.search_rounded, size: 19, color: AppColors.muted),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: TextField(
               controller: controller,
               onChanged: onChanged,
               textInputAction: TextInputAction.search,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: AppColors.ink,
-              ),
+              style: theme.textTheme.bodyMedium?.copyWith(color: AppColors.ink),
               decoration: InputDecoration(
                 hintText: 'Cari fasilitas, ruangan, atau aduan',
                 hintStyle: theme.textTheme.bodySmall?.copyWith(
@@ -253,7 +249,9 @@ class PelaporSearchBar extends StatelessWidget {
             icon: Icon(
               Icons.tune_rounded,
               size: 18,
-              color: hasPriorityFilter ? AppColors.primaryDark : AppColors.muted,
+              color: hasPriorityFilter
+                  ? AppColors.primaryDark
+                  : AppColors.muted,
             ),
           ),
         ],
@@ -301,7 +299,7 @@ class PelaporActiveFilterNotice extends StatelessWidget {
             minimumSize: Size.zero,
             padding: const EdgeInsets.symmetric(
               horizontal: AppSpacing.xs,
-              vertical: 2,
+              vertical: AppSpacing.xs,
             ),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
@@ -344,11 +342,11 @@ class PelaporSectionHeader extends StatelessWidget {
         if (trailingLabel != null && onTrailingTap != null)
           InkWell(
             onTap: onTrailingTap,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(AppRadius.sm),
             child: Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: AppSpacing.xs,
-                vertical: 2,
+                vertical: AppSpacing.xs,
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -360,7 +358,7 @@ class PelaporSectionHeader extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  const SizedBox(width: 2),
+                  const SizedBox(width: AppSpacing.xs),
                   const Icon(
                     Icons.chevron_right_rounded,
                     size: 16,

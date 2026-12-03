@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../../theme/app_colors.dart';
+import '../../../theme/app_icon_size.dart';
+import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
 
 class ProcessStepData {
@@ -68,20 +70,18 @@ class PelaporTrustStrip extends StatelessWidget {
 
     return Material(
       color: AppColors.surfaceVariant,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(AppRadius.xl),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppRadius.xl),
         child: Container(
           padding: const EdgeInsets.symmetric(
             vertical: AppSpacing.md,
             horizontal: AppSpacing.xs,
           ),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: AppColors.border.withValues(alpha: 0.7),
-            ),
+            borderRadius: BorderRadius.circular(AppRadius.xl),
+            border: Border.all(color: AppColors.border.withValues(alpha: 0.7)),
           ),
           child: Row(
             children: [
@@ -104,10 +104,7 @@ class PelaporTrustStrip extends StatelessWidget {
 }
 
 class _TrustStripItem extends StatelessWidget {
-  const _TrustStripItem({
-    required this.icon,
-    required this.label,
-  });
+  const _TrustStripItem({required this.icon, required this.label});
 
   final IconData icon;
   final String label;
@@ -118,8 +115,8 @@ class _TrustStripItem extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 20, color: AppColors.primaryDark),
-        const SizedBox(height: 5),
+        Icon(icon, size: AppIconSize.md, color: AppColors.primaryDark),
+        const SizedBox(height: AppSpacing.xs),
         Text(
           label,
           textAlign: TextAlign.center,
@@ -127,7 +124,6 @@ class _TrustStripItem extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: theme.textTheme.labelSmall?.copyWith(
             color: AppColors.ink,
-            fontSize: 10,
             fontWeight: FontWeight.w600,
             height: 1.2,
           ),
@@ -139,10 +135,7 @@ class _TrustStripItem extends StatelessWidget {
 
 /// Isi bottom sheet panduan 3 langkah alur penanganan laporan.
 class PelaporProcessGuideSheetContent extends StatelessWidget {
-  const PelaporProcessGuideSheetContent({
-    super.key,
-    required this.onStartScan,
-  });
+  const PelaporProcessGuideSheetContent({super.key, required this.onStartScan});
 
   final VoidCallback onStartScan;
 
@@ -163,10 +156,7 @@ class PelaporProcessGuideSheetContent extends StatelessWidget {
         const SizedBox(height: AppSpacing.md),
         for (int i = 0; i < processSteps.length; i++) ...[
           if (i > 0) const SizedBox(height: AppSpacing.md),
-          _StepRow(
-            stepNumber: 'Langkah ${i + 1}',
-            step: processSteps[i],
-          ),
+          _StepRow(stepNumber: 'Langkah ${i + 1}', step: processSteps[i]),
         ],
         const SizedBox(height: AppSpacing.lg),
         FilledButton.icon(
@@ -180,10 +170,7 @@ class PelaporProcessGuideSheetContent extends StatelessWidget {
 }
 
 class _StepRow extends StatelessWidget {
-  const _StepRow({
-    required this.stepNumber,
-    required this.step,
-  });
+  const _StepRow({required this.stepNumber, required this.step});
 
   final String stepNumber;
   final ProcessStepData step;
@@ -199,10 +186,8 @@ class _StepRow extends StatelessWidget {
           height: 42,
           decoration: BoxDecoration(
             color: step.accentBg,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: step.accentColor.withValues(alpha: 0.25),
-            ),
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            border: Border.all(color: step.accentColor.withValues(alpha: 0.25)),
           ),
           child: Icon(step.icon, color: step.accentColor, size: 22),
         ),
@@ -218,7 +203,7 @@ class _StepRow extends StatelessWidget {
                   color: AppColors.ink,
                 ),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: AppSpacing.xs),
               Text(
                 step.deskripsi,
                 style: theme.textTheme.bodySmall?.copyWith(

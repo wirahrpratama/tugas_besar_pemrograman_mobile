@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/report_models.dart';
 import '../../services/ai_classifier_service.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_button.dart';
 import 'report_form_logic.dart';
@@ -180,7 +181,7 @@ class _SaranCard extends StatelessWidget {
       decoration: BoxDecoration(
         // secondaryContainer = teal muda; AppColors menandainya untuk elemen AI.
         color: colorScheme.secondaryContainer,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
       ),
       child: Padding(
         padding: AppSpacing.paddingAllLg,
@@ -288,7 +289,7 @@ class PriorityChip extends StatelessWidget {
         ),
         decoration: BoxDecoration(
           color: background,
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(AppRadius.pill),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,

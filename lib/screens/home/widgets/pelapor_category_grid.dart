@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../models/report_models.dart';
 import '../../../theme/app_colors.dart';
+import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
 
 class FacilityCategoryData {
@@ -172,7 +173,7 @@ class PelaporCategoryGrid extends StatelessWidget {
         padding: AppSpacing.paddingAllLg,
         decoration: BoxDecoration(
           color: AppColors.surfaceVariant,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(AppRadius.xl),
           border: Border.all(color: AppColors.border),
         ),
         child: Row(
@@ -264,10 +265,10 @@ class _ServiceTile extends StatelessWidget {
     final theme = Theme.of(context);
     return Material(
       color: AppColors.surfaceVariant,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(AppRadius.xl),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppRadius.xl),
         child: Container(
           height: 86,
           padding: const EdgeInsets.symmetric(
@@ -278,24 +279,22 @@ class _ServiceTile extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(icon, color: iconColor, size: 26),
-              const SizedBox(height: 6),
+              const SizedBox(height: AppSpacing.xs),
               Text(
                 label,
                 style: theme.textTheme.labelSmall?.copyWith(
                   fontWeight: FontWeight.w600,
                   color: AppColors.ink,
-                  fontSize: 10.5,
                   height: 1.15,
                 ),
                 textAlign: TextAlign.center,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: AppSpacing.xs),
               Text(
                 subtitle,
                 style: theme.textTheme.labelSmall?.copyWith(
-                  fontSize: 9.5,
                   color: AppColors.muted,
                   fontWeight: FontWeight.w500,
                   height: 1.1,
@@ -373,12 +372,12 @@ class _CategorySheetItem extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
         child: Container(
           padding: const EdgeInsets.all(AppSpacing.md),
           decoration: BoxDecoration(
             color: AppColors.surfaceVariant,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(AppRadius.lg),
             border: Border.all(color: AppColors.border),
           ),
           child: Row(
@@ -388,7 +387,7 @@ class _CategorySheetItem extends StatelessWidget {
                 height: 40,
                 decoration: BoxDecoration(
                   color: category.iconBg,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(AppRadius.md),
                 ),
                 child: Icon(category.icon, color: category.iconColor, size: 22),
               ),
@@ -416,11 +415,11 @@ class _CategorySheetItem extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: AppSpacing.sm,
-                  vertical: 4,
+                  vertical: AppSpacing.xs,
                 ),
                 decoration: BoxDecoration(
                   color: category.priorityBg,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
                 ),
                 child: Text(
                   'SLA ${category.sla}',

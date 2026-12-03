@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../models/report_models.dart';
+import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_top_bar.dart';
@@ -292,13 +293,13 @@ class _Baris extends StatelessWidget {
           Text(
             label,
             style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+              color: AppColors.muted,
             ),
           ),
           const SizedBox(height: AppSpacing.xs),
           DefaultTextStyle.merge(
             style: theme.textTheme.titleSmall?.copyWith(
-              color: theme.colorScheme.onSurface,
+              color: AppColors.ink,
             ),
             child: child,
           ),

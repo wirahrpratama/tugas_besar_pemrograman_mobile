@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../../models/report_models.dart';
 import '../../services/report_repository.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_icon_size.dart';
+import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_top_bar.dart';
 import 'widgets/pelapor_active_reports.dart';
@@ -27,51 +29,69 @@ class PelaporUpdatesScreen extends StatelessWidget {
         photoUrl: user.photoUrl,
       ),
       body: SafeArea(
-        child: StreamBuilder<List<Report>>(
-          stream: repository.watchReportsForReporter(user.uid),
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return const _UpdatesState(
-                icon: Icons.cloud_off_outlined,
-                message:
-                    'Pembaruan gagal dimuat. Periksa koneksi lalu coba lagi.',
-              );
-            }
-            if (snapshot.connectionState == ConnectionState.waiting &&
-                !snapshot.hasData) {
-              return const Center(child: CircularProgressIndicator());
-            }
-
-            final reports = List<Report>.of(
-              snapshot.data ?? const <Report>[],
-            )..sort((a, b) {
-                final dateA = a.updatedAt ?? a.createdAt;
-                final dateB = b.updatedAt ?? b.createdAt;
-                if (dateA == null) return dateB == null ? 0 : 1;
-                if (dateB == null) return -1;
-                return dateB.compareTo(dateA);
-              });
-
-            if (reports.isEmpty) {
-              return const _UpdatesState(
-                icon: Icons.notifications_none_rounded,
-                message:
-                    'Pembaruan status laporan dan pesan Admin akan muncul di sini.',
-              );
-            }
-
-            return ListView.separated(
-              padding: AppSpacing.paddingAllLg,
-              itemCount: reports.length,
-              separatorBuilder: (_, __) =>
-                  const SizedBox(height: AppSpacing.sm),
-              itemBuilder: (context, index) => _UpdateCard(
-                report: reports[index],
-                user: user,
-                repository: repository,
+        child: Column(
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.sm,
+                AppSpacing.md,
+                0,
               ),
-            );
-          },
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: AppBackButton(),
+              ),
+            ),
+            Expanded(
+              child: StreamBuilder<List<Report>>(
+                stream: repository.watchReportsForReporter(user.uid),
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return const _UpdatesState(
+                      icon: Icons.cloud_off_outlined,
+                      message:
+                          'Pembaruan gagal dimuat. Periksa koneksi lalu coba lagi.',
+                    );
+                  }
+                  if (snapshot.connectionState == ConnectionState.waiting &&
+                      !snapshot.hasData) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+
+                  final reports =
+                      List<Report>.of(snapshot.data ?? const <Report>[])
+                        ..sort((a, b) {
+                          final dateA = a.updatedAt ?? a.createdAt;
+                          final dateB = b.updatedAt ?? b.createdAt;
+                          if (dateA == null) return dateB == null ? 0 : 1;
+                          if (dateB == null) return -1;
+                          return dateB.compareTo(dateA);
+                        });
+
+                  if (reports.isEmpty) {
+                    return const _UpdatesState(
+                      icon: Icons.notifications_none_rounded,
+                      message:
+                          'Pembaruan status laporan dan pesan Admin akan muncul di sini.',
+                    );
+                  }
+
+                  return ListView.separated(
+                    padding: AppSpacing.paddingAllLg,
+                    itemCount: reports.length,
+                    separatorBuilder: (_, __) =>
+                        const SizedBox(height: AppSpacing.sm),
+                    itemBuilder: (context, index) => _UpdateCard(
+                      report: reports[index],
+                      user: user,
+                      repository: repository,
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -123,7 +143,7 @@ class _UpdateCard extends StatelessWidget {
                   ),
                   decoration: BoxDecoration(
                     color: status.bgColor,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(AppRadius.lg),
                   ),
                   child: Text(
                     status.label,
@@ -174,7 +194,7 @@ class _UpdateCard extends StatelessWidget {
                   padding: const EdgeInsets.all(AppSpacing.sm),
                   decoration: BoxDecoration(
                     color: AppColors.surfaceVariant,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(AppRadius.md),
                     border: Border.all(color: AppColors.border),
                   ),
                   child: Column(
@@ -184,7 +204,7 @@ class _UpdateCard extends StatelessWidget {
                         children: [
                           Icon(
                             activityStatus.icon,
-                            size: 16,
+                            size: AppIconSize.sm,
                             color: activityStatus.color,
                           ),
                           const SizedBox(width: AppSpacing.xs),
@@ -284,9 +304,9 @@ class _UpdatesState extends StatelessWidget {
             Text(
               message,
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: AppColors.muted,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: AppColors.muted),
             ),
           ],
         ),

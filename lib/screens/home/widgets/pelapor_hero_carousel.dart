@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../theme/app_colors.dart';
 import '../../../theme/app_icon_size.dart';
+import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
 
 /// Carousel layanan dengan artwork yang sesuai isi setiap slide.
@@ -66,11 +67,14 @@ class PelaporHeroCarousel extends StatelessWidget {
       ),
     ];
 
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.35);
+    final cardHeight = 184 + (textScale - 1.0) * 64;
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         SizedBox(
-          height: 184,
+          height: cardHeight,
           child: PageView.builder(
             controller: controller,
             itemCount: slides.length,
@@ -105,7 +109,7 @@ class PelaporHeroCarousel extends StatelessWidget {
                         color: currentPage == index
                             ? AppColors.primary
                             : AppColors.border,
-                        borderRadius: BorderRadius.circular(4),
+                        borderRadius: BorderRadius.circular(AppRadius.xs),
                       ),
                     ),
                   ),
@@ -235,6 +239,7 @@ class _HeroBannerCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                         style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 38),
                           padding: const EdgeInsets.symmetric(
                             horizontal: AppSpacing.xs,
                           ),
@@ -255,6 +260,7 @@ class _HeroBannerCard extends StatelessWidget {
                         style: OutlinedButton.styleFrom(
                           foregroundColor: AppColors.surface,
                           side: const BorderSide(color: AppColors.surface),
+                          minimumSize: const Size(0, 38),
                           padding: const EdgeInsets.symmetric(
                             horizontal: AppSpacing.xs,
                           ),
@@ -285,7 +291,7 @@ class _HeroBulletLine extends StatelessWidget {
       children: [
         const Icon(
           Icons.check_circle_outline_rounded,
-          size: AppIconSize.small,
+          size: AppIconSize.sm,
           color: AppColors.surface,
         ),
         const SizedBox(width: AppSpacing.xs),

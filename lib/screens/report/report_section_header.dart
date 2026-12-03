@@ -24,11 +24,14 @@ class ReportSectionHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: AppSpacing.sm),
+      padding: const EdgeInsets.only(
+        left: AppSpacing.xs,
+        bottom: AppSpacing.sm,
+      ),
       child: Row(
         children: [
           Icon(icon, size: 16, color: AppColors.muted),
-          const SizedBox(width: 6),
+          const SizedBox(width: AppSpacing.xs),
           Expanded(
             child: Text(
               title.toUpperCase(),

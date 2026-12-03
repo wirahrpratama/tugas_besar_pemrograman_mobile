@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/app_icon_size.dart';
+import '../theme/app_radius.dart';
+import '../theme/app_spacing.dart';
 import '../theme/app_text_theme.dart';
 
 /// Daftar tab navigasi bawah untuk peran Pelapor.
@@ -74,15 +76,10 @@ class PelaporBottomNavBar extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surface,
-        border: Border(
-          top: BorderSide(
-            color: Colors.grey.shade200,
-            width: 1,
-          ),
-        ),
+        border: Border(top: BorderSide(color: AppColors.border, width: 1)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
+            color: AppColors.ink.withValues(alpha: 0.04),
             blurRadius: 12,
             offset: const Offset(0, -3),
           ),
@@ -137,7 +134,9 @@ class _PelaporNavItemState extends State<_PelaporNavItem> {
 
     final Color activeColor = AppColors.primary;
     final Color inactiveColor = AppColors.muted;
-    final Color currentColor = (isSelected || isHovered) ? activeColor : inactiveColor;
+    final Color currentColor = (isSelected || isHovered)
+        ? activeColor
+        : inactiveColor;
 
     // Warna kapsul latar belakang (pill)
     Color pillColor = Colors.transparent;
@@ -161,7 +160,7 @@ class _PelaporNavItemState extends State<_PelaporNavItem> {
           widget.onTap();
         },
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
@@ -171,12 +170,14 @@ class _PelaporNavItemState extends State<_PelaporNavItem> {
                 duration: const Duration(milliseconds: 260),
                 curve: Curves.easeOutCubic,
                 padding: EdgeInsets.symmetric(
-                  horizontal: isSelected ? 18 : (isHovered ? 14 : 10),
-                  vertical: 4,
+                  horizontal: isSelected
+                      ? AppSpacing.lg
+                      : (isHovered ? AppSpacing.md : AppSpacing.sm),
+                  vertical: AppSpacing.xs,
                 ),
                 decoration: BoxDecoration(
                   color: pillColor,
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(AppRadius.xxxl),
                 ),
                 child: AnimatedScale(
                   scale: iconScale,
@@ -189,13 +190,12 @@ class _PelaporNavItemState extends State<_PelaporNavItem> {
                   ),
                 ),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: AppSpacing.xs),
               // Label teks dengan animasi transisi style
               AnimatedDefaultTextStyle(
                 duration: const Duration(milliseconds: 200),
                 curve: Curves.easeOut,
                 style: AppTextTheme.theme.labelSmall!.copyWith(
-                  fontSize: 11,
                   fontWeight: isSelected
                       ? FontWeight.w700
                       : (isHovered ? FontWeight.w600 : FontWeight.w500),
@@ -207,7 +207,7 @@ class _PelaporNavItemState extends State<_PelaporNavItem> {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: AppSpacing.xs),
               // Indikator garis bawah aktif
               AnimatedContainer(
                 duration: const Duration(milliseconds: 260),
@@ -216,7 +216,7 @@ class _PelaporNavItemState extends State<_PelaporNavItem> {
                 height: 3,
                 decoration: BoxDecoration(
                   color: isSelected ? activeColor : Colors.transparent,
-                  borderRadius: BorderRadius.circular(2),
+                  borderRadius: BorderRadius.circular(AppRadius.xs),
                 ),
               ),
             ],

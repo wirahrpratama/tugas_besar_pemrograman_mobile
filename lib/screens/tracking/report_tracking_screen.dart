@@ -5,6 +5,7 @@ import '../../models/report_models.dart';
 import '../../services/report_repository.dart';
 import '../../services/report_service.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_top_bar.dart';
 import '../../widgets/report_photo.dart';
@@ -164,7 +165,7 @@ class _TrackingReportSummary extends StatelessWidget {
                   ),
                   decoration: BoxDecoration(
                     color: statusStyle.bgColor,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(AppRadius.lg),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -276,7 +277,7 @@ class _TrackingReportSummary extends StatelessWidget {
                 ref: photoRef,
                 width: double.infinity,
                 height: 220,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(AppRadius.lg),
               ),
             ],
           ],
@@ -459,7 +460,7 @@ class _ReportInfoChip extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: AppColors.surfaceVariant,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(AppRadius.md),
         border: Border.all(color: AppColors.border),
       ),
       child: Row(
@@ -526,7 +527,7 @@ class _ReporterCancellationCardState extends State<_ReporterCancellationCard> {
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: AppColors.danger,
-              foregroundColor: Colors.white,
+              foregroundColor: AppColors.surface,
             ),
             onPressed: () => Navigator.pop(dialogContext, true),
             child: const Text('Batalkan tiket'),

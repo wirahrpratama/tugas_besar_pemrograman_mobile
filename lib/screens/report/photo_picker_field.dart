@@ -4,7 +4,9 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
+import '../../theme/app_radius.dart';
 import '../../widgets/app_button.dart';
 
 /// Tampilan bagian "Foto kerusakan": pratinjau atau area kosong, dua tombol
@@ -34,7 +36,6 @@ class PhotoPickerField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     final error = errorText;
     final foto = this.foto;
     return Column(
@@ -42,20 +43,18 @@ class PhotoPickerField extends StatelessWidget {
       children: [
         DecoratedBox(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(AppRadius.lg),
             border: Border.all(
-              color: error != null
-                  ? colorScheme.error
-                  : colorScheme.outlineVariant,
+              color: error != null ? AppColors.danger : AppColors.border,
               width: error != null ? 2 : 1,
             ),
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(11),
+            borderRadius: BorderRadius.circular(AppRadius.md),
             child: SizedBox(
               height: 200,
               child: foto == null
-                  ? _EmptyPhoto(colorScheme: colorScheme)
+                  ? const _EmptyPhoto()
                   : _Preview(path: foto.path),
             ),
           ),
@@ -82,13 +81,17 @@ class PhotoPickerField extends StatelessWidget {
         if (error != null)
           Row(
             children: [
-              Icon(Icons.error_outline, size: 16, color: colorScheme.error),
+              const Icon(
+                Icons.error_outline,
+                size: 16,
+                color: AppColors.danger,
+              ),
               const SizedBox(width: AppSpacing.xs),
               Expanded(
                 child: Text(
                   error,
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.error,
+                    color: AppColors.danger,
                   ),
                 ),
               ),
@@ -97,9 +100,7 @@ class PhotoPickerField extends StatelessWidget {
         else
           Text(
             'Foto dikompres otomatis saat dikirim.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
+            style: theme.textTheme.bodySmall?.copyWith(color: AppColors.muted),
           ),
       ],
     );
@@ -107,27 +108,25 @@ class PhotoPickerField extends StatelessWidget {
 }
 
 class _EmptyPhoto extends StatelessWidget {
-  const _EmptyPhoto({required this.colorScheme});
-
-  final ColorScheme colorScheme;
+  const _EmptyPhoto();
 
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
-      color: colorScheme.surfaceContainerHighest,
+      color: AppColors.surfaceVariant,
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(
+          const Icon(
             Icons.add_a_photo_outlined,
             size: 40,
-            color: colorScheme.onSurfaceVariant,
+            color: AppColors.muted,
           ),
           const SizedBox(height: AppSpacing.sm),
           Text(
             'Belum ada foto',
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: colorScheme.onSurfaceVariant,
+              color: AppColors.muted,
             ),
           ),
         ],
