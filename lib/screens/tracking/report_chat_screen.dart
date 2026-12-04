@@ -14,6 +14,7 @@ import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_top_bar.dart';
 import '../../widgets/report_photo.dart';
+import 'photo_preview_dialog.dart';
 
 class ReportChatScreen extends StatefulWidget {
   const ReportChatScreen({
@@ -38,22 +39,39 @@ class ReportChatScreen extends StatefulWidget {
 class _ReportChatScreenState extends State<ReportChatScreen> {
   final _messageController = TextEditingController();
   final _picker = ImagePicker();
-  late final ReportRepository _repository;
-  late final Stream<List<ReportChatMessage>> _messages;
-  late final String _reportId;
+  ReportRepository? _repository;
+  Stream<List<ReportChatMessage>>? _messages;
+  String? _reportId;
   XFile? _pendingPhoto;
   bool _sending = false;
   String? _lastReadMessageId;
 
+  String get _resolvedReportId => widget.report?.id ?? widget.reportId!;
+
   @override
-  void initState() {
-    super.initState();
-    _repository = context.read<ReportRepository>();
-    _reportId = widget.report?.id ?? widget.reportId!;
-    _messages = _repository.watchChatMessages(_reportId);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_markChatRead());
-    });
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncConversation();
+  }
+
+  @override
+  void didUpdateWidget(covariant ReportChatScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncConversation();
+  }
+
+  void _syncConversation() {
+    final repo = context.read<ReportRepository>();
+    final id = _resolvedReportId;
+    if (!identical(repo, _repository) || id != _reportId) {
+      _repository = repo;
+      _reportId = id;
+      _messages = repo.watchChatMessages(id);
+      _lastReadMessageId = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_markChatRead());
+      });
+    }
   }
 
   @override
@@ -65,7 +83,14 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
   Future<void> _sendMessage() async {
     final text = _messageController.text.trim();
     final photo = _pendingPhoto;
-    if ((text.isEmpty && photo == null) || _sending) return;
+    final repo = _repository;
+    final reportId = _reportId;
+    if ((text.isEmpty && photo == null) ||
+        _sending ||
+        repo == null ||
+        reportId == null) {
+      return;
+    }
 
     setState(() => _sending = true);
     try {
@@ -75,8 +100,8 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
           File(photo.path),
         );
       }
-      await _repository.sendChatMessage(
-        reportId: _reportId,
+      await repo.sendChatMessage(
+        reportId: reportId,
         sender: widget.user,
         text: text,
         photoRef: photoRef,
@@ -87,9 +112,11 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
       }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Pesan gagal dikirim: $error')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Pesan gagal dikirim: ${_friendlyError(error)}'),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -97,15 +124,22 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
   }
 
   Future<void> _markChatRead() async {
+    final repo = _repository;
+    final reportId = _reportId;
+    if (repo == null || reportId == null) return;
     try {
-      await _repository.markChatRead(
-        reportId: _reportId,
+      await repo.markChatRead(
+        reportId: reportId,
         readerUid: widget.user.uid,
       );
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Status baca chat gagal diperbarui: $error')),
+          SnackBar(
+            content: Text(
+              'Status baca chat gagal diperbarui: ${_friendlyError(error)}',
+            ),
+          ),
         );
       }
     }
@@ -142,10 +176,11 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
   Widget build(BuildContext context) {
     final isAdmin = widget.user.role == UserRole.admin;
     final report = widget.report;
+    final reportId = _reportId ?? _resolvedReportId;
     final ticketNumber =
         widget.ticketNumber ??
         (report == null || report.ticketNumber.isEmpty
-            ? _reportId
+            ? reportId
             : report.ticketNumber);
 
     return Scaffold(
@@ -193,7 +228,7 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
                 stream: _messages,
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
-                    return Center(
+                    return const Center(
                       child: Padding(
                         padding: AppSpacing.paddingAllXl,
                         child: Text(
@@ -309,6 +344,7 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
                         Expanded(
                           child: TextField(
                             controller: _messageController,
+                            enabled: !_sending,
                             minLines: 1,
                             maxLines: 4,
                             maxLength: 2000,
@@ -325,10 +361,13 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
                           tooltip: 'Kirim pesan',
                           onPressed: _sending ? null : _sendMessage,
                           icon: _sending
-                              ? const SizedBox.square(
+                              ? SizedBox.square(
                                   dimension: 18,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onPrimary,
                                   ),
                                 )
                               : const Icon(Icons.send_rounded),
@@ -352,6 +391,10 @@ class _ChatMessageBubble extends StatelessWidget {
   final ReportChatMessage message;
   final bool isMine;
 
+  void _showPhotoPreview(BuildContext context, String photoRef) {
+    showTrackingPhotoPreview(context, title: 'Lampiran foto', ref: photoRef);
+  }
+
   @override
   Widget build(BuildContext context) {
     final alignment = isMine ? Alignment.centerRight : Alignment.centerLeft;
@@ -360,7 +403,9 @@ class _ChatMessageBubble extends StatelessWidget {
         ? 'Anda'
         : message.senderRole == UserRole.admin
         ? 'Admin'
-        : message.senderName;
+        : message.senderName.trim().isEmpty
+        ? 'Pelapor'
+        : message.senderName.trim();
 
     return Align(
       alignment: alignment,
@@ -389,13 +434,18 @@ class _ChatMessageBubble extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              if (message.photoRef case final photoRef?) ...[
+              if (message.photoRef case final photoRef?
+                  when photoRef.trim().isNotEmpty) ...[
                 const SizedBox(height: AppSpacing.xs),
-                ReportPhoto(
-                  ref: photoRef,
-                  width: 240,
-                  height: 180,
+                InkWell(
+                  onTap: () => _showPhotoPreview(context, photoRef.trim()),
                   borderRadius: BorderRadius.circular(AppRadius.md),
+                  child: ReportPhoto(
+                    ref: photoRef.trim(),
+                    width: 240,
+                    height: 180,
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                  ),
                 ),
               ],
               if (message.text.isNotEmpty) ...[
@@ -425,10 +475,25 @@ class _ChatMessageBubble extends StatelessWidget {
   }
 
   String _formatTime(DateTime date) {
-    final day = date.day.toString().padLeft(2, '0');
-    final month = date.month.toString().padLeft(2, '0');
-    final hour = date.hour.toString().padLeft(2, '0');
-    final minute = date.minute.toString().padLeft(2, '0');
-    return '$day/$month/${date.year} $hour:$minute';
+    final local = date.toLocal();
+    final day = local.day.toString().padLeft(2, '0');
+    final month = local.month.toString().padLeft(2, '0');
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    return '$day/$month/${local.year} $hour:$minute';
   }
+}
+
+String _friendlyError(Object error) {
+  final raw = error.toString().trim();
+  for (final prefix in const [
+    'Exception: ',
+    'Bad state: ',
+    'Invalid argument(s): ',
+  ]) {
+    if (raw.startsWith(prefix)) {
+      return raw.substring(prefix.length).trim();
+    }
+  }
+  return raw;
 }
