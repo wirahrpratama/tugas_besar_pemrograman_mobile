@@ -1,0 +1,680 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:sifasilitas/models/report_models.dart';
+import 'package:sifasilitas/screens/tracking/report_chat_screen.dart';
+import 'package:sifasilitas/screens/tracking/report_tracking_screen.dart';
+import 'package:sifasilitas/services/photo_store.dart';
+import 'package:sifasilitas/services/report_repository.dart';
+import 'package:sifasilitas/services/report_service.dart';
+import 'package:sifasilitas/theme/app_theme.dart';
+
+import 'fake_tracking_deps.dart';
+
+void main() {
+  Future<void> pumpTracking(
+    WidgetTester tester, {
+    Report? report,
+    String? reportId,
+    AppUser user = trackingPelaporUser,
+    required FakeTrackingRepository repo,
+    FakeTrackingService? service,
+    FakeTrackingPhotoStore? photoStore,
+  }) async {
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          Provider<ReportRepository>.value(value: repo),
+          Provider<ReportService>.value(
+            value: service ?? FakeTrackingService(),
+          ),
+          Provider<PhotoStore>.value(
+            value: photoStore ?? FakeTrackingPhotoStore(),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: ReportTrackingScreen(
+            report: report,
+            reportId: reportId,
+            user: user,
+          ),
+        ),
+      ),
+    );
+  }
+
+  group('ReportTrackingScreen stream states & caching', () {
+    testWidgets('menampilkan loading lalu laporan tidak ditemukan saat null', (
+      tester,
+    ) async {
+      final controller = StreamController<Report?>();
+      addTearDown(controller.close);
+      final repo = FakeTrackingRepository()
+        ..reportStreamOverride = controller.stream;
+
+      await pumpTracking(tester, reportId: 'missing-id', repo: repo);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      controller.add(null);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Laporan tidak ditemukan.'), findsOneWidget);
+    });
+
+    testWidgets(
+      'beralih ke pesan tidak ditemukan jika tiket dihapus saat dilihat',
+      (tester) async {
+        final controller = StreamController<Report?>();
+        addTearDown(controller.close);
+        final initial = makeTrackingReport();
+        final repo = FakeTrackingRepository(initialReport: initial)
+          ..reportStreamOverride = controller.stream;
+
+        await pumpTracking(tester, report: initial, repo: repo);
+        await tester.pump();
+        expect(find.text('#TKT-20261204-AB12CD'), findsOneWidget);
+
+        controller.add(null);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Laporan tidak ditemukan.'), findsOneWidget);
+      },
+    );
+
+    testWidgets('menampilkan pesan error saat stream laporan gagal', (
+      tester,
+    ) async {
+      final repo = FakeTrackingRepository()
+        ..reportStreamOverride = Stream<Report?>.error(
+          Exception('network error'),
+        );
+
+      await pumpTracking(tester, reportId: 'rep-err', repo: repo);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          'Status laporan gagal dimuat. Periksa koneksi lalu coba lagi.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets(
+      'cache stream agar rebuild tidak berlangganan ulang kecuali reportId berubah',
+      (tester) async {
+        final repo1 = FakeTrackingRepository(
+          initialReport: makeTrackingReport(id: 'rep-1'),
+        );
+        final repo2 = FakeTrackingRepository(
+          initialReport: makeTrackingReport(
+            id: 'rep-2',
+            ticketNumber: 'TKT-20261204-SECOND',
+          ),
+        );
+
+        var activeReportId = 'rep-1';
+        var activeRepo = repo1;
+        late StateSetter outerSetState;
+
+        await tester.pumpWidget(
+          StatefulBuilder(
+            builder: (context, setState) {
+              outerSetState = setState;
+              return MultiProvider(
+                providers: [
+                  Provider<ReportRepository>.value(value: activeRepo),
+                  Provider<ReportService>.value(value: FakeTrackingService()),
+                  Provider<PhotoStore>.value(value: FakeTrackingPhotoStore()),
+                ],
+                child: MaterialApp(
+                  home: ReportTrackingScreen(
+                    reportId: activeReportId,
+                    user: trackingPelaporUser,
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(repo1.watchReportCalls, 1);
+        expect(repo1.watchLogsCalls, 1);
+
+        // Rebuild dengan reportId dan repository yang sama.
+        outerSetState(() {});
+        await tester.pump();
+        expect(repo1.watchReportCalls, 1);
+        expect(repo1.watchLogsCalls, 1);
+
+        // Ganti reportId dan repository -> wajib re-subscribe.
+        outerSetState(() {
+          activeReportId = 'rep-2';
+          activeRepo = repo2;
+        });
+        await tester.pumpAndSettle();
+        expect(repo2.watchReportCalls, 1);
+        expect(repo2.watchLogsCalls, 1);
+        expect(find.text('#TKT-20261204-SECOND'), findsOneWidget);
+      },
+    );
+  });
+
+  group('Ringkasan laporan, chip info, SLA & foto', () {
+    testWidgets(
+      'menampilkan metadata lengkap, SLA terlewat, dan pratinjau foto sebelum & sesudah',
+      (tester) async {
+        final report = makeTrackingReport(
+          status: ReportStatus.inProgress,
+          fotoSebelumUrl: 'photo:before-1',
+          fotoSesudahUrl: 'photo:after-1',
+          assignedTeknisiUid: 'tek-1',
+          assignedTeknisiNama: 'Pak Budi',
+          upvotesCount: 4,
+          slaDeadline: DateTime(2020, 1, 1, 12, 0),
+        );
+        final repo = FakeTrackingRepository(initialReport: report);
+        final photoStore = FakeTrackingPhotoStore();
+
+        await pumpTracking(
+          tester,
+          report: report,
+          repo: repo,
+          photoStore: photoStore,
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('#TKT-20261204-AB12CD'), findsOneWidget);
+        expect(find.text('AC & Pendingin Ruangan'), findsOneWidget);
+        expect(find.text('Ruang 101, Gedung A'), findsOneWidget);
+        expect(find.text('Prioritas tinggi'), findsOneWidget);
+        expect(find.text('QR-GDA-101'), findsOneWidget);
+        expect(find.text('Target SLA 6 jam'), findsOneWidget);
+        expect(find.textContaining('Melewati SLA'), findsOneWidget);
+        expect(find.text('4 dukungan'), findsOneWidget);
+        expect(find.text('Pak Budi'), findsOneWidget);
+        expect(find.text('Foto kerusakan awal'), findsOneWidget);
+        expect(find.text('Bukti foto setelah perbaikan'), findsOneWidget);
+        expect(photoStore.loadedRefs, containsAll(['photo:before-1', 'photo:after-1']));
+
+        // Ketuk foto kerusakan awal untuk membuka pratinjau.
+        await tester.ensureVisible(find.text('Foto kerusakan awal'));
+        await tester.tap(find.bySemanticsLabel('Foto kerusakan awal. Ketuk untuk memperbesar'));
+        await tester.pumpAndSettle();
+        expect(find.byType(InteractiveViewer), findsOneWidget);
+        expect(find.text('100%'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Perbesar'));
+        await tester.pumpAndSettle();
+        expect(find.text('150%'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Reset zoom'));
+        await tester.pumpAndSettle();
+        expect(find.text('100%'), findsOneWidget);
+
+        // Ketuk dua kali untuk zoom cepat dan kembalikan ke 100%.
+        final viewer = find.byType(InteractiveViewer);
+        await tester.tap(viewer);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(viewer);
+        await tester.pumpAndSettle();
+        expect(find.text('250%'), findsOneWidget);
+
+        await tester.tap(viewer);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(viewer);
+        await tester.pumpAndSettle();
+        expect(find.text('100%'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Tutup pratinjau'));
+        await tester.pumpAndSettle();
+        expect(find.byType(InteractiveViewer), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'tidak merender blok foto bila referensi foto kosong atau spasi saja',
+      (tester) async {
+        final report = makeTrackingReport(
+          fotoSebelumUrl: '   ',
+          fotoSesudahUrl: '  ',
+        );
+        final repo = FakeTrackingRepository(initialReport: report);
+
+        await pumpTracking(tester, report: report, repo: repo);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Foto kerusakan awal'), findsNothing);
+        expect(find.text('Bukti foto setelah perbaikan'), findsNothing);
+      },
+    );
+  });
+
+  group('Progres penanganan & riwayat aktivitas', () {
+    testWidgets(
+      'menampilkan jalur rejected setelah verified bila log mencatat verifikasi',
+      (tester) async {
+        final report = makeTrackingReport(status: ReportStatus.rejected);
+        final repo = FakeTrackingRepository(
+          initialReport: report,
+          initialLogs: [
+            ReportLog(
+              id: 'l1',
+              actorUid: 'pelapor-1',
+              actorNama: 'Rafi Andara',
+              actorRole: UserRole.pelapor,
+              statusLama: null,
+              statusBaru: ReportStatus.reported,
+              catatan: 'Laporan awal dibuat.',
+              createdAt: DateTime(2026, 12, 4, 8, 30),
+            ),
+            ReportLog(
+              id: 'l2',
+              actorUid: 'admin-1',
+              actorNama: 'Admin Fasilitas',
+              actorRole: UserRole.admin,
+              statusLama: ReportStatus.reported,
+              statusBaru: ReportStatus.verified,
+              catatan: 'Diverifikasi admin.',
+              createdAt: DateTime(2026, 12, 4, 9, 0),
+            ),
+            ReportLog(
+              id: 'l3',
+              actorUid: 'admin-1',
+              actorNama: 'Admin Fasilitas',
+              actorRole: UserRole.admin,
+              statusLama: ReportStatus.verified,
+              statusBaru: ReportStatus.rejected,
+              catatan: 'Duplikat aset lama.',
+              createdAt: DateTime(2026, 12, 4, 9, 15),
+            ),
+          ],
+        );
+
+        await pumpTracking(tester, report: report, repo: repo);
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(
+          find.text('Progres Penanganan'),
+          250,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Terverifikasi'), findsWidgets);
+        expect(find.text('Laporan ini tidak dapat diproses.'), findsOneWidget);
+
+        await tester.scrollUntilVisible(
+          find.text('Riwayat Pembaruan'),
+          250,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Admin Fasilitas (Admin) • 4 Des 2026, 09:15'), findsOneWidget);
+        expect(find.text('Duplikat aset lama.'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'riwayat pembaruan membedakan log konfirmasi dan penolakan pelapor',
+      (tester) async {
+        final report = makeTrackingReport(
+          status: ReportStatus.resolved,
+          confirmedByReporter: true,
+        );
+        final repo = FakeTrackingRepository(
+          initialReport: report,
+          initialLogs: [
+            ReportLog(
+              id: 'l1',
+              actorUid: 'pelapor-1',
+              actorNama: 'Rafi Andara',
+              actorRole: UserRole.pelapor,
+              statusLama: ReportStatus.resolved,
+              statusBaru: ReportStatus.inProgress,
+              catatan: 'AC masih berisik.',
+              createdAt: DateTime(2026, 12, 4, 10, 0),
+            ),
+            ReportLog(
+              id: 'l2',
+              actorUid: 'pelapor-1',
+              actorNama: 'Rafi Andara',
+              actorRole: UserRole.pelapor,
+              statusLama: ReportStatus.resolved,
+              statusBaru: ReportStatus.resolved,
+              catatan: 'Sudah dingin kembali.',
+              createdAt: DateTime(2026, 12, 4, 12, 0),
+            ),
+          ],
+        );
+
+        await pumpTracking(tester, report: report, repo: repo);
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(
+          find.text('Riwayat Pembaruan'),
+          250,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(
+          find.text('Perbaikan Ditolak Pelapor · Dikerjakan Ulang'),
+          findsOneWidget,
+        );
+        expect(find.text('Perbaikan Dikonfirmasi Pelapor'), findsOneWidget);
+      },
+    );
+
+    testWidgets('menampilkan status error dan kosong pada Riwayat Pembaruan', (
+      tester,
+    ) async {
+      final report = makeTrackingReport(status: ReportStatus.verified);
+      final errorRepo = FakeTrackingRepository(initialReport: report)
+        ..logsStreamOverride = Stream<List<ReportLog>>.error(Exception('fail'));
+
+      await pumpTracking(tester, report: report, repo: errorRepo);
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Riwayat Pembaruan'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Riwayat pembaruan gagal dimuat.'), findsOneWidget);
+
+      final emptyRepo = FakeTrackingRepository(
+        initialReport: report,
+        initialLogs: const [],
+      );
+      await pumpTracking(tester, report: report, repo: emptyRepo);
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Riwayat Pembaruan'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        find.text('Belum ada pembaruan status tambahan.'),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('Konfirmasi penyelesaian, pembatalan, feedback & chat', () {
+    testWidgets(
+      'pelapor asli dapat mengonfirmasi selesai dan menolak dengan alasan',
+      (tester) async {
+        final report = makeTrackingReport(status: ReportStatus.resolved);
+        final repo = FakeTrackingRepository(initialReport: report);
+        final service = FakeTrackingService();
+
+        await pumpTracking(tester, report: report, repo: repo, service: service);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Ya, perbaikan selesai'));
+        await tester.pumpAndSettle();
+
+        expect(service.confirmCalls, hasLength(1));
+        expect(service.confirmCalls.first['diterima'], isTrue);
+        expect(find.text('Perbaikan berhasil dikonfirmasi.'), findsOneWidget);
+
+        // Bersihkan SnackBar pertama agar SnackBar kedua langsung tampil.
+        ScaffoldMessenger.of(
+          tester.element(find.byType(ReportTrackingScreen)),
+        ).clearSnackBars();
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Belum selesai'));
+        await tester.pumpAndSettle();
+
+        // Tombol kirim alasan nonaktif sebelum teks diisi.
+        final submitReasonBtn = find.widgetWithText(FilledButton, 'Kirim alasan');
+        expect(tester.widget<FilledButton>(submitReasonBtn).onPressed, isNull);
+
+        await tester.enterText(
+          find.byType(TextField),
+          '  AC masih mengeluarkan bunyi keras  ',
+        );
+        await tester.pump();
+        await tester.tap(submitReasonBtn);
+        await tester.pumpAndSettle();
+
+        expect(service.confirmCalls, hasLength(2));
+        expect(service.confirmCalls.last['diterima'], isFalse);
+        expect(
+          service.confirmCalls.last['catatan'],
+          'AC masih mengeluarkan bunyi keras',
+        );
+        expect(
+          find.text('Laporan dikembalikan untuk perbaikan lanjutan.'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets('menampilkan pesan error rapi bila konfirmasi melempar StateError', (
+      tester,
+    ) async {
+      final report = makeTrackingReport(status: ReportStatus.resolved);
+      final repo = FakeTrackingRepository(initialReport: report);
+      final service = FakeTrackingService()
+        ..confirmError = StateError('Koneksi terputus.');
+
+      await pumpTracking(tester, report: report, repo: repo, service: service);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Ya, perbaikan selesai'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Konfirmasi gagal disimpan: Koneksi terputus.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets(
+      'kartu penilaian memvalidasi bintang, tidak re-subscribe stream, dan menampilkan feedback tersimpan',
+      (tester) async {
+        final report = makeTrackingReport(
+          status: ReportStatus.resolved,
+          confirmedByReporter: true,
+        );
+        final feedbackController = StreamController<ReportFeedback?>();
+        addTearDown(feedbackController.close);
+        final repo = FakeTrackingRepository(initialReport: report)
+          ..feedbackStreamOverride = feedbackController.stream;
+
+        await pumpTracking(tester, report: report, repo: repo);
+        await tester.pump();
+
+        // Saat stream masih menunggu, tampilkan loading alih-alih form kosong.
+        expect(find.text('Bagaimana hasil perbaikannya?'), findsNothing);
+
+        feedbackController.add(null);
+        await tester.pumpAndSettle();
+
+        expect(repo.watchFeedbackCalls, 1);
+
+        // Kirim tanpa memilih bintang -> tampilkan validasi.
+        await tester.scrollUntilVisible(
+          find.text('Kirim penilaian'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Kirim penilaian'));
+        await tester.pump();
+        expect(find.text('Pilih rating 1 sampai 5 bintang.'), findsOneWidget);
+
+        ScaffoldMessenger.of(
+          tester.element(find.byType(ReportTrackingScreen)),
+        ).clearSnackBars();
+        await tester.pumpAndSettle();
+
+        // Pilih 5 bintang -> tidak boleh memanggil watchReportFeedback lagi.
+        await tester.scrollUntilVisible(
+          find.byTooltip('5 bintang'),
+          -200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('5 bintang'));
+        await tester.pump();
+        expect(repo.watchFeedbackCalls, 1);
+
+        await tester.enterText(find.byType(TextField), '  Cepat dan rapi.  ');
+        await tester.scrollUntilVisible(
+          find.text('Kirim penilaian'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Kirim penilaian'));
+        await tester.pumpAndSettle();
+
+        expect(repo.submittedFeedbacks, [
+          {
+            'reportId': 'rep-1',
+            'reporterUid': 'pelapor-1',
+            'rating': 5,
+            'comment': 'Cepat dan rapi.',
+          },
+        ]);
+        expect(
+          find.text('Penilaian berhasil dikirim. Terima kasih!'),
+          findsOneWidget,
+        );
+
+        // Saat dokumen feedback masuk dari stream -> tampilkan ringkasan read-only.
+        feedbackController.add(
+          const ReportFeedback(
+            reporterUid: 'pelapor-1',
+            rating: 5,
+            comment: 'Cepat dan rapi.',
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Terima kasih atas penilaian Anda'),
+          -200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Terima kasih atas penilaian Anda'), findsOneWidget);
+        expect(find.text('Cepat dan rapi.'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'pembatalan dan konfirmasi tidak muncul untuk pendukung, tapi kartu chat tetap tersedia',
+      (tester) async {
+        final report = makeTrackingReport(
+          status: ReportStatus.reported,
+          upvotesCount: 2,
+          supporterUids: const ['pelapor-1', 'pelapor-2'],
+        );
+        final repo = FakeTrackingRepository(initialReport: report);
+
+        await pumpTracking(
+          tester,
+          report: report,
+          user: trackingSupporterUser,
+          repo: repo,
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Perlu koreksi?'), findsNothing);
+        expect(find.text('Chat Admin'), findsOneWidget);
+
+        await tester.tap(find.text('Chat Admin'));
+        await tester.pumpAndSettle();
+        expect(find.byType(ReportChatScreen), findsOneWidget);
+      },
+    );
+
+    testWidgets('admin melihat tombol Chat Pelapor dan dapat membuka layar chat', (
+      tester,
+    ) async {
+      final report = makeTrackingReport(status: ReportStatus.inProgress);
+      final repo = FakeTrackingRepository(initialReport: report);
+
+      await pumpTracking(
+        tester,
+        report: report,
+        user: trackingAdminUser,
+        repo: repo,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Komunikasi dengan Pelapor'), findsOneWidget);
+      await tester.tap(find.text('Chat Pelapor'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ReportChatScreen), findsOneWidget);
+      expect(find.text('Chat Pelapor'), findsWidgets);
+    });
+
+    testWidgets(
+      'tata letak bebas overflow pada layar HP 360 dp dengan teks panjang',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        final longReport = Report(
+          id: 'rep-long',
+          ticketNumber: 'TKT-20261204-PANJANG99',
+          reporterUid: 'pelapor-1',
+          reporterName: 'Rafi Andara Nasution Mahasiswa Informatika',
+          reporterSubRole: 'mahasiswa',
+          locationId: 'loc-1',
+          kodeRuangan: 'QR-GEDUNG-FAS-ILKOM-TI-LT3-LAB-A101',
+          namaGedung: 'Gedung A Fakultas Ilmu Komputer dan Teknologi Informasi',
+          namaRuangan: 'Laboratorium Pemrograman Mobile Lantai Tiga',
+          categoryId: 'cat_ruang_kelas',
+          namaObjek: 'Ruang Kelas (Kursi, Meja, Pintu, Papan Tulis)',
+          prioritas: 'darurat',
+          prioritasRank: 1,
+          targetSlaJam: 24,
+          deskripsi:
+              'Kerusakan fasilitas yang cukup panjang untuk memastikan seluruh teks membungkus rapi tanpa overflow di layar 360 dp.',
+          fotoSebelumUrl: 'photo:before-360',
+          fotoSesudahUrl: 'photo:after-360',
+          status: ReportStatus.resolved,
+          assignedTeknisiUid: 'tek-1',
+          assignedTeknisiNama:
+              'Teknisi Lapangan Spesialis Pendingin dan Kelistrikan Kampus',
+          upvotesCount: 12,
+          supporterUids: const ['pelapor-1'],
+          confirmedByReporter: false,
+          createdAt: DateTime(2026, 12, 4, 8, 0),
+          slaDeadline: DateTime(2020, 1, 1, 10, 0),
+          updatedAt: DateTime(2026, 12, 4, 10, 0),
+        );
+        final repo = FakeTrackingRepository(
+          initialReport: longReport,
+          initialLogs: [
+            ReportLog(
+              id: 'l1',
+              actorUid: 'tek-1',
+              actorNama:
+                  'Teknisi Lapangan Spesialis Pendingin dan Kelistrikan Kampus',
+              actorRole: UserRole.teknisi,
+              statusLama: ReportStatus.inProgress,
+              statusBaru: ReportStatus.resolved,
+              catatan: 'Perbaikan selesai dan sudah diuji.',
+              createdAt: DateTime(2026, 12, 4, 10, 0),
+            ),
+          ],
+        );
+
+        await pumpTracking(tester, report: longReport, repo: repo);
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+}

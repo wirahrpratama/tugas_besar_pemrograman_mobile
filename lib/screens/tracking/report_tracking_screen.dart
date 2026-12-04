@@ -10,9 +10,10 @@ import '../../theme/app_spacing.dart';
 import '../../widgets/app_top_bar.dart';
 import '../../widgets/report_photo.dart';
 import '../home/widgets/pelapor_active_reports.dart';
+import 'photo_preview_dialog.dart';
 import 'report_chat_screen.dart';
 
-class ReportTrackingScreen extends StatelessWidget {
+class ReportTrackingScreen extends StatefulWidget {
   const ReportTrackingScreen({
     super.key,
     this.report,
@@ -25,17 +26,49 @@ class ReportTrackingScreen extends StatelessWidget {
   final AppUser user;
 
   @override
+  State<ReportTrackingScreen> createState() => _ReportTrackingScreenState();
+}
+
+class _ReportTrackingScreenState extends State<ReportTrackingScreen> {
+  ReportRepository? _repository;
+  String? _reportId;
+  Stream<Report?>? _reportStream;
+  Stream<List<ReportLog>>? _logsStream;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncStreams();
+  }
+
+  @override
+  void didUpdateWidget(covariant ReportTrackingScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncStreams();
+  }
+
+  void _syncStreams() {
+    final repo = context.read<ReportRepository>();
+    final id = widget.report?.id ?? widget.reportId!;
+    if (!identical(repo, _repository) || id != _reportId) {
+      _repository = repo;
+      _reportId = id;
+      _reportStream = repo.watchReport(id);
+      _logsStream = repo.watchLogs(id);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final repository = context.read<ReportRepository>();
-    final id = report?.id ?? reportId!;
+    final repository = _repository!;
 
     return Scaffold(
       backgroundColor: AppColors.surfaceVariant,
       appBar: AppTopBar(
         title: 'Tracking Laporan',
-        profileUid: user.uid,
-        userName: user.nama,
-        photoUrl: user.photoUrl,
+        profileUid: widget.user.uid,
+        userName: widget.user.nama,
+        photoUrl: widget.user.photoUrl,
       ),
       body: SafeArea(
         child: Column(
@@ -54,8 +87,8 @@ class ReportTrackingScreen extends StatelessWidget {
             ),
             Expanded(
               child: StreamBuilder<Report?>(
-                stream: repository.watchReport(id),
-                initialData: report,
+                stream: _reportStream,
+                initialData: widget.report,
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
                     return const _TrackingMessage(
@@ -70,7 +103,10 @@ class ReportTrackingScreen extends StatelessWidget {
                     return const Center(child: CircularProgressIndicator());
                   }
 
-                  final currentReport = snapshot.data ?? report;
+                  final currentReport =
+                      snapshot.connectionState == ConnectionState.waiting
+                      ? (snapshot.data ?? widget.report)
+                      : snapshot.data;
                   if (currentReport == null) {
                     return const _TrackingMessage(
                       icon: Icons.search_off_rounded,
@@ -78,45 +114,77 @@ class ReportTrackingScreen extends StatelessWidget {
                     );
                   }
 
-                  return ListView(
-                    padding: const EdgeInsets.all(AppSpacing.lg),
-                    children: [
-                      _TrackingReportSummary(report: currentReport),
-                      const SizedBox(height: AppSpacing.md),
-                      if (currentReport.status == ReportStatus.reported &&
-                          currentReport.reporterUid == user.uid) ...[
-                        _ReporterCancellationCard(
-                          report: currentReport,
-                          user: user,
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                      ],
-                      if (currentReport.status == ReportStatus.resolved &&
-                          !currentReport.confirmedByReporter &&
-                          currentReport.reporterUid == user.uid) ...[
-                        _ResolutionConfirmationCard(
-                          report: currentReport,
-                          user: user,
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                      ],
-                      if (currentReport.status == ReportStatus.resolved &&
-                          currentReport.confirmedByReporter &&
-                          currentReport.reporterUid == user.uid) ...[
-                        _ReporterFeedbackCard(
-                          report: currentReport,
-                          user: user,
-                          repository: repository,
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                      ],
-                      _TrackingProgress(status: currentReport.status),
-                      const SizedBox(height: AppSpacing.md),
-                      _ReportActivity(
-                        repository: repository,
-                        reportId: currentReport.id,
-                      ),
-                    ],
+                  final isOriginalReporter =
+                      currentReport.reporterUid == widget.user.uid;
+                  final showsCancellationCard =
+                      currentReport.status == ReportStatus.reported &&
+                      isOriginalReporter;
+                  final canAccessChat =
+                      widget.user.role == UserRole.admin ||
+                      isOriginalReporter ||
+                      currentReport.supporterUids.contains(widget.user.uid);
+
+                  return StreamBuilder<List<ReportLog>>(
+                    stream: _logsStream,
+                    builder: (context, logsSnapshot) {
+                      final logs = logsSnapshot.data ?? const <ReportLog>[];
+                      final wasVerifiedBeforeReject =
+                          currentReport.status == ReportStatus.rejected &&
+                          logs.any(
+                            (log) =>
+                                log.statusBaru == ReportStatus.verified ||
+                                log.statusLama == ReportStatus.verified,
+                          );
+
+                      return ListView(
+                        padding: const EdgeInsets.all(AppSpacing.lg),
+                        children: [
+                          _TrackingReportSummary(report: currentReport),
+                          const SizedBox(height: AppSpacing.md),
+                          if (showsCancellationCard) ...[
+                            _ReporterCancellationCard(
+                              report: currentReport,
+                              user: widget.user,
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                          ],
+                          if (currentReport.status == ReportStatus.resolved &&
+                              !currentReport.confirmedByReporter &&
+                              isOriginalReporter) ...[
+                            _ResolutionConfirmationCard(
+                              report: currentReport,
+                              user: widget.user,
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                          ],
+                          if (currentReport.status == ReportStatus.resolved &&
+                              currentReport.confirmedByReporter &&
+                              isOriginalReporter) ...[
+                            _ReporterFeedbackCard(
+                              report: currentReport,
+                              user: widget.user,
+                              repository: repository,
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                          ],
+                          if (canAccessChat && !showsCancellationCard) ...[
+                            _ReportConversationCard(
+                              report: currentReport,
+                              user: widget.user,
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                          ],
+                          _TrackingProgress(
+                            status: currentReport.status,
+                            confirmedByReporter:
+                                currentReport.confirmedByReporter,
+                            wasVerifiedBeforeReject: wasVerifiedBeforeReject,
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          _ReportActivity(snapshot: logsSnapshot),
+                        ],
+                      );
+                    },
                   );
                 },
               ),
@@ -133,6 +201,20 @@ class _TrackingReportSummary extends StatelessWidget {
 
   final Report report;
 
+  bool get _isActiveStatus => switch (report.status) {
+    ReportStatus.reported ||
+    ReportStatus.verified ||
+    ReportStatus.assigned ||
+    ReportStatus.inProgress => true,
+    ReportStatus.resolved ||
+    ReportStatus.rejected ||
+    ReportStatus.cancelled => false,
+  };
+
+  void _showPhotoPreview(BuildContext context, String title, String ref) {
+    showTrackingPhotoPreview(context, title: title, ref: ref);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -140,6 +222,13 @@ class _TrackingReportSummary extends StatelessWidget {
     final ticketNumber = report.ticketNumber.isEmpty
         ? report.id
         : report.ticketNumber;
+    final beforePhotoRef = report.fotoSebelumUrl.trim();
+    final afterPhotoRef = report.fotoSesudahUrl?.trim() ?? '';
+    final deadline = report.slaDeadline;
+    final isSlaOverdue =
+        deadline != null &&
+        _isActiveStatus &&
+        DateTime.now().isAfter(deadline);
 
     return Card(
       child: Padding(
@@ -229,19 +318,49 @@ class _TrackingReportSummary extends StatelessWidget {
                   icon: Icons.flag_outlined,
                   label: 'Prioritas ${report.prioritas}',
                 ),
+                if (report.kodeRuangan.trim().isNotEmpty)
+                  _ReportInfoChip(
+                    icon: Icons.qr_code_2_rounded,
+                    label: report.kodeRuangan.trim(),
+                  ),
                 _ReportInfoChip(
                   icon: Icons.schedule_rounded,
                   label: 'Target SLA ${report.targetSlaJam} jam',
                 ),
-                if (report.slaDeadline case final deadline?)
+                if (deadline != null)
                   _ReportInfoChip(
-                    icon: Icons.event_outlined,
-                    label: 'Batas SLA ${_formatDateTime(deadline)}',
+                    icon: isSlaOverdue
+                        ? Icons.warning_amber_rounded
+                        : Icons.event_outlined,
+                    label: isSlaOverdue
+                        ? 'Melewati SLA ${_formatDateTime(deadline)}'
+                        : 'Batas SLA ${_formatDateTime(deadline)}',
+                    iconColor: isSlaOverdue ? AppColors.danger : null,
+                    backgroundColor: isSlaOverdue
+                        ? AppColors.dangerContainer
+                        : null,
+                    borderColor: isSlaOverdue ? AppColors.danger : null,
+                    textColor: isSlaOverdue ? AppColors.danger : null,
                   ),
-                if (report.assignedTeknisiNama?.isNotEmpty ?? false)
+                if (report.upvotesCount > 0)
+                  _ReportInfoChip(
+                    icon: Icons.thumb_up_alt_outlined,
+                    label: '${report.upvotesCount} dukungan',
+                  ),
+                if (report.assignedTeknisiNama?.trim().isNotEmpty ?? false)
                   _ReportInfoChip(
                     icon: Icons.engineering_outlined,
-                    label: report.assignedTeknisiNama!,
+                    label: report.assignedTeknisiNama!.trim(),
+                  ),
+                if (report.status == ReportStatus.resolved &&
+                    report.confirmedByReporter)
+                  const _ReportInfoChip(
+                    icon: Icons.verified_rounded,
+                    label: 'Dikonfirmasi selesai',
+                    iconColor: AppColors.success,
+                    backgroundColor: AppColors.successContainer,
+                    borderColor: AppColors.success,
+                    textColor: AppColors.success,
                   ),
               ],
             ),
@@ -263,23 +382,130 @@ class _TrackingReportSummary extends StatelessWidget {
                 ),
               ),
             ],
-            if (report.fotoSesudahUrl case final photoRef?) ...[
+            if (beforePhotoRef.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.lg),
-              Text(
-                'Bukti foto setelah perbaikan',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  color: AppColors.ink,
-                  fontWeight: FontWeight.w700,
+              _TrackingPhotoSection(
+                title: 'Foto kerusakan awal',
+                ref: beforePhotoRef,
+                onTap: () => _showPhotoPreview(
+                  context,
+                  'Foto kerusakan awal',
+                  beforePhotoRef,
                 ),
               ),
-              const SizedBox(height: AppSpacing.sm),
-              ReportPhoto(
-                ref: photoRef,
-                width: double.infinity,
-                height: 220,
-                borderRadius: BorderRadius.circular(AppRadius.lg),
+            ],
+            if (afterPhotoRef.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.lg),
+              _TrackingPhotoSection(
+                title: 'Bukti foto setelah perbaikan',
+                ref: afterPhotoRef,
+                onTap: () => _showPhotoPreview(
+                  context,
+                  'Bukti foto setelah perbaikan',
+                  afterPhotoRef,
+                ),
               ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TrackingPhotoSection extends StatelessWidget {
+  const _TrackingPhotoSection({
+    required this.title,
+    required this.ref,
+    required this.onTap,
+  });
+
+  final String title;
+  final String ref;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: theme.textTheme.titleSmall?.copyWith(
+            color: AppColors.ink,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Semantics(
+          button: true,
+          label: '$title. Ketuk untuk memperbesar',
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            child: ReportPhoto(
+              ref: ref,
+              width: double.infinity,
+              height: 220,
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ReportConversationCard extends StatelessWidget {
+  const _ReportConversationCard({required this.report, required this.user});
+
+  final Report report;
+  final AppUser user;
+
+  void _openChat(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ReportChatScreen(report: report, user: user),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isAdmin = user.role == UserRole.admin;
+    return Card(
+      child: Padding(
+        padding: AppSpacing.paddingAllLg,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              isAdmin ? 'Komunikasi dengan Pelapor' : 'Butuh informasi lanjut?',
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: AppColors.ink,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              isAdmin
+                  ? 'Buka percakapan tiket untuk menyampaikan tindak lanjut atau meminta detail tambahan ke pelapor.'
+                  : 'Kirim pesan atau foto tambahan langsung kepada Admin terkait perkembangan tiket ini.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.muted,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.tonalIcon(
+                onPressed: () => _openChat(context),
+                icon: const Icon(Icons.chat_outlined),
+                label: Text(isAdmin ? 'Chat Pelapor' : 'Chat Admin'),
+              ),
+            ),
           ],
         ),
       ),
@@ -334,10 +560,14 @@ class _ResolutionConfirmationCardState
           ),
         );
       }
-    } on Exception catch (error) {
+    } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Konfirmasi gagal disimpan: $error')),
+          SnackBar(
+            content: Text(
+              'Konfirmasi gagal disimpan: ${_friendlyError(error)}',
+            ),
+          ),
         );
       }
     } finally {
@@ -374,9 +604,12 @@ class _ResolutionConfirmationCardState
                   ? null
                   : () => _submitResolution(accepted: true),
               icon: _submitting
-                  ? const SizedBox.square(
+                  ? SizedBox.square(
                       dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: theme.colorScheme.onPrimary,
+                      ),
                     )
                   : const Icon(Icons.check_circle_outline_rounded),
               label: const Text('Ya, perbaikan selesai'),
@@ -445,10 +678,21 @@ class _RejectionReasonDialogState extends State<_RejectionReasonDialog> {
 }
 
 class _ReportInfoChip extends StatelessWidget {
-  const _ReportInfoChip({required this.icon, required this.label});
+  const _ReportInfoChip({
+    required this.icon,
+    required this.label,
+    this.iconColor,
+    this.backgroundColor,
+    this.borderColor,
+    this.textColor,
+  });
 
   final IconData icon;
   final String label;
+  final Color? iconColor;
+  final Color? backgroundColor;
+  final Color? borderColor;
+  final Color? textColor;
 
   @override
   Widget build(BuildContext context) {
@@ -459,18 +703,24 @@ class _ReportInfoChip extends StatelessWidget {
         vertical: AppSpacing.xs,
       ),
       decoration: BoxDecoration(
-        color: AppColors.surfaceVariant,
+        color: backgroundColor ?? AppColors.surfaceVariant,
         borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: borderColor ?? AppColors.border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: AppColors.primary),
+          Icon(icon, size: 14, color: iconColor ?? AppColors.primary),
           const SizedBox(width: AppSpacing.xs),
-          Text(
-            label,
-            style: theme.textTheme.labelSmall?.copyWith(color: AppColors.ink),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: textColor ?? AppColors.ink,
+              ),
+            ),
           ),
         ],
       ),
@@ -542,7 +792,7 @@ class _ReporterCancellationCardState extends State<_ReporterCancellationCard> {
       await context.read<ReportService>().cancelUnverifiedReport(
         reportId: widget.report.id,
         reporterUid: widget.user.uid,
-        reason: reasonText,
+        reason: reasonText.trim(),
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -551,7 +801,9 @@ class _ReporterCancellationCardState extends State<_ReporterCancellationCard> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Laporan gagal dibatalkan: $error')),
+        SnackBar(
+          content: Text('Laporan gagal dibatalkan: ${_friendlyError(error)}'),
+        ),
       );
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -662,8 +914,31 @@ class _ReporterFeedbackCard extends StatefulWidget {
 
 class _ReporterFeedbackCardState extends State<_ReporterFeedbackCard> {
   final _commentController = TextEditingController();
+  late Stream<ReportFeedback?> _feedbackStream;
   int _rating = 0;
   bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _feedbackStream = widget.repository.watchReportFeedback(
+      widget.report.id,
+      widget.user.uid,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _ReporterFeedbackCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.repository, widget.repository) ||
+        oldWidget.report.id != widget.report.id ||
+        oldWidget.user.uid != widget.user.uid) {
+      _feedbackStream = widget.repository.watchReportFeedback(
+        widget.report.id,
+        widget.user.uid,
+      );
+    }
+  }
 
   @override
   void dispose() {
@@ -685,12 +960,23 @@ class _ReporterFeedbackCardState extends State<_ReporterFeedbackCard> {
         reportId: widget.report.id,
         reporterUid: widget.user.uid,
         rating: _rating,
-        comment: _commentController.text,
+        comment: _commentController.text.trim(),
       );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Penilaian berhasil dikirim. Terima kasih!'),
+          ),
+        );
+      }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Umpan balik gagal dikirim: $error')),
+          SnackBar(
+            content: Text(
+              'Umpan balik gagal dikirim: ${_friendlyError(error)}',
+            ),
+          ),
         );
       }
     } finally {
@@ -702,16 +988,23 @@ class _ReporterFeedbackCardState extends State<_ReporterFeedbackCard> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return StreamBuilder<ReportFeedback?>(
-      stream: widget.repository.watchReportFeedback(
-        widget.report.id,
-        widget.user.uid,
-      ),
+      stream: _feedbackStream,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return const Card(
             child: Padding(
               padding: AppSpacing.paddingAllLg,
               child: Text('Umpan balik gagal dimuat. Periksa koneksi Anda.'),
+            ),
+          );
+        }
+
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
+          return const Card(
+            child: Padding(
+              padding: AppSpacing.paddingAllLg,
+              child: LinearProgressIndicator(),
             ),
           );
         }
@@ -797,9 +1090,12 @@ class _ReporterFeedbackCardState extends State<_ReporterFeedbackCard> {
                   child: FilledButton(
                     onPressed: _submitting ? null : _submitFeedback,
                     child: _submitting
-                        ? const SizedBox.square(
+                        ? SizedBox.square(
                             dimension: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: theme.colorScheme.onPrimary,
+                            ),
                           )
                         : const Text('Kirim penilaian'),
                   ),
@@ -834,13 +1130,24 @@ class _FeedbackStars extends StatelessWidget {
 }
 
 class _TrackingProgress extends StatelessWidget {
-  const _TrackingProgress({required this.status});
+  const _TrackingProgress({
+    required this.status,
+    required this.confirmedByReporter,
+    required this.wasVerifiedBeforeReject,
+  });
 
   final ReportStatus status;
+  final bool confirmedByReporter;
+  final bool wasVerifiedBeforeReject;
 
   @override
   Widget build(BuildContext context) {
     final statuses = switch (status) {
+      ReportStatus.rejected when wasVerifiedBeforeReject => const [
+        ReportStatus.reported,
+        ReportStatus.verified,
+        ReportStatus.rejected,
+      ],
       ReportStatus.rejected => const [
         ReportStatus.reported,
         ReportStatus.rejected,
@@ -877,6 +1184,7 @@ class _TrackingProgress extends StatelessWidget {
             for (var index = 0; index < statuses.length; index++)
               _TrackingProgressStep(
                 status: statuses[index],
+                confirmedByReporter: confirmedByReporter,
                 isComplete: index < currentIndex,
                 isCurrent: index == currentIndex,
                 isLast: index == statuses.length - 1,
@@ -891,12 +1199,14 @@ class _TrackingProgress extends StatelessWidget {
 class _TrackingProgressStep extends StatelessWidget {
   const _TrackingProgressStep({
     required this.status,
+    required this.confirmedByReporter,
     required this.isComplete,
     required this.isCurrent,
     required this.isLast,
   });
 
   final ReportStatus status;
+  final bool confirmedByReporter;
   final bool isComplete;
   final bool isCurrent;
   final bool isLast;
@@ -968,7 +1278,10 @@ class _TrackingProgressStep extends StatelessWidget {
                   if (isCurrent) ...[
                     const SizedBox(height: AppSpacing.xs),
                     Text(
-                      _statusDescription(status),
+                      _statusDescription(
+                        status,
+                        confirmedByReporter: confirmedByReporter,
+                      ),
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: AppColors.muted,
                       ),
@@ -984,23 +1297,28 @@ class _TrackingProgressStep extends StatelessWidget {
   }
 }
 
-String _statusDescription(ReportStatus status) {
+String _statusDescription(
+  ReportStatus status, {
+  bool confirmedByReporter = false,
+}) {
   return switch (status) {
     ReportStatus.reported => 'Laporan diterima dan menunggu verifikasi.',
     ReportStatus.verified => 'Laporan sudah diverifikasi oleh admin.',
     ReportStatus.assigned => 'Teknisi sudah ditugaskan ke laporan ini.',
     ReportStatus.inProgress => 'Teknisi sedang menangani perbaikan.',
-    ReportStatus.resolved => 'Perbaikan laporan ini sudah selesai.',
+    ReportStatus.resolved =>
+      confirmedByReporter
+          ? 'Perbaikan telah dikonfirmasi selesai oleh pelapor.'
+          : 'Teknisi menyelesaikan perbaikan. Menunggu konfirmasi pelapor.',
     ReportStatus.rejected => 'Laporan ini tidak dapat diproses.',
     ReportStatus.cancelled => 'Laporan dibatalkan oleh pelapor.',
   };
 }
 
 class _ReportActivity extends StatelessWidget {
-  const _ReportActivity({required this.repository, required this.reportId});
+  const _ReportActivity({required this.snapshot});
 
-  final ReportRepository repository;
-  final String reportId;
+  final AsyncSnapshot<List<ReportLog>> snapshot;
 
   @override
   Widget build(BuildContext context) {
@@ -1019,43 +1337,32 @@ class _ReportActivity extends StatelessWidget {
               ),
             ),
             const SizedBox(height: AppSpacing.md),
-            StreamBuilder<List<ReportLog>>(
-              stream: repository.watchLogs(reportId),
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return Text(
-                    'Riwayat pembaruan gagal dimuat.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: AppColors.danger,
-                    ),
-                  );
-                }
-
-                if (snapshot.connectionState == ConnectionState.waiting &&
-                    !snapshot.hasData) {
-                  return const LinearProgressIndicator();
-                }
-
-                final logs = snapshot.data ?? const <ReportLog>[];
-                if (logs.isEmpty) {
-                  return Text(
-                    'Belum ada pembaruan status tambahan.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: AppColors.muted,
-                    ),
-                  );
-                }
-
-                return Column(
-                  children: [
-                    for (var index = 0; index < logs.length; index++) ...[
-                      if (index > 0) const Divider(height: AppSpacing.lg),
-                      _ReportActivityItem(log: logs[index]),
-                    ],
+            if (snapshot.hasError)
+              Text(
+                'Riwayat pembaruan gagal dimuat.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppColors.danger,
+                ),
+              )
+            else if (snapshot.connectionState == ConnectionState.waiting &&
+                !snapshot.hasData)
+              const LinearProgressIndicator()
+            else if ((snapshot.data ?? const <ReportLog>[]).isEmpty)
+              Text(
+                'Belum ada pembaruan status tambahan.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppColors.muted,
+                ),
+              )
+            else
+              Column(
+                children: [
+                  for (var index = 0; index < snapshot.data!.length; index++) ...[
+                    if (index > 0) const Divider(height: AppSpacing.lg),
+                    _ReportActivityItem(log: snapshot.data![index]),
                   ],
-                );
-              },
-            ),
+                ],
+              ),
           ],
         ),
       ),
@@ -1068,30 +1375,64 @@ class _ReportActivityItem extends StatelessWidget {
 
   final ReportLog log;
 
+  String _roleLabel(UserRole role) => switch (role) {
+    UserRole.admin => 'Admin',
+    UserRole.teknisi => 'Teknisi',
+    UserRole.pelapor => 'Pelapor',
+  };
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isReporterConfirmed =
+        log.statusLama == ReportStatus.resolved &&
+        log.statusBaru == ReportStatus.resolved;
+    final isReporterReopened =
+        log.statusLama == ReportStatus.resolved &&
+        log.statusBaru == ReportStatus.inProgress;
     final status = ReportStatusBadgeStyle.fromStatus(log.statusBaru);
+
+    final label = isReporterConfirmed
+        ? 'Perbaikan Dikonfirmasi Pelapor'
+        : isReporterReopened
+        ? 'Perbaikan Ditolak Pelapor · Dikerjakan Ulang'
+        : status.label;
+    final icon = isReporterConfirmed
+        ? Icons.verified_rounded
+        : isReporterReopened
+        ? Icons.replay_rounded
+        : status.icon;
+    final color = isReporterConfirmed
+        ? AppColors.success
+        : isReporterReopened
+        ? AppColors.warning
+        : status.color;
+
+    final roleText = _roleLabel(log.actorRole);
+    final actorText = log.actorNama.trim().isNotEmpty
+        ? '${log.actorNama.trim()} ($roleText)'
+        : roleText;
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(status.icon, size: 18, color: status.color),
+        Icon(icon, size: 18, color: color),
         const SizedBox(width: AppSpacing.sm),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                status.label,
+                label,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: AppColors.ink,
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              if (log.catatan.isNotEmpty) ...[
+              if (log.catatan.trim().isNotEmpty) ...[
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  log.catatan,
+                  log.catatan.trim(),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: AppColors.muted,
                   ),
@@ -1100,7 +1441,7 @@ class _ReportActivityItem extends StatelessWidget {
               const SizedBox(height: AppSpacing.xs),
               Text(
                 [
-                  if (log.actorNama.isNotEmpty) log.actorNama,
+                  actorText,
                   if (log.createdAt != null) _formatDateTime(log.createdAt!),
                 ].join(' • '),
                 style: theme.textTheme.labelSmall?.copyWith(
@@ -1113,6 +1454,20 @@ class _ReportActivityItem extends StatelessWidget {
       ],
     );
   }
+}
+
+String _friendlyError(Object error) {
+  final raw = error.toString().trim();
+  for (final prefix in const [
+    'Exception: ',
+    'Bad state: ',
+    'Invalid argument(s): ',
+  ]) {
+    if (raw.startsWith(prefix)) {
+      return raw.substring(prefix.length).trim();
+    }
+  }
+  return raw;
 }
 
 String _formatDateTime(DateTime dateTime) {
