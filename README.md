@@ -20,12 +20,12 @@ Aplikasi menerapkan **Role-Based Access Control (RBAC)** dengan 3 peran utama:
 
 | No | Nama Lengkap | NIM | Peran Utama | Fokus Tanggung Jawab |
 |---|---|---|---|---|
-| 1 | Wira Hari Pratama | 241402111 | **Project Lead & Core Architecture** | Setup fondasi Flutter & Firebase, perancangan model entitas data, implementasi *state machine engine* & transaksi Firestore, serta standarisasi master data seeder. |
-| 2 | Leondo Admiral Purba | 241402053 | **Frontend Dev (Auth & RBAC)** | Implementasi UI & alur autentikasi (Firebase Auth), sistem validasi identitas (NIM/NIP), serta *role-based navigation gate* (Pelapor, Admin, Teknisi). |
-| 3 | Aldrik Noel Sianipar | 241402049 | **Frontend Dev (Reporting & Hardware)** | Antarmuka pembuatan tiket laporan, integrasi kamera & kompresi gambar (`image_picker`, `flutter_image_compress`), dan integrasi pemindai QR Code ruangan/aset (`mobile_scanner`). |
-| 4 | Rafi Andara Nasution | 241402095 | **Frontend Dev (Tracking & Timeline)** | Antarmuka riwayat aduan, visualisasi tahapan status tiket (*Reported* ➔ *Resolved*), log riwayat perubahan status (*audit trail*), serta konfirmasi penyelesaian oleh pelapor. |
-| 5 | Vincent Christian Simbolon | 241402039 | **Frontend Dev (Dashboard Admin/Teknisi)** | Dashboard manajemen antrean tiket masuk bagi Admin & Teknisi: filter kategori & urgensi, alur disposisi teknisi, serta form penyelesaian tiket berlampiran foto sesudah pengerjaan. |
-| 6 | Yosia Marcel Simanjuntak | 241402114 | **BaaS, AI Integration & Data Engineer** | Konfigurasi Cloud Firestore, integrasi *Smart AI Classifier* (Google Gemini 2.5 Flash & NLP Heuristic), logika *anti-duplikasi merge*, dan sistem *auto-upvoting* tiket. |
+| 1 | Wira Hari Pratama | 241402111 | **Project Lead & Core Architecture** | Setup fondasi Flutter & Firebase (`main.dart`, `firebase_options.dart`), perancangan model entitas data (`report_models.dart`), *state machine engine* & transaksi anti-duplikasi/auto-upvote (`ReportService`), kontrak query real-time (`ReportRepository`), kompresi & penyimpanan foto (`PhotoStore`, `ReportPhoto`), master data seeder (`FirebaseSeeder`, `SeedMasterDataButton`), aturan keamanan & indeks (`firestore.rules`, `firestore.indexes.json`), serta dokumentasi arsitektur & kolaborasi (`README.md`, `docs/PEMBAGIAN_FILE.md`). |
+| 2 | Leondo Admiral Purba | 241402053 | **Frontend Dev (Auth, Design System & Beranda Pelapor)** | Implementasi autentikasi & RBAC (`AuthService`, `AuthGate`, `screens/auth/`, `validators.dart`), Splash & Onboarding (`screens/splash/`, `screens/onboarding/`), Design System & tema tim (`lib/theme/`, `AppButton`, `AppTopBar`, `PelaporBottomNavBar`), profil & privasi pelapor (`screens/profile/`), serta Beranda Pelapor & Pusat Pembaruan (`pelapor_home.dart`, `pelapor_updates_screen.dart`, `screens/home/widgets/`) dan dukungan fitur chat, feedback, serta pembatalan di layanan/model/rules. |
+| 3 | Aldrik Noel Sianipar | 241402049 | **Frontend Dev (Reporting, Kamera & QR Scanner)** | Implementasi modul pembuatan laporan (`lib/screens/report/`): pemindai QR Code ruangan/aset dengan senter & validasi lokasi (`ScanQrScreen`), pemilihan ruangan manual dengan pencarian & riwayat lokasi (`SelectLocationScreen`), form laporan dengan draf lokal, ambil/pilih foto kamera & galeri (`PhotoPickerField`), penyambungan UI saran kategori & prioritas AI (`CategorySection`, `report_form_logic.dart`), layar hasil kirim 3 varian (`ReportSubmittedScreen`), pengembalian `report_id` di `ReportService`, pembaruan Gradle/AGP Android, serta suite pengujian di `test/report/`. |
+| 4 | Rafi Andara Nasution | 241402095 | **Frontend Dev (Tracking, Timeline, Chat & Konfirmasi)** | Implementasi & audit modul pelacakan tiket (`lib/screens/tracking/`): detail tracking, visualisasi tahapan status, audit trail berlabel peran, indikator SLA terlewat & foto sebelum/sesudah (`ReportTrackingScreen`), pratinjau foto interaktif *pinch-to-zoom* & tombol zoom (`PhotoPreviewDialog`), layar chat real-time Pelapor–Admin dengan lampiran foto & penanda baca (`ReportChatScreen`), konfirmasi/penolakan hasil perbaikan, pembatalan tiket & rating 1–5 bintang, serta suite widget test di `test/tracking/`. |
+| 5 | Vincent Christian Simbolon | 241402039 | **Frontend Dev (Dashboard Admin & Teknisi)** | Implementasi `AdminDashboard` (antrean laporan real-time, filter status, urgensi & kategori, verifikasi/penolakan laporan, penugasan teknisi, akses chat pelapor, dan tampilan ulasan rating) serta `TeknisiDashboard` (daftar tugas teknisi, filter status, aksi mulai pengerjaan, dan penyelesaian tiket berlampiran foto sesudah pengerjaan), beserta pengujian di `test/admin_dashboard_test.dart` dan `test/teknisi_dashboard_test.dart`. |
+| 6 | Yosia Marcel Simanjuntak | 241402114 | **BaaS, AI Integration & Data Engineer** | Pengembangan & penguatan *Smart AI Classifier* (`lib/services/ai_classifier_service.dart`): integrasi Google Gemini API (default `gemini-3.5-flash-lite`, dapat dioverride lewat `--dart-define=GEMINI_MODEL=...`), validasi & normalisasi output JSON (pembersihan *code fence*, whitelist 6 `category_id` & 4 `prioritas`, konversi alias bahasa Inggris, fallback aman), heuristik lokal berbobot dengan pencocokan batas kata (*word-boundary*, perbaikan bug `kaca`/`macet` & `keran toilet bocor`) dan eskalasi otomatis kondisi bahaya ke `darurat`, dukungan mock `http.Client?`, serta 11 unit test di `test/ai_classifier_service_test.dart`. |
 
 ---
 
@@ -33,16 +33,17 @@ Aplikasi menerapkan **Role-Based Access Control (RBAC)** dengan 3 peran utama:
 
 | Komponen | Status | Keterangan |
 |---|---|---|
-| Autentikasi & RBAC | Ada | `AuthService` (daftar, masuk, lupa password, verifikasi email, ubah nama), layar `screens/auth/`, `screens/profile/`, dan `AuthGate` (navigasi berdasarkan `users/{uid}.role`). |
-| Beranda per peran | Sebagian | Dashboard admin menampilkan antrean, filter, verifikasi, dan penugasan teknisi. Dashboard teknisi menampilkan tugas yang ditugaskan, progres pengerjaan, serta penyelesaian tiket dengan foto. Beranda pelapor tersedia; beberapa alur lanjutan masih belum dibuat. |
-| Mesin tiket (`ReportService`) & query (`ReportRepository`) | Ada, siap dipakai UI | Buat tiket + anti-duplikasi + upvote (`submitReport`), ubah status dengan state machine (`updateReportStatus`), konfirmasi penyelesaian oleh pelapor (`confirmResolution`), otorisasi peran, audit log, serta query real-time & lookup QR (`ReportRepository`). Tersedia juga lewat `Provider` di `main.dart`. |
-| Klasifikasi AI (`AiClassifierService`) | Ada, belum dipakai UI | Gemini 2.5 Flash bila `GEMINI_API_KEY` diberikan; selain itu heuristik kata kunci. Sudah didaftarkan di `MultiProvider` pada `main.dart`. |
+| Splash, Onboarding & Design System | Ada | `SplashScreen`, `OnboardingScreen`, tema & token desain di `lib/theme/`, serta komponen bersama (`AppButton`, `AppTopBar`, `PelaporBottomNavBar`). |
+| Autentikasi & RBAC | Ada | `AuthService` (daftar, masuk, lupa password, verifikasi email, ubah nama), layar `screens/auth/`, `screens/profile/` (termasuk `ReporterPrivacyScreen`), `validators.dart`, dan `AuthGate` (navigasi berdasarkan `users/{uid}.role`). |
+| Beranda Pelapor & Pusat Pembaruan | Ada | `PelaporHome` dengan bilah pencarian, filter prioritas, *hero carousel*, grid kategori, daftar laporan aktif, riwayat laporan (filter status & rentang tanggal), serta `PelaporUpdatesScreen`. |
+| Mesin tiket (`ReportService`) & query (`ReportRepository`) | Ada | Buat tiket + anti-duplikasi + upvote + kembalikan `report_id` (`submitReport`), ubah status dengan state machine (`updateReportStatus`), pembatalan tiket (`cancelUnverifiedReport`), konfirmasi penyelesaian oleh pelapor (`confirmResolution`), otorisasi peran, audit log, chat, feedback, serta query real-time & lookup QR (`ReportRepository`). |
+| Klasifikasi AI (`AiClassifierService`) | Ada & terintegrasi di UI | Google Gemini API (default `gemini-3.5-flash-lite`) bila `GEMINI_API_KEY` diberikan, serta fallback heuristik lokal berbobot (*word-boundary* & eskalasi `darurat`). Terhubung di `CreateReportScreen`/`CategorySection`, didaftarkan di `MultiProvider`, dan diuji dengan 11 unit test di `test/ai_classifier_service_test.dart`. |
+| Pemindai QR & Pilih Ruangan Manual | Ada | `ScanQrScreen` (`mobile_scanner`, tombol senter, izin kamera, validasi kode QR terhadap `ReportRepository.getLocationByQr`) serta jalur manual `SelectLocationScreen` (filter gedung, pencarian, dan riwayat lokasi terakhir). |
+| Form Laporan & Foto Kerusakan | Ada | `CreateReportScreen` dengan draf lokal (`SharedPreferences` & foto draf), `PhotoPickerField` (kamera/galeri `image_picker`), `FirestorePhotoStore` (kompresi `< 200 KB` di `report_photos/{photoId}`), penampil `ReportPhoto`, dan layar hasil kirim 3 varian (`ReportSubmittedScreen`). |
+| Tracking, Timeline, Chat, Konfirmasi & Rating | Ada | `ReportTrackingScreen` (tahapan status, audit trail berlabel peran, SLA terlewat, foto sebelum & sesudah), `PhotoPreviewDialog` (zoom interaktif), `ReportChatScreen` (chat real-time Pelapor–Admin dengan lampiran foto & penanda baca), pembatalan laporan, konfirmasi/penolakan perbaikan, rating 1–5 bintang, serta widget test di `test/tracking/`. |
+| Dashboard Antrean Admin & Teknisi | Ada | `AdminDashboard` (antrean dengan filter status/urgensi/kategori, verifikasi/penolakan, penugasan teknisi, chat pelapor, ulasan rating, dan `SeedMasterDataButton`) serta `TeknisiDashboard` (daftar tugas, filter status, aksi mulai pengerjaan, dan penyelesaian dengan foto) lengkap dengan widget test. |
 | Seeder master data | Ada | Aksi manual admin di dashboard admin (`SeedMasterDataButton`). |
 | Aturan keamanan & indeks (`firestore.rules`, `firestore.indexes.json`) | Ada | Perlu di-deploy sendiri (lihat [Deploy Firestore Rules & Indexes](#5-deploy-firestore-rules--indexes)). |
-| Pemindai QR (`mobile_scanner`) | Belum UI | Dependensi, izin kamera (Android `CAMERA`, iOS `NSCameraUsageDescription`), dan `ReportRepository.getLocationByQr` sudah ada; layar pemindai QR belum dibuat. |
-| Foto kerusakan (`PhotoStore`, `ReportPhoto`) | Layanan & widget ada, belum ada UI picker | `FirestorePhotoStore` mengompres gambar (`< 200 KB`, maks 1024 px) dan menyimpannya sebagai base64 di `report_photos/{photoId}` (`"photo:{photoId}"`); widget `ReportPhoto` menampilkan referensi tersebut maupun URL. Layar kamera/galeri (`image_picker`) belum dibuat. |
-| Daftar/riwayat tiket, timeline log, konfirmasi, koreksi, rating | Ada | Pelapor dapat melihat tracking dan aktivitas, menghubungi Admin, membatalkan tiket yang belum diverifikasi dan belum didukung pengguna lain, serta memberi rating setelah konfirmasi penyelesaian. |
-| Dashboard antrean admin/teknisi | Sebagian | `AdminDashboard` menyediakan antrean dengan filter status, urgensi, kategori, aksi verifikasi/penugasan, serta ulasan rating dan komentar pada tiket yang telah dikonfirmasi selesai. `TeknisiDashboard` menyediakan daftar tugas, filter status, aksi mulai pengerjaan, dan penyelesaian dengan foto. |
 
 ---
 
@@ -95,13 +96,15 @@ Aturan ini ditegakkan dua kali: di `ReportService` (`canChangeStatus`, `isValidT
 ## 💡 Fitur Utama Sistem
 
 ### 1. Smart Triage & AI Classifier (`AiClassifierService`)
-* Memanggil **Google Gemini 2.5 Flash API** untuk menganalisis deskripsi keluhan bila `GEMINI_API_KEY` diberikan lewat `--dart-define` (batas waktu 8 detik). Cara memberikannya ada di [Menjalankan Aplikasi](#6-menjalankan-aplikasi).
-* Menentukan kategori fasilitas (AC, Proyektor, Jaringan, Lampu, Toilet, Ruang Kelas) dan tingkat prioritas (*rendah*, *sedang*, *tinggi*, *darurat*). Target SLA mengikuti kategori yang dipilih (`target_sla_jam`), bukan dihitung oleh AI.
-* Bila kunci tidak diberikan, perangkat sedang offline, kuota API habis, atau permintaan melewati batas waktu, klasifikasi beralih ke **heuristik kata kunci lokal**. Hasilnya lebih sederhana dan kurang akurat daripada Gemini.
+* Memanggil **Google Gemini API** (default **`gemini-3.5-flash-lite`**, dapat dioverride lewat `--dart-define=GEMINI_MODEL=...`; `gemini-2.5-flash` mengembalikan HTTP 404 untuk API key baru Google AI Studio) untuk menganalisis deskripsi keluhan bila `GEMINI_API_KEY` diberikan lewat `--dart-define` (batas waktu 8 detik). Cara memberikannya ada di [Menjalankan Aplikasi](#6-menjalankan-aplikasi).
+* Membersihkan wrapper *code fence* dan memvalidasi/menormalisasi output JSON AI ke 6 kategori fasilitas resmi (`cat_ac`, `cat_proyektor`, `cat_jaringan`, `cat_lampu`, `cat_toilet`, `cat_ruang_kelas`) serta 4 tingkat prioritas (*rendah*, *sedang*, *tinggi*, *darurat*), termasuk pemetaan alias bahasa Inggris. Target SLA mengikuti kategori yang dipilih (`target_sla_jam`), bukan dihitung oleh AI.
+* Terintegrasi di UI `CreateReportScreen` & `CategorySection`: pelapor dapat memicu saran AI otomatis saat selesai mengisi deskripsi atau lewat tombol **Minta saran AI**, dan tetap dapat mengubah kategori secara manual.
+* Bila kunci tidak diberikan, perangkat sedang offline, respons tidak valid, kuota API habis, atau permintaan melewati batas waktu, klasifikasi otomatis beralih ke **heuristik kata kunci lokal berbobot** dengan pencocokan batas kata (*word-boundary*) serta eskalasi otomatis kondisi berbahaya (seperti korsleting, percikan api, asap, bau hangus, atau banjir) ke prioritas `darurat`.
 
-### 2. QR Code Scanner Ruangan & Aset (`mobile_scanner`) — *belum ada UI*
+### 2. QR Code Scanner Ruangan & Aset (`mobile_scanner`) & Pilih Ruangan Manual
 * Menggantikan GPS konvensional yang kerap tidak presisi di area dalam gedung (*indoor*) dan bertingkat.
-* Mahasiswa memindai QR Code yang tertera pada pintu ruangan atau stiker aset (contoh: `QR-GDA-101` untuk Gedung A R.101) untuk memastikan akurasi lokasi fasilitas tanpa salah ketik. Nilai QR dicocokkan dengan `locations/{id}.kode_ruangan`.
+* Melalui `ScanQrScreen`, mahasiswa memindai QR Code pada pintu ruangan atau stiker aset (contoh: `QR-GDA-101` untuk Gedung A R.101) — dilengkapi kontrol senter dan penanganan izin kamera — lalu nilai QR dicocokkan dengan `locations/{id}.kode_ruangan`.
+* Tersedia juga jalur pemilihan ruangan manual lewat `SelectLocationScreen` dengan filter gedung, pencarian nama/kode ruangan, dan akses cepat lokasi terakhir.
 
 ### 3. Deteksi Anti-Duplikasi & Auto-Upvoting
 * Setiap pasangan lokasi + kategori hanya boleh punya satu tiket aktif. Pengecekan dan pembuatan tiket terjadi dalam **satu transaksi Firestore** lewat dokumen kunci `active_tickets/{locationId}_{categoryId}`, sehingga dua pelapor yang bersamaan tidak bisa membuat dua tiket aktif yang sama.
@@ -126,6 +129,12 @@ Setiap mutasi status laporan dicatat ke sub-koleksi `reports/{reportId}/logs` da
 * *Timestamp* server: `created_at` dipaksa sama dengan `request.time` oleh `firestore.rules`, sehingga tidak bisa diisi dengan jam perangkat
 
 Rules juga memastikan log hanya bisa dibuat oleh aktor yang berwenang atas perubahan status tersebut (atau pelapor yang membuat tiket, untuk log awal), dan tidak bisa diubah atau dihapus setelah dibuat.
+
+### 6. Pelacakan Real-Time, Chat Pelapor–Admin & Umpan Balik
+* Melalui `ReportTrackingScreen`, pelapor dan pihak terkait dapat memantau detail tiket, tahapan progres status, indikator SLA terlewat, foto sebelum & sesudah perbaikan, serta audit trail berlabel peran.
+* Lampiran foto laporan dan chat dapat diperbesar secara interaktif lewat `PhotoPreviewDialog` (*pinch-to-zoom* dan tombol kontrol zoom).
+* `ReportChatScreen` menyediakan komunikasi dua arah Pelapor–Admin secara real-time lengkap dengan lampiran foto dan penanda status baca (`chat_reads`).
+* Setelah tiket berstatus `resolved`, pelapor asli dapat mengonfirmasi atau menolak hasil perbaikan (`confirmResolution`) serta memberikan rating 1–5 bintang dan komentar (`feedback`), atau membatalkan tiket `reported` sebelum diverifikasi dan belum didukung pengguna lain.
 
 ---
 
@@ -328,10 +337,11 @@ Semua query UI menggunakan `ReportRepository` (`lib/services/report_repository.d
 ### 4. Panduan Singkat per Anggota UI & AI
 
 Lihat pembagian kepemilikan file lengkap dan aturan PR di [docs/PEMBAGIAN_FILE.md](docs/PEMBAGIAN_FILE.md):
-* **Aldrik (`lib/screens/report/`):** Scan QR ➔ `getLocationByQr` / pilih dari `watchLocations()` ➔ isi deskripsi ➔ `AiClassifierService.classifyComplaint` ➔ ambil foto ➔ `PhotoStore.uploadPhoto` ➔ `ReportService.submitReport`.
-* **Rafi (`lib/screens/tracking/`):** Daftar riwayat via `watchReportsForReporter(uid)` ➔ detail via `watchReport(id)` & `watchLogs(id)` ➔ foto via `ReportPhoto` ➔ konfirmasi hasil via `ReportService.confirmResolution`.
+* **Leondo (`screens/auth/`, `screens/splash/`, `screens/onboarding/`, `screens/profile/`, `lib/theme/`, `pelapor_home.dart`, `pelapor_updates_screen.dart`):** Mengelola autentikasi & `AuthGate`, *design system*, Splash/Onboarding, profil & privasi pelapor, serta beranda pelapor dan Pusat Pembaruan.
+* **Aldrik (`lib/screens/report/`):** Scan QR ➔ `getLocationByQr` / pilih manual di `SelectLocationScreen` (`watchLocations()`) ➔ isi deskripsi ➔ `AiClassifierService.classifyComplaint` ➔ ambil foto (`PhotoPickerField`) ➔ `PhotoStore.uploadPhoto` ➔ `ReportService.submitReport` ➔ `ReportSubmittedScreen`.
+* **Rafi (`lib/screens/tracking/`):** Daftar riwayat & detail via `watchReport(id)` & `watchLogs(id)` ➔ pratinjau foto via `ReportPhoto` & `PhotoPreviewDialog` ➔ chat via `ReportChatScreen` ➔ konfirmasi/penolakan hasil (`ReportService.confirmResolution`), pembatalan tiket, dan rating 1–5 bintang.
 * **Vincent (`lib/screens/home/admin_dashboard.dart`, `teknisi_dashboard.dart`):** Antrean admin via `watchReportsForAdmin`, daftar teknisi via `listTeknisi()`, tugas teknisi via `watchReportsForTeknisi(uid)`, mutasi status via `canChangeStatus` + `updateReportStatus`, foto sesudah via `PhotoStore.uploadPhoto`. *Pertahankan `SeedMasterDataButton()` di `AdminDashboard`.*
-* **Yosia (`lib/services/ai_classifier_service.dart`):** Kembangkan `AiClassifierService.classifyComplaint` (termasuk validasi output JSON Gemini terhadap 6 ID kategori & 4 level prioritas) dan unit test-nya.
+* **Yosia Marcel (`lib/services/ai_classifier_service.dart`):** Kembangkan `AiClassifierService.classifyComplaint` (integrasi Gemini default `gemini-3.5-flash-lite`, validasi/normalisasi output JSON terhadap 6 ID kategori & 4 level prioritas, heuristik lokal berbobot dengan pencocokan batas kata & eskalasi `darurat`, dukungan mock `http.Client?`, serta unit test di `test/ai_classifier_service_test.dart`).
 
 Catatan:
 * **Perubahan dari versi lama:** `updateReportStatus` kini menerima `actorUid` (String), bukan `actor: AppUser`, dan parameter `assignedTeknisiNama` dihapus (nama teknisi diambil dari `users/{assignedTeknisiUid}`). Kode yang masih memakai signature lama tidak akan lolos kompilasi.
@@ -350,13 +360,15 @@ Catatan:
 * **State Management:**
   * `provider: ^6.1.5+1` - Pengelolaan State Aplikasi (`AuthService`, `ReportService`, `ReportRepository`, `PhotoStore`, `AiClassifierService`)
 * **Network & Intelligence:**
-  * `http: ^1.6.0` - Komunikasi REST API ke Google Gemini 2.5 Flash
-* **Kompresi Foto:**
-  * `flutter_image_compress: ^2.5.1` - Dipakai oleh `FirestorePhotoStore` sebelum menyimpan foto sebagai base64 di Firestore
-* **Terpasang, belum dipakai di layar UI:**
-  * `mobile_scanner: ^7.4.2` - Pemindai Barcode/QR Code Ruangan & Aset
-  * `image_picker: ^1.2.2` - Pengambilan Gambar dari Kamera & Galeri
-  * `intl: ^0.20.3` - Format tanggal/waktu di UI
+  * `http: ^1.6.0` - Komunikasi REST API ke Google Gemini API (default `gemini-3.5-flash-lite`)
+* **Kamera, QR Scanner & Kompresi Foto:**
+  * `mobile_scanner: ^7.4.2` - Pemindai Barcode/QR Code Ruangan & Aset (`ScanQrScreen`)
+  * `image_picker: ^1.2.2` - Pengambilan Gambar dari Kamera & Galeri (`PhotoPickerField`, `ReportChatScreen`, `TeknisiDashboard`)
+  * `flutter_image_compress: ^2.5.1` - Kompresi foto oleh `FirestorePhotoStore` sebelum disimpan sebagai base64 di Firestore
+* **Penyimpanan Lokal, UI, Animasi & Utilitas:**
+  * `shared_preferences: ^2.5.5` & `path_provider: ^2.1.5` - Penyimpanan draf laporan, foto draf, dan status onboarding lokal
+  * `google_fonts: ^8.1.0`, `flutter_animate: ^4.5.2`, `lottie: ^3.1.2` - Tipografi, transisi UI, dan animasi onboarding
+  * `intl: ^0.20.3` & `url_launcher: ^6.3.2` - Format tanggal/waktu lokal serta pembukaan tautan eksternal
 
 ---
 
@@ -365,41 +377,60 @@ Catatan:
 ```
 .
 ├── docs/
-│   └── PEMBAGIAN_FILE.md              # Kepemilikan file & aturan Git/PR per anggota
-├── firebase.json                      # Konfigurasi Firebase CLI (rules & indexes Firestore) & FlutterFire
-├── firestore.indexes.json             # Indeks komposit Cloud Firestore untuk query ReportRepository
-├── firestore.rules                    # Aturan keamanan Cloud Firestore
+│   └── PEMBAGIAN_FILE.md                  # Kepemilikan file & aturan Git/PR per anggota
+├── firebase.json                          # Konfigurasi Firebase CLI (rules & indexes Firestore) & FlutterFire
+├── firestore.indexes.json                 # Indeks komposit Cloud Firestore untuk query ReportRepository
+├── firestore.rules                        # Aturan keamanan Cloud Firestore
 ├── pubspec.yaml
-├── android/ ios/ linux/ macos/ web/   # Proyek platform (android/app/google-services.json sudah ter-commit)
+├── android/ ios/ linux/ macos/ web/       # Proyek platform (android/app/google-services.json sudah ter-commit)
 ├── lib/
-│   ├── firebase_options.dart          # Konfigurasi platform Firebase (FlutterFire CLI)
-│   ├── main.dart                      # Entry point: init Firebase, MultiProvider, AuthGate
+│   ├── firebase_options.dart              # Konfigurasi platform Firebase (FlutterFire CLI)
+│   ├── main.dart                          # Entry point: init Firebase, MultiProvider, AuthGate
 │   ├── models/
-│   │   └── report_models.dart         # AppUser, CampusLocation, FacilityCategory, Report, ReportLog, Supporter, enum
+│   │   └── report_models.dart             # AppUser, CampusLocation, FacilityCategory, Report, ReportLog, ReportChatMessage, ReportFeedback, Supporter, enum
 │   ├── screens/
-│   │   ├── auth_gate.dart             # Navigasi berbasis peran (login / verifikasi email / beranda per role)
-│   │   ├── auth/                      # login, register, lupa password, verifikasi email
-│   │   ├── home/                      # pelapor_home, admin_dashboard, teknisi_dashboard, role_home_scaffold (masih placeholder)
-│   │   └── profile/
-│   │       └── profile_screen.dart    # Lihat profil, ubah nama, keluar
+│   │   ├── auth_gate.dart                 # Navigasi berbasis peran (splash/onboarding/login/verifikasi email/beranda per role)
+│   │   ├── auth/                          # auth_scaffold, login, register, forgot_password, verify_email
+│   │   ├── home/                          # pelapor_home, pelapor_updates_screen, admin_dashboard, teknisi_dashboard, widgets/
+│   │   ├── onboarding/                    # onboarding_screen
+│   │   ├── profile/                       # profile_screen, reporter_privacy_screen
+│   │   ├── report/                        # scan_qr, select_location, create_report, category_section, photo_picker_field, report_form_logic, report_section_header, report_submitted
+│   │   ├── splash/                        # splash_screen
+│   │   └── tracking/                      # report_tracking_screen, report_chat_screen, photo_preview_dialog
 │   ├── services/
-│   │   ├── ai_classifier_service.dart # Klasifikasi AI (Gemini 2.5 Flash) + heuristik lokal
-│   │   ├── auth_service.dart          # Firebase Auth + profil users/{uid}
-│   │   ├── firebase_seeder.dart       # Seeder master data (6 kategori & 10 lokasi), dipicu manual admin
-│   │   ├── photo_store.dart           # Kompresi & penyimpanan foto terkompresi di report_photos/{photoId}
-│   │   ├── report_repository.dart     # Query real-time & lookup Firestore untuk seluruh modul UI
-│   │   └── report_service.dart        # State machine, anti-duplikasi, konfirmasi pelapor, audit log
+│   │   ├── ai_classifier_service.dart     # Klasifikasi AI (Gemini default gemini-3.5-flash-lite) + heuristik lokal berbobot
+│   │   ├── auth_service.dart              # Firebase Auth + profil users/{uid}
+│   │   ├── firebase_seeder.dart           # Seeder master data (6 kategori & 10 lokasi), dipicu manual admin
+│   │   ├── photo_store.dart               # Kompresi & penyimpanan foto terkompresi di report_photos/{photoId}
+│   │   ├── report_repository.dart         # Query real-time & lookup Firestore untuk seluruh modul UI
+│   │   └── report_service.dart            # State machine, anti-duplikasi, pembatalan, konfirmasi pelapor, audit log
+│   ├── theme/                             # app_colors, app_icon_size, app_radius, app_spacing, app_text_theme, app_theme
 │   ├── utils/
-│   │   └── validators.dart            # Validator form (email kampus, NIM/NIP, password)
+│   │   ├── storage_keys.dart              # Kunci penyimpanan lokal
+│   │   └── validators.dart                # Validator form (email kampus, NIM/NIP, password)
 │   └── widgets/
+│       ├── app_button.dart                # Tombol standar desain sistem
+│       ├── app_top_bar.dart               # Top bar standar aplikasi
 │       ├── loading_button.dart
-│       ├── report_photo.dart          # Penampil foto laporan ("photo:{photoId}" atau URL http/https)
-│       └── seed_master_data_button.dart  # Tombol "Isi Data Master" di dashboard admin
+│       ├── pelapor_bottom_nav_bar.dart    # Navigasi bawah peran Pelapor
+│       ├── report_photo.dart              # Penampil foto laporan ("photo:{photoId}" atau URL http/https)
+│       └── seed_master_data_button.dart   # Tombol "Isi Data Master" di dashboard admin
 └── test/
+    ├── report/                            # create_report_screen_test, report_form_logic_test, report_navigation_test, report_submitted_screen_test, scan_qr_screen_test, select_location_screen_test, fake_*.dart
+    ├── tracking/                          # report_tracking_screen_test, report_chat_screen_test, fake_tracking_deps.dart
+    ├── widgets/                           # app_top_bar_test, pelapor_bottom_nav_bar_test
+    ├── admin_dashboard_test.dart
+    ├── ai_classifier_service_test.dart
     ├── firebase_seeder_test.dart
+    ├── onboarding_screen_test.dart
+    ├── pelapor_hero_carousel_test.dart
+    ├── pelapor_home_test.dart
+    ├── profile_screen_test.dart
     ├── report_models_test.dart
     ├── report_service_test.dart
     ├── seed_master_data_button_test.dart
+    ├── splash_screen_test.dart
+    ├── teknisi_dashboard_test.dart
     ├── validators_test.dart
     └── widget_test.dart
 ```
@@ -455,12 +486,16 @@ Untuk hanya memeriksa sintaks tanpa merilis apa pun, tambahkan `--dry-run`. Rule
 ```bash
 flutter run --dart-define=GEMINI_API_KEY=<kunci-gemini-anda>
 ```
-`GEMINI_API_KEY` dibaca saat build lewat `String.fromEnvironment` (`AiClassifierService`). Tanpa kunci ini aplikasi tetap berjalan dan memakai heuristik kata kunci lokal.
+`GEMINI_API_KEY` dibaca saat build lewat `String.fromEnvironment` (`AiClassifierService`). Tanpa kunci ini aplikasi tetap berjalan dan memakai heuristik lokal berbobot. Secara default aplikasi memakai model `gemini-3.5-flash-lite`, dan dapat dioverride bila diperlukan lewat `--dart-define=GEMINI_MODEL=<nama-model>`.
 
 Agar kunci tidak tertinggal di riwayat shell, simpan di `env.json` (sudah di-`.gitignore`) lalu jalankan dengan `--dart-define-from-file`:
 ```json
-{ "GEMINI_API_KEY": "<kunci-gemini-anda>" }
+{
+  "GEMINI_API_KEY": "<kunci-gemini-anda>",
+  "GEMINI_MODEL": "gemini-3.5-flash-lite"
+}
 ```
+*(Key `GEMINI_MODEL` bersifat opsional dan dapat dihilangkan bila memakai model default.)*
 ```bash
 flutter run --dart-define-from-file=env.json
 ```
