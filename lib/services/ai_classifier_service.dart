@@ -429,7 +429,12 @@ class AiClassifierService {
     final cleanedJson = _stripCodeFence(rawText);
     final parsed = jsonDecode(cleanedJson);
     if (parsed is! Map<String, dynamic>) return null;
+    return _parseClassificationMap(parsed);
+  }
 
+  static DamageClassificationResult? _parseClassificationMap(
+    Map<String, dynamic> parsed,
+  ) {
     final categoryId = _normalizeCategoryId(parsed['category_id']);
     if (categoryId == null) return null;
 

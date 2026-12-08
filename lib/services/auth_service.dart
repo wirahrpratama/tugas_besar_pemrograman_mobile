@@ -111,6 +111,28 @@ class AuthService {
 
   Future<void> signOut() => _auth.signOut();
 
+  /// Menghapus akun Firebase Auth milik pengguna yang sedang login setelah
+  /// verifikasi ulang kata sandi (Spark Plan / tanpa Cloud Functions).
+  Future<void> deleteOwnAccount({required String currentPassword}) async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw const AuthException('Sesi login tidak ditemukan.');
+    }
+    try {
+      final email = user.email;
+      if (email != null && email.isNotEmpty) {
+        final credential = EmailAuthProvider.credential(
+          email: email,
+          password: currentPassword,
+        );
+        await user.reauthenticateWithCredential(credential);
+      }
+      await user.delete();
+    } on FirebaseAuthException catch (e) {
+      throw AuthException(_messageFor(e));
+    }
+  }
+
   Future<void> sendPasswordReset(String email) async {
     try {
       await _auth.sendPasswordResetEmail(email: email.trim().toLowerCase());

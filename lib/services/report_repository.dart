@@ -322,4 +322,27 @@ class ReportRepository {
     users.sort((a, b) => a.nama.compareTo(b.nama));
     return users;
   }
+
+  /// Stream seluruh pengguna terdaftar untuk manajemen peran oleh Admin.
+  Stream<List<AppUser>> watchAllUsers() {
+    return _db.collection('users').snapshots().map((snap) {
+      final users = snap.docs
+          .map((doc) => AppUser.fromMap(doc.id, doc.data()))
+          .toList();
+      users.sort((a, b) => a.nama.compareTo(b.nama));
+      return users;
+    });
+  }
+
+  /// Mengubah peran akun pengguna lain oleh Admin (sesuai firestore.rules).
+  Future<void> updateUserRole({
+    required String uid,
+    required UserRole role,
+    required String subRole,
+  }) async {
+    await _db.collection('users').doc(uid).update({
+      'role': role.name,
+      'sub_role': subRole,
+    });
+  }
 }

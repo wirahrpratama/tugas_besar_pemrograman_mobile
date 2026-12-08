@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 
 import '../../services/auth_service.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_icon_size.dart';
+import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../utils/validators.dart';
 import '../../widgets/loading_button.dart';
@@ -114,7 +116,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ),
                 decoration: BoxDecoration(
                   gradient: AppColors.heroGradient,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(AppRadius.xxl),
                 ),
                 child: Row(
                   children: [
@@ -122,12 +124,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       width: 52,
                       height: 52,
                       decoration: BoxDecoration(
-                        color: Colors.white.withAlpha(30),
-                        borderRadius: BorderRadius.circular(14),
+                        color: AppColors.surface.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(AppRadius.xl),
                       ),
                       child: const Icon(
                         Icons.person_add_alt_1_rounded,
-                        color: Colors.white,
+                        color: AppColors.surface,
                         size: 28,
                       ),
                     ),
@@ -139,7 +141,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           Text(
                             'Buat Akun Baru',
                             style: theme.textTheme.titleMedium?.copyWith(
-                              color: Colors.white,
+                              color: AppColors.surface,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -147,7 +149,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           Text(
                             'Daftarkan diri sebagai pelapor fasilitas kampus',
                             style: theme.textTheme.bodySmall?.copyWith(
-                              color: Colors.white.withAlpha(204),
+                              color: AppColors.surface.withValues(alpha: 0.8),
                             ),
                           ),
                         ],
@@ -222,13 +224,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 padding: const EdgeInsets.all(AppSpacing.lg),
                 decoration: BoxDecoration(
                   color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(AppRadius.xxl),
                   border: Border.all(color: AppColors.border),
-                  boxShadow: const [
+                  boxShadow: [
                     BoxShadow(
-                      color: Color(0x0A0F172A),
+                      color: AppColors.ink.withValues(alpha: 0.04),
                       blurRadius: 12,
-                      offset: Offset(0, 4),
+                      offset: const Offset(0, 4),
                     ),
                   ],
                 ),
@@ -359,6 +361,7 @@ class _RoleChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
@@ -370,21 +373,20 @@ class _RoleChip extends StatelessWidget {
             color: selected ? AppColors.primary : AppColors.border,
             width: selected ? 1.5 : 1,
           ),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(AppRadius.md),
         ),
         child: Column(
           children: [
             Icon(
               icon,
-              size: 20,
+              size: AppIconSize.md,
               color: selected ? AppColors.primary : AppColors.muted,
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: AppSpacing.xs),
             Text(
               label,
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 11,
+              style: theme.textTheme.labelSmall?.copyWith(
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                 color: selected ? AppColors.primary : AppColors.muted,
               ),
@@ -409,29 +411,34 @@ class _SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Row(
       children: [
         Container(
           width: 28,
           height: 28,
           decoration: BoxDecoration(
-            color: color.withAlpha(26),
-            borderRadius: BorderRadius.circular(8),
+            color: color.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(AppRadius.sm),
           ),
-          child: Icon(icon, size: 15, color: color),
+          child: Icon(icon, size: AppIconSize.sm, color: color),
         ),
         const SizedBox(width: AppSpacing.sm),
         Text(
           label,
-          style: TextStyle(
-            fontSize: 12,
+          style: theme.textTheme.labelMedium?.copyWith(
             fontWeight: FontWeight.w700,
             color: color,
             letterSpacing: 0.3,
           ),
         ),
         const SizedBox(width: AppSpacing.sm),
-        Expanded(child: Container(height: 1, color: color.withAlpha(40))),
+        Expanded(
+          child: Container(
+            height: 1,
+            color: color.withValues(alpha: 0.16),
+          ),
+        ),
       ],
     );
   }

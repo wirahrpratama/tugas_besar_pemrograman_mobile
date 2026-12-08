@@ -11,10 +11,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/report_models.dart';
 import '../../services/ai_classifier_service.dart';
+import '../../services/offline_report_queue.dart';
 import '../../services/photo_store.dart';
 import '../../services/report_repository.dart';
 import '../../services/report_service.dart';
 import '../../theme/app_spacing.dart';
+import '../../widgets/app_button.dart';
 import '../../widgets/app_top_bar.dart';
 import '../../widgets/loading_button.dart';
 import 'category_section.dart';
@@ -99,6 +101,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   /// Submission state (slide 13): idle (false) / loading (true). Sukses =
   /// pindah layar; gagal = kembali false + SnackBar.
   bool _mengirim = false;
+  bool _kirimGagal = false;
 
   /// Teks tahap di bawah tombol: "Mengunggah foto…" / "Mengirim laporan…".
   String? _tahapKirim;
@@ -539,6 +542,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
 
     setState(() {
       _mengirim = true;
+      _kirimGagal = false;
       _tahapKirim = 'Mengunggah foto…';
     });
 
@@ -604,6 +608,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
       if (!mounted) return;
       setState(() {
         _mengirim = false;
+        _kirimGagal = true;
         _tahapKirim = null;
       });
       messenger
@@ -623,6 +628,42 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
           ),
         );
     }
+  }
+
+  Future<void> _simpanKeAntreanOffline() async {
+    final foto = _foto;
+    final kategori = _kategoriTerpilih;
+    if (foto == null || kategori == null) return;
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    await _saveDraftNow();
+    final item = QueuedReport(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      location: widget.location,
+      category: kategori,
+      deskripsi: _deskripsi.text.trim(),
+      fotoPath: foto.path,
+      aiSuggestedPriority: prioritasUntukDikirim(_saran, kategori.id),
+      createdAt: DateTime.now(),
+    );
+    await const OfflineReportQueue().enqueue(widget.user.uid, item);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_draftKey);
+    } on Exception {
+      // Draf tetap aman jika gagal dihapus.
+    }
+    if (!mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Laporan disimpan ke antrean offline. Akan dikirim saat koneksi tersedia.',
+          ),
+        ),
+      );
+    navigator.pop(false);
   }
 
   /// Dipanggil [PopScope] setiap kali layar akan ditutup: tombol back
@@ -815,6 +856,15 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                                     ),
                               ),
                             ),
+                            if (_kirimGagal && !_mengirim) ...[
+                              const SizedBox(height: AppSpacing.sm),
+                              AppButton(
+                                variant: AppButtonVariant.outline,
+                                icon: Icons.cloud_upload_outlined,
+                                label: 'Simpan ke antrean offline',
+                                onPressed: _simpanKeAntreanOffline,
+                              ),
+                            ],
                         ],
                       ),
                     ),
