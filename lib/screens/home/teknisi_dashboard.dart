@@ -9,6 +9,7 @@ import '../../services/photo_store.dart';
 import '../../services/report_repository.dart';
 import '../../services/report_service.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_top_bar.dart';
 import '../../widgets/report_photo.dart';
@@ -238,7 +239,7 @@ class _TechnicianWelcomeCard extends StatelessWidget {
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
         gradient: AppColors.heroGradient,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(AppRadius.xxxl),
         boxShadow: [
           BoxShadow(
             color: AppColors.primary.withValues(alpha: 0.25),
@@ -254,16 +255,18 @@ class _TechnicianWelcomeCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.primaryDark,
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
                   ),
-                  child: const Text(
+                  child: Text(
                     'Teknisi Lapangan',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: AppColors.surface,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -274,7 +277,7 @@ class _TechnicianWelcomeCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleLarge?.copyWith(
-                    color: Colors.white,
+                    color: AppColors.surface,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -282,7 +285,7 @@ class _TechnicianWelcomeCard extends StatelessWidget {
                 Text(
                   'Siap membantu fasilitas kampus tetap nyaman.',
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: Colors.white.withValues(alpha: 0.9),
+                    color: AppColors.surface.withValues(alpha: 0.9),
                   ),
                 ),
               ],
@@ -291,7 +294,7 @@ class _TechnicianWelcomeCard extends StatelessWidget {
           const SizedBox(width: AppSpacing.sm),
           const CircleAvatar(
             radius: 25,
-            backgroundColor: Colors.white,
+            backgroundColor: AppColors.surface,
             foregroundColor: AppColors.primaryDark,
             child: Icon(Icons.engineering_outlined, size: 28),
           ),
@@ -322,8 +325,8 @@ class _TechnicianSummaryCard extends StatelessWidget {
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.grey.shade200),
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        border: Border.all(color: AppColors.border),
       ),
       child: Row(
         children: [
@@ -387,7 +390,7 @@ class _StatusFilterChip extends StatelessWidget {
       side: BorderSide(
         color: selected
             ? AppColors.primary.withValues(alpha: 0.35)
-            : Colors.grey.shade300,
+            : AppColors.border,
       ),
     );
   }
@@ -415,8 +418,8 @@ class _TechnicianEmptyState extends StatelessWidget {
           padding: const EdgeInsets.all(AppSpacing.xl),
           decoration: BoxDecoration(
             color: AppColors.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.grey.shade200),
+            borderRadius: BorderRadius.circular(AppRadius.xxl),
+            border: Border.all(color: AppColors.border),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -600,7 +603,7 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
               ref: report.fotoSebelumUrl,
               width: double.infinity,
               height: 160,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(AppRadius.md),
             ),
           const SizedBox(height: AppSpacing.sm),
           Text(report.deskripsi),
@@ -621,7 +624,7 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
               ref: report.fotoSesudahUrl!,
               width: double.infinity,
               height: 160,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(AppRadius.md),
             ),
           ],
           const SizedBox(height: AppSpacing.md),

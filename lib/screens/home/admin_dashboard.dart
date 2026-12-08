@@ -5,6 +5,7 @@ import '../../models/report_models.dart';
 import '../../services/report_repository.dart';
 import '../../services/report_service.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_top_bar.dart';
 import '../../widgets/report_photo.dart';
@@ -25,6 +26,23 @@ class _AdminDashboardState extends State<AdminDashboard> {
   String? _priority;
   String? _categoryId;
 
+  void _openUserRoleSheet(BuildContext context, ReportRepository repository) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadius.xxxl),
+        ),
+      ),
+      builder: (_) => _UserRoleManagementSheet(
+        currentAdminUid: widget.user.uid,
+        repository: repository,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     ReportRepository? repository;
@@ -41,6 +59,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
         profileUid: widget.user.uid,
         userName: widget.user.nama,
         photoUrl: widget.user.photoUrl,
+        extraActions: [
+          IconButton(
+            tooltip: 'Kelola peran pengguna',
+            icon: const Icon(Icons.manage_accounts_outlined),
+            onPressed: () => _openUserRoleSheet(context, repository!),
+          ),
+        ],
       ),
       body: StreamBuilder<List<Report>>(
         stream: repository.watchReportsForAdmin(
@@ -250,7 +275,7 @@ class _AdminWelcomeCard extends StatelessWidget {
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
         gradient: AppColors.heroGradient,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(AppRadius.xxxl),
         boxShadow: [
           BoxShadow(
             color: AppColors.primary.withValues(alpha: 0.25),
@@ -267,18 +292,17 @@ class _AdminWelcomeCard extends StatelessWidget {
               children: [
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
+                    horizontal: AppSpacing.sm,
                     vertical: 3,
                   ),
                   decoration: BoxDecoration(
                     color: AppColors.primaryDark,
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
                   ),
-                  child: const Text(
+                  child: Text(
                     'Administrator',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: AppColors.surface,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -289,7 +313,7 @@ class _AdminWelcomeCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleLarge?.copyWith(
-                    color: Colors.white,
+                    color: AppColors.surface,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -297,7 +321,7 @@ class _AdminWelcomeCard extends StatelessWidget {
                 Text(
                   'Kelola laporan dan bantu percepat penanganan fasilitas.',
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: Colors.white.withValues(alpha: 0.9),
+                    color: AppColors.surface.withValues(alpha: 0.9),
                   ),
                 ),
               ],
@@ -306,7 +330,7 @@ class _AdminWelcomeCard extends StatelessWidget {
           const SizedBox(width: AppSpacing.sm),
           const CircleAvatar(
             radius: 25,
-            backgroundColor: Colors.white,
+            backgroundColor: AppColors.surface,
             foregroundColor: AppColors.primaryDark,
             child: Icon(Icons.admin_panel_settings_outlined, size: 28),
           ),
@@ -337,8 +361,8 @@ class _AdminMetricCard extends StatelessWidget {
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.grey.shade200),
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        border: Border.all(color: AppColors.border),
       ),
       child: Row(
         children: [
@@ -411,8 +435,8 @@ class _AdminFilters extends StatelessWidget {
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
+        borderRadius: BorderRadius.circular(AppRadius.xxl),
+        border: Border.all(color: AppColors.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -569,7 +593,7 @@ class _AdminReportCard extends StatelessWidget {
               ref: report.fotoSebelumUrl,
               width: double.infinity,
               height: 160,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(AppRadius.md),
             ),
           ],
           const SizedBox(height: AppSpacing.sm),
@@ -695,7 +719,7 @@ class _AdminReportFeedback extends StatelessWidget {
           padding: const EdgeInsets.all(AppSpacing.md),
           decoration: BoxDecoration(
             color: AppColors.surfaceVariant,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(AppRadius.lg),
             border: Border.all(color: AppColors.border),
           ),
           child: Column(
@@ -969,8 +993,8 @@ class _EmptyMessage extends StatelessWidget {
           padding: const EdgeInsets.all(AppSpacing.xl),
           decoration: BoxDecoration(
             color: AppColors.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.grey.shade200),
+            borderRadius: BorderRadius.circular(AppRadius.xxl),
+            border: Border.all(color: AppColors.border),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -997,6 +1021,221 @@ class _EmptyMessage extends StatelessWidget {
                 style: Theme.of(
                   context,
                 ).textTheme.bodySmall?.copyWith(color: AppColors.muted),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _UserRoleManagementSheet extends StatefulWidget {
+  const _UserRoleManagementSheet({
+    required this.currentAdminUid,
+    required this.repository,
+  });
+
+  final String currentAdminUid;
+  final ReportRepository repository;
+
+  @override
+  State<_UserRoleManagementSheet> createState() =>
+      _UserRoleManagementSheetState();
+}
+
+class _UserRoleManagementSheetState extends State<_UserRoleManagementSheet> {
+  String _search = '';
+  final Set<String> _updatingUids = {};
+
+  Future<void> _changeRole(AppUser target, UserRole newRole) async {
+    if (_updatingUids.contains(target.uid)) return;
+    final newSubRole = switch (newRole) {
+      UserRole.admin => 'admin',
+      UserRole.teknisi => 'teknisi',
+      UserRole.pelapor =>
+        (target.subRole == 'dosen' || target.subRole == 'staf')
+            ? target.subRole
+            : 'mahasiswa',
+    };
+    setState(() => _updatingUids.add(target.uid));
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await widget.repository.updateUserRole(
+        uid: target.uid,
+        role: newRole,
+        subRole: newSubRole,
+      );
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              'Peran ${target.nama} diubah ke ${newRole.name.toUpperCase()}.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('Gagal mengubah peran: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _updatingUids.remove(target.uid));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SafeArea(
+      child: DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.72,
+        minChildSize: 0.45,
+        maxChildSize: 0.92,
+        builder: (context, scrollController) => Padding(
+          padding: AppSpacing.paddingAllLg,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Kelola Peran Pengguna',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                'Ubah peran akun terdaftar menjadi Pelapor, Teknisi, atau Admin.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppColors.muted,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                decoration: const InputDecoration(
+                  hintText: 'Cari nama atau email…',
+                  prefixIcon: Icon(Icons.search_rounded),
+                ),
+                onChanged: (value) =>
+                    setState(() => _search = value.trim().toLowerCase()),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Expanded(
+                child: StreamBuilder<List<AppUser>>(
+                  stream: widget.repository.watchAllUsers(),
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return Center(
+                        child: Text(
+                          'Daftar pengguna gagal dimuat.',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: AppColors.danger,
+                          ),
+                        ),
+                      );
+                    }
+                    if (!snapshot.hasData) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    final users = snapshot.data!
+                        .where((u) => u.uid != widget.currentAdminUid)
+                        .where((u) {
+                          if (_search.isEmpty) return true;
+                          return u.nama.toLowerCase().contains(_search) ||
+                              u.email.toLowerCase().contains(_search);
+                        })
+                        .toList();
+                    if (users.isEmpty) {
+                      return Center(
+                        child: Text(
+                          'Tidak ada pengguna yang cocok.',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      );
+                    }
+                    return ListView.separated(
+                      controller: scrollController,
+                      itemCount: users.length,
+                      separatorBuilder: (_, __) =>
+                          const SizedBox(height: AppSpacing.sm),
+                      itemBuilder: (context, index) {
+                        final item = users[index];
+                        final busy = _updatingUids.contains(item.uid);
+                        return Container(
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceVariant,
+                            borderRadius: BorderRadius.circular(AppRadius.lg),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      item.nama.isEmpty
+                                          ? '(Tanpa nama)'
+                                          : item.nama,
+                                      style: theme.textTheme.titleSmall
+                                          ?.copyWith(color: AppColors.ink),
+                                    ),
+                                    Text(
+                                      item.email,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(color: AppColors.muted),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.sm),
+                              if (busy)
+                                const SizedBox.square(
+                                  dimension: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              else
+                                DropdownButton<UserRole>(
+                                  value: item.role,
+                                  underline: const SizedBox.shrink(),
+                                  items: const [
+                                    DropdownMenuItem(
+                                      value: UserRole.pelapor,
+                                      child: Text('Pelapor'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: UserRole.teknisi,
+                                      child: Text('Teknisi'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: UserRole.admin,
+                                      child: Text('Admin'),
+                                    ),
+                                  ],
+                                  onChanged: (role) {
+                                    if (role != null && role != item.role) {
+                                      _changeRole(item, role);
+                                    }
+                                  },
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
               ),
             ],
           ),

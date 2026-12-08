@@ -4,8 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/report_models.dart';
+import '../../services/offline_report_queue.dart';
+import '../../services/photo_store.dart';
 import '../../services/report_repository.dart';
+import '../../services/report_service.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_icon_size.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_top_bar.dart';
@@ -49,6 +53,8 @@ class _PelaporHomeState extends State<PelaporHome> {
   ReportStatus? _historyStatusFilter;
   DateTimeRange? _historyDateRange;
   int _heroPage = 0;
+  int _queuedReportsCount = 0;
+  bool _flushingQueue = false;
 
   @override
   void initState() {
@@ -56,6 +62,56 @@ class _PelaporHomeState extends State<PelaporHome> {
     _currentTab = widget.initialTab;
     _searchController = TextEditingController();
     _heroController = PageController();
+    unawaited(_refreshAndFlushQueue());
+  }
+
+  Future<void> _refreshAndFlushQueue({bool notifyOnFailure = false}) async {
+    const queue = OfflineReportQueue();
+    final items = await queue.loadQueue(widget.user.uid);
+    if (!mounted) return;
+    setState(() => _queuedReportsCount = items.length);
+    if (items.isEmpty || _flushingQueue) return;
+
+    PhotoStore? photoStore;
+    ReportService? reportService;
+    try {
+      photoStore = context.read<PhotoStore?>();
+      reportService = context.read<ReportService?>();
+    } catch (_) {
+      photoStore = null;
+      reportService = null;
+    }
+    if (photoStore == null || reportService == null) return;
+
+    setState(() => _flushingQueue = true);
+    final result = await queue.flushQueue(
+      reporter: widget.user,
+      photoStore: photoStore,
+      reportService: reportService,
+    );
+    if (!mounted) return;
+    setState(() {
+      _flushingQueue = false;
+      _queuedReportsCount = result.remaining;
+    });
+    final messenger = ScaffoldMessenger.of(context);
+    if (result.sent > 0) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            '${result.sent} laporan dari antrean offline berhasil dikirim.',
+          ),
+        ),
+      );
+    } else if (notifyOnFailure && result.remaining > 0) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Koneksi belum stabil. Laporan tetap tersimpan di antrean offline.',
+          ),
+        ),
+      );
+    }
   }
 
   @override
@@ -95,8 +151,8 @@ class _PelaporHomeState extends State<PelaporHome> {
     setState(() => _currentTab = selectedTab);
   }
 
-  void _openScanQr({String? initialCategoryId}) {
-    Navigator.of(context).push(
+  Future<void> _openScanQr({String? initialCategoryId}) async {
+    await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => ScanQrScreen(
           user: widget.user,
@@ -104,6 +160,7 @@ class _PelaporHomeState extends State<PelaporHome> {
         ),
       ),
     );
+    if (mounted) unawaited(_refreshAndFlushQueue());
   }
 
   Future<void> _openManualLocation({String? initialCategoryId}) async {
@@ -145,7 +202,10 @@ class _PelaporHomeState extends State<PelaporHome> {
           ),
         ),
       );
-      if (shouldReselectLocation != true) return;
+      if (shouldReselectLocation != true) {
+        unawaited(_refreshAndFlushQueue());
+        return;
+      }
     }
   }
 
@@ -260,6 +320,26 @@ class _PelaporHomeState extends State<PelaporHome> {
                 _UpdatesBellButton(
                   uid: widget.user.uid,
                   onPressed: _openUpdates,
+                  onStatusChanged: (report) {
+                    if (!mounted) return;
+                    final label = ReportStatusBadgeStyle.fromStatus(
+                      report.status,
+                    ).label;
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            'Status ${report.namaObjek.isEmpty ? "laporan" : report.namaObjek}: $label',
+                          ),
+                          action: SnackBarAction(
+                            label: 'Lihat',
+                            onPressed: () =>
+                                _openReportTracking(context, report),
+                          ),
+                        ),
+                      );
+                  },
                 ),
               ]
             : const [],
@@ -343,6 +423,16 @@ class _PelaporHomeState extends State<PelaporHome> {
                       query: _searchQuery.trim(),
                       priorityFilter: _priorityFilter,
                       onReset: _clearSearchAndFilters,
+                    ),
+                  ],
+
+                  if (_queuedReportsCount > 0) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    _OfflineQueueBanner(
+                      count: _queuedReportsCount,
+                      flushing: _flushingQueue,
+                      onFlush: () =>
+                          _refreshAndFlushQueue(notifyOnFailure: true),
                     ),
                   ],
 
@@ -1040,10 +1130,15 @@ String _formatHistoryDate(DateTime dateTime) {
 }
 
 class _UpdatesBellButton extends StatefulWidget {
-  const _UpdatesBellButton({required this.uid, required this.onPressed});
+  const _UpdatesBellButton({
+    required this.uid,
+    required this.onPressed,
+    this.onStatusChanged,
+  });
 
   final String uid;
   final VoidCallback onPressed;
+  final ValueChanged<Report>? onStatusChanged;
 
   @override
   State<_UpdatesBellButton> createState() => _UpdatesBellButtonState();
@@ -1053,6 +1148,8 @@ class _UpdatesBellButtonState extends State<_UpdatesBellButton> {
   StreamSubscription<List<Report>>? _reportsSub;
   final Map<String, StreamSubscription<int>> _unreadSubs = {};
   final Map<String, int> _unreadCounts = {};
+  final Map<String, ReportStatus> _knownStatuses = {};
+  bool _initializedStatuses = false;
 
   @override
   void didChangeDependencies() {
@@ -1076,6 +1173,19 @@ class _UpdatesBellButtonState extends State<_UpdatesBellButton> {
   }
 
   void _syncUnreadListeners(ReportRepository repo, List<Report> reports) {
+    if (_initializedStatuses) {
+      for (final report in reports) {
+        final previous = _knownStatuses[report.id];
+        if (previous != null && previous != report.status) {
+          widget.onStatusChanged?.call(report);
+        }
+      }
+    }
+    _knownStatuses
+      ..clear()
+      ..addEntries(reports.map((r) => MapEntry(r.id, r.status)));
+    _initializedStatuses = true;
+
     final activeIds = reports.map((r) => r.id).toSet();
     final removedIds = _unreadSubs.keys
         .where((id) => !activeIds.contains(id))
@@ -1121,6 +1231,58 @@ class _UpdatesBellButtonState extends State<_UpdatesBellButton> {
         isLabelVisible: totalUnread > 0,
         backgroundColor: AppColors.danger,
         child: const Icon(Icons.notifications_outlined),
+      ),
+    );
+  }
+}
+
+class _OfflineQueueBanner extends StatelessWidget {
+  const _OfflineQueueBanner({
+    required this.count,
+    required this.flushing,
+    required this.onFlush,
+  });
+
+  final int count;
+  final bool flushing;
+  final VoidCallback onFlush;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: AppColors.warningContainer,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: AppColors.warning.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.cloud_off_rounded,
+            size: AppIconSize.md,
+            color: AppColors.warning,
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              '$count laporan menunggu koneksi untuk dikirim.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.ink,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          TextButton(
+            onPressed: flushing ? null : onFlush,
+            child: Text(flushing ? 'Mengirim…' : 'Kirim'),
+          ),
+        ],
       ),
     );
   }

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../models/report_models.dart';
+import '../../services/auth_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_top_bar.dart';
@@ -52,6 +54,37 @@ class ReporterPrivacyScreen extends StatelessWidget {
           content: Text('Permintaan email gagal dibuka. Coba lagi nanti.'),
         ),
       );
+    }
+  }
+
+  Future<void> _deleteAccountNow(BuildContext context) async {
+    AuthService? auth;
+    try {
+      auth = context.read<AuthService?>();
+    } catch (_) {
+      auth = null;
+    }
+    if (auth == null) return;
+
+    final password = await showDialog<String>(
+      context: context,
+      builder: (_) => const _ConfirmDeleteAccountDialog(),
+    );
+    if (password == null || !context.mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    try {
+      await auth.deleteOwnAccount(currentPassword: password);
+      if (!context.mounted) return;
+      navigator.popUntil((route) => route.isFirst);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Akun Anda berhasil dihapus.')),
+      );
+    } on AuthException catch (e) {
+      if (context.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      }
     }
   }
 
@@ -161,6 +194,23 @@ class ReporterPrivacyScreen extends StatelessWidget {
                               label: const Text('Minta penghapusan akun'),
                             ),
                           ),
+                          const SizedBox(height: AppSpacing.sm),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              onPressed: () => _deleteAccountNow(context),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.danger,
+                                side: BorderSide(
+                                  color: AppColors.danger.withValues(
+                                    alpha: 0.45,
+                                  ),
+                                ),
+                              ),
+                              icon: const Icon(Icons.delete_forever_outlined),
+                              label: const Text('Hapus akun sekarang'),
+                            ),
+                          ),
                           const SizedBox(height: AppSpacing.xs),
                           Text(
                             'Helpdesk: sarpras@usu.ac.id',
@@ -228,6 +278,79 @@ class _PrivacyInfoCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ConfirmDeleteAccountDialog extends StatefulWidget {
+  const _ConfirmDeleteAccountDialog();
+
+  @override
+  State<_ConfirmDeleteAccountDialog> createState() =>
+      _ConfirmDeleteAccountDialogState();
+}
+
+class _ConfirmDeleteAccountDialogState
+    extends State<_ConfirmDeleteAccountDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _passwordController = TextEditingController();
+  bool _obscure = true;
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Hapus akun permanen?'),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Akses login akun Anda akan dihapus permanen. '
+              'Riwayat laporan tetap tersimpan untuk arsip fasilitas kampus.',
+            ),
+            const SizedBox(height: AppSpacing.md),
+            TextFormField(
+              controller: _passwordController,
+              obscureText: _obscure,
+              decoration: InputDecoration(
+                labelText: 'Konfirmasi password',
+                suffixIcon: IconButton(
+                  onPressed: () => setState(() => _obscure = !_obscure),
+                  icon: Icon(
+                    _obscure
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                ),
+              ),
+              validator: (v) =>
+                  (v == null || v.isEmpty) ? 'Password wajib diisi.' : null,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+          onPressed: () {
+            if (!_formKey.currentState!.validate()) return;
+            Navigator.of(context).pop(_passwordController.text);
+          },
+          child: const Text('Hapus akun'),
+        ),
+      ],
     );
   }
 }
