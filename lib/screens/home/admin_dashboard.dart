@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/report_models.dart';
+import '../../services/report_pdf_exporter.dart';
 import '../../services/report_repository.dart';
 import '../../services/report_service.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_icon_size.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_top_bar.dart';
@@ -27,6 +29,15 @@ class _AdminDashboardState extends State<AdminDashboard> {
   ReportStatus? _status;
   String? _priority;
   String? _categoryId;
+
+  String? _activeFilterSummary() {
+    final parts = <String>[
+      if (_status != null) 'Status: ${_status!.label}',
+      if (_priority != null) 'Prioritas: $_priority',
+      if (_categoryId != null) 'Kategori: $_categoryId',
+    ];
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
 
   void _openUserRoleSheet(BuildContext context, ReportRepository repository) {
     showModalBottomSheet<void>(
@@ -203,6 +214,19 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         ],
                       ),
                     ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.lg,
+                        0,
+                        AppSpacing.lg,
+                        AppSpacing.sm,
+                      ),
+                      child: _AdminExportPdfButton(
+                        reports: reports,
+                        adminName: widget.user.nama,
+                        filterDescription: _activeFilterSummary(),
+                      ),
+                    ),
                     if (reports.isEmpty)
                       const _EmptyMessage(
                         icon: Icons.inbox_outlined,
@@ -241,6 +265,70 @@ class _AdminDashboardState extends State<AdminDashboard> {
           );
         },
       ),
+    );
+  }
+}
+
+class _AdminExportPdfButton extends StatefulWidget {
+  const _AdminExportPdfButton({
+    required this.reports,
+    required this.adminName,
+    this.filterDescription,
+  });
+
+  final List<Report> reports;
+  final String adminName;
+  final String? filterDescription;
+
+  @override
+  State<_AdminExportPdfButton> createState() => _AdminExportPdfButtonState();
+}
+
+class _AdminExportPdfButtonState extends State<_AdminExportPdfButton> {
+  bool _exporting = false;
+
+  Future<void> _export() async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ReportPdfExporter.printReportSummary(
+        reports: widget.reports,
+        adminName: widget.adminName.trim().isEmpty
+            ? 'Admin'
+            : widget.adminName.trim(),
+        filterDescription: widget.filterDescription,
+      );
+    } on Exception catch (error) {
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('Rekap PDF gagal dibuat: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      onPressed: _exporting || widget.reports.isEmpty ? null : _export,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColors.primary,
+        side: const BorderSide(color: AppColors.highlightBorder),
+        backgroundColor: AppColors.highlight,
+      ),
+      icon: _exporting
+          ? const SizedBox.square(
+              dimension: AppIconSize.sm,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(
+              Icons.picture_as_pdf_outlined,
+              size: AppIconSize.md,
+            ),
+      label: Text(_exporting ? 'Menyiapkan PDF…' : 'Cetak Rekap PDF'),
     );
   }
 }
