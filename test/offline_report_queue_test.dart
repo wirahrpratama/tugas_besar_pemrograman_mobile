@@ -18,6 +18,9 @@ class _FakePhotoStore extends PhotoStore {
   Future<Uint8List> loadPhoto(String ref) async => Uint8List(0);
 
   @override
+  Future<Uint8List> compressForAnalysis(File file) => file.readAsBytes();
+
+  @override
   Future<String> uploadPhoto(File file) async {
     uploadCalls++;
     if (shouldFail) throw StateError('offline');

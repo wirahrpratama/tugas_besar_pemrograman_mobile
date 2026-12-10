@@ -57,6 +57,7 @@ class FakeReportRepository implements ReportRepository {
 
   /// Master kategori yang dipancarkan `watchCategories`.
   List<FacilityCategory> categories = const [];
+  Report? activeTicket;
 
   /// Bila diisi, `watchCategories` mengembalikan stream ini (loading/error).
   Stream<List<FacilityCategory>>? categoriesStream;
@@ -69,6 +70,20 @@ class FakeReportRepository implements ReportRepository {
     watchCategoriesCalls++;
     return categoriesStream ?? Stream.value(categories);
   }
+
+  @override
+  Future<Report?> getActiveReport(String locationId, String categoryId) async {
+    final report = activeTicket;
+    return report != null &&
+            report.locationId == locationId &&
+            report.categoryId == categoryId
+        ? report
+        : null;
+  }
+
+  @override
+  Stream<List<Report>> watchActiveReportsForLocation(String locationId) =>
+      Stream.value(const <Report>[]);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

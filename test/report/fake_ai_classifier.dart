@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:sifasilitas/services/ai_classifier_service.dart';
 
@@ -17,8 +18,11 @@ class FakeAiClassifier implements AiClassifierService {
   /// atau melempar exception).
   Future<DamageClassificationResult> Function(String deskripsi)? handler;
 
+  DamageClassificationResult? photoAnalysisResult;
+
   /// Semua deskripsi yang diklasifikasi, sesuai urutan.
   final List<String> permintaan = [];
+  final List<String?> deskripsiFoto = [];
 
   @override
   Future<DamageClassificationResult> classifyComplaint(String deskripsi) {
@@ -27,6 +31,33 @@ class FakeAiClassifier implements AiClassifierService {
     if (h != null) return h(deskripsi);
     return Future.value(hasil);
   }
+
+  @override
+  Future<DamageClassificationResult> analyzePhoto(
+    Uint8List imageBytes, {
+    String? currentDescription,
+  }) async {
+    deskripsiFoto.add(currentDescription);
+    return photoAnalysisResult ??
+        DamageClassificationResult(
+          categoryId: hasil.categoryId,
+          prioritas: hasil.prioritas,
+          alasanSingkat: hasil.alasanSingkat,
+          draftDescription: hasil.draftDescription,
+          photoSuitable: true,
+          photoAssessment: 'Foto terlihat jelas.',
+        );
+  }
+
+  @override
+  Future<RepairPhotoAssessment?> compareRepairPhotos({
+    required Uint8List before,
+    required Uint8List after,
+  }) async => const RepairPhotoAssessment(
+    sameFacility: true,
+    repaired: true,
+    summary: 'Bukti perbaikan terlihat sesuai.',
+  );
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

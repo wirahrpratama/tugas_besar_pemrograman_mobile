@@ -449,50 +449,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _buildStatusState(
-    BuildContext context, {
-    required IconData icon,
-    required Color iconColor,
-    required String title,
-    required String subtitle,
-  }) {
-    final theme = Theme.of(context);
-    return Center(
-      child: Padding(
-        padding: AppSpacing.paddingAllXl,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 48, color: iconColor),
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              title,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: AppColors.ink,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              subtitle,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: AppColors.muted,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            OutlinedButton.icon(
-              onPressed: () => _logout(context),
-              icon: const Icon(Icons.logout_rounded, size: 18),
-              label: const Text('Keluar dari Akun'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final auth = context.read<AuthService>();
@@ -504,23 +460,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
         Widget body;
         if (snap.hasError) {
-          body = _buildStatusState(
-            context,
+          body = _ProfileStatusState(
             icon: Icons.cloud_off_rounded,
             iconColor: AppColors.danger,
             title: 'Gagal memuat profil',
             subtitle: 'Periksa koneksi internet Anda lalu coba lagi.',
+            onLogout: () => _logout(context),
           );
         } else if (user == null) {
           if (snap.connectionState == ConnectionState.waiting) {
             body = const Center(child: CircularProgressIndicator());
           } else {
-            body = _buildStatusState(
-              context,
+            body = _ProfileStatusState(
               icon: Icons.person_off_outlined,
               iconColor: AppColors.muted,
               title: 'Profil tidak ditemukan',
               subtitle: 'Silakan masuk ulang atau hubungi admin fasilitas.',
+              onLogout: () => _logout(context),
             );
           }
         } else {
@@ -882,24 +838,68 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        AppSpacing.md,
-                        AppSpacing.sm,
-                        AppSpacing.md,
-                        0,
-                      ),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: AppBackButton(),
-                      ),
-                    ),
+                    const AppBackHeader(),
                     Expanded(child: body),
                   ],
                 )
               : body,
         );
       },
+    );
+  }
+}
+
+class _ProfileStatusState extends StatelessWidget {
+  const _ProfileStatusState({
+    required this.icon,
+    required this.iconColor,
+    required this.title,
+    required this.subtitle,
+    required this.onLogout,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final String subtitle;
+  final VoidCallback onLogout;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: Padding(
+        padding: AppSpacing.paddingAllXl,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 48, color: iconColor),
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              title,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: AppColors.ink,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              subtitle,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.muted,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            OutlinedButton.icon(
+              onPressed: onLogout,
+              icon: const Icon(Icons.logout_rounded, size: 18),
+              label: const Text('Keluar dari Akun'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

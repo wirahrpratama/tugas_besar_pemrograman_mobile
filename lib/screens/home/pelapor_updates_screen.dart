@@ -31,18 +31,7 @@ class PelaporUpdatesScreen extends StatelessWidget {
       body: SafeArea(
         child: Column(
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(
-                AppSpacing.md,
-                AppSpacing.sm,
-                AppSpacing.md,
-                0,
-              ),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: AppBackButton(),
-              ),
-            ),
+            const AppBackHeader(),
             Expanded(
               child: StreamBuilder<List<Report>>(
                 stream: repository.watchReportsForReporter(user.uid),

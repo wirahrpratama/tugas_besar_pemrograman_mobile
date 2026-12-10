@@ -15,6 +15,7 @@ import '../../services/offline_report_queue.dart';
 import '../../services/photo_store.dart';
 import '../../services/report_repository.dart';
 import '../../services/report_service.dart';
+import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_top_bar.dart';
@@ -80,9 +81,14 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   /// Foto draf disalin ke direktori dokumen aplikasi agar tetap tersedia
   /// setelah aplikasi ditutup; diunggah saat kirim lewat PhotoStore.
   XFile? _foto;
+  int _photoRevision = 0;
 
   /// True selama kamera/galeri terbuka; mencegah picker dibuka dua kali.
   bool _sedangMemilihFoto = false;
+  bool _menganalisisFoto = false;
+  bool? _fotoSesuai;
+  String? _catatanAnalisisFoto;
+  int _nomorAnalisisFoto = 0;
   Timer? _draftSaveTimer;
   bool _draftReady = false;
   bool _draftSaveErrorShown = false;
@@ -132,6 +138,11 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   /// fokus lepas) tidak lagi menimpa pilihannya; tombol "Minta saran" tetap
   /// menerapkan saran karena itu permintaan eksplisit.
   bool _kategoriDipilihManual = false;
+  int _kategoriChangeNumber = 0;
+  Report? _activeDuplicate;
+  bool _checkingDuplicate = false;
+  bool _supportingDuplicate = false;
+  int _duplicateLookupNumber = 0;
 
   bool _memintaSaran = false;
   String? _pesanSaranGagal;
@@ -179,6 +190,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
           !list.any((category) => category.id == initialCategoryId)) {
         return;
       }
+      unawaited(_checkActiveDuplicate(initialCategoryId));
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final fieldState = _kategoriFieldKey.currentState;
         if (!mounted ||
@@ -214,6 +226,13 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   }
 
   void _tekanMintaSaran() {
+    final foto = _foto;
+    if (foto != null) {
+      _nomorPermintaan++;
+      _teksTerakhirDiklasifikasi = _deskripsi.text.trim();
+      unawaited(_analisisFoto(foto, applySuggestions: true));
+      return;
+    }
     // Validasi field deskripsi saja: error tampil inline di field itu.
     if (!(_deskripsiFieldKey.currentState?.validate() ?? false)) return;
     unawaited(_mintaSaran(terapkan: true));
@@ -265,11 +284,91 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   }
 
   void _onKategoriChanged(String? id) {
+    _kategoriChangeNumber++;
     setState(() {
       _kategoriId = id;
       _kategoriDipilihManual = true;
     });
+    unawaited(_checkActiveDuplicate(id));
     _scheduleDraftSave();
+  }
+
+  Future<void> _checkActiveDuplicate(String? categoryId) async {
+    final request = ++_duplicateLookupNumber;
+    if (categoryId == null) {
+      if (mounted) {
+        setState(() {
+          _activeDuplicate = null;
+          _checkingDuplicate = false;
+        });
+      }
+      return;
+    }
+    final repository = context.read<ReportRepository>();
+    setState(() {
+      _checkingDuplicate = true;
+      _activeDuplicate = null;
+    });
+    try {
+      final report = await repository.getActiveReport(
+        widget.location.id,
+        categoryId,
+      );
+      if (!mounted || request != _duplicateLookupNumber) return;
+      setState(() {
+        _activeDuplicate = report;
+        _checkingDuplicate = false;
+      });
+    } on Exception {
+      if (!mounted || request != _duplicateLookupNumber) return;
+      setState(() {
+        _checkingDuplicate = false;
+        _activeDuplicate = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Tiket aktif belum dapat diperiksa. Anda tetap bisa mengirim laporan.',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _supportActiveDuplicate() async {
+    final report = _activeDuplicate;
+    final category = _kategoriTerpilih;
+    if (report == null || category == null || _supportingDuplicate) return;
+    final service = context.read<ReportService>();
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _supportingDuplicate = true);
+    try {
+      final result = await service.addSupport(
+        reportId: report.id,
+        reporter: widget.user,
+      );
+      if (!mounted) return;
+      unawaited(
+        navigator.pushReplacement(
+          MaterialPageRoute(
+            builder: (_) => ReportSubmittedScreen(
+              result: result,
+              user: widget.user,
+              location: widget.location,
+              category: category,
+              prioritas: report.prioritas,
+            ),
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _supportingDuplicate = false);
+      messenger.showSnackBar(
+        SnackBar(content: Text('Dukungan gagal ditambahkan: $error')),
+      );
+    }
   }
 
   String get _draftKey =>
@@ -490,6 +589,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     if (hasil != null) {
       try {
         hasil = XFile((await _persistDraftPhoto(hasil)).path);
+        await FileImage(File(hasil.path)).evict();
       } on Exception {
         pesanError =
             'Foto dipilih, tetapi salinan draf tidak dapat disimpan. '
@@ -503,18 +603,131 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
       _sedangMemilihFoto = false;
       if (hasil != null) {
         _foto = hasil;
+        _photoRevision++;
         _fotoRef = null; // foto baru harus diunggah ulang
       }
     });
     if (hasil != null) {
       _fotoFieldKey.currentState?.didChange(hasil);
       _scheduleDraftSave();
+      unawaited(_analisisFoto(hasil));
     }
     if (pesanError != null) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(pesanError)));
     }
+  }
+
+  Future<void> _analisisFoto(
+    XFile foto, {
+    bool applySuggestions = false,
+  }) async {
+    final request = ++_nomorAnalisisFoto;
+    final ai = context.read<AiClassifierService>();
+    final photoStore = context.read<PhotoStore>();
+    final descriptionAtRequest = _deskripsi.text.trim();
+    final categoryChangeAtRequest = _kategoriChangeNumber;
+    setState(() {
+      _menganalisisFoto = true;
+      _fotoSesuai = null;
+      _catatanAnalisisFoto = null;
+      if (applySuggestions) {
+        _memintaSaran = true;
+        _pesanSaranGagal = null;
+      }
+    });
+
+    DamageClassificationResult? result;
+    String? analysisError;
+    try {
+      final bytes = await photoStore.compressForAnalysis(File(foto.path));
+      result = await ai.analyzePhoto(
+        bytes,
+        currentDescription: descriptionAtRequest,
+      );
+    } on Exception {
+      analysisError =
+          'Foto belum tervalidasi AI. Pastikan gambar jelas dan menunjukkan fasilitas kampus.';
+    }
+    if (!mounted || request != _nomorAnalisisFoto || _foto?.path != foto.path) {
+      return;
+    }
+
+    final analyzedResult = result;
+    String? categoryToCheck;
+    setState(() {
+      _menganalisisFoto = false;
+      if (applySuggestions) _memintaSaran = false;
+      _fotoSesuai = analyzedResult?.photoSuitable;
+      _catatanAnalisisFoto =
+          analyzedResult?.photoAssessment ??
+          analysisError ??
+          (analyzedResult?.photoSuitable == true
+              ? 'Foto terlihat sesuai.'
+              : 'AI vision tidak tersedia. Pastikan gambar jelas dan menunjukkan fasilitas kampus.');
+      if (analyzedResult != null) {
+        _saran = analyzedResult;
+        final hasVisionResult =
+            analyzedResult.draftDescription?.trim().isNotEmpty == true ||
+            analyzedResult.photoSuitable != null ||
+            analyzedResult.photoAssessment != null;
+        if (applySuggestions && !hasVisionResult) {
+          _pesanSaranGagal =
+              'Analisis foto tidak tersedia. Periksa koneksi dan API key Gemini.';
+        } else if (analyzedResult.photoSuitable == false) {
+          if (applySuggestions) {
+            _pesanSaranGagal =
+                'Foto dinilai tidak sesuai. Ambil foto fasilitas yang rusak.';
+          }
+        } else {
+          final draft = analyzedResult.draftDescription?.trim();
+          final descriptionUnchanged =
+              _deskripsi.text.trim() == descriptionAtRequest;
+          if (draft != null &&
+              draft.isNotEmpty &&
+              (applySuggestions
+                  ? descriptionUnchanged
+                  : _deskripsi.text.trim().isEmpty)) {
+            _deskripsi.text = draft;
+          } else if (applySuggestions &&
+              draft != null &&
+              draft.isNotEmpty &&
+              !descriptionUnchanged) {
+            _pesanSaranGagal =
+                'Deskripsi berubah saat analisis; teks terbaru dipertahankan.';
+          }
+
+          final canApplyCategory =
+              categoryChangeAtRequest == _kategoriChangeNumber &&
+              (applySuggestions || !_kategoriDipilihManual);
+          if (canApplyCategory &&
+              (_kategoriList?.any(
+                    (category) => category.id == analyzedResult.categoryId,
+                  ) ??
+                  false)) {
+            _kategoriId = analyzedResult.categoryId;
+            _kategoriFieldKey.currentState?.didChange(
+              analyzedResult.categoryId,
+            );
+            _kategoriDipilihManual = false;
+            categoryToCheck = analyzedResult.categoryId;
+          } else if (applySuggestions &&
+              categoryChangeAtRequest != _kategoriChangeNumber) {
+            _pesanSaranGagal =
+                'Pilihan fasilitas berubah saat analisis; pilihan terbaru dipertahankan.';
+          }
+        }
+        _teksTerakhirDiklasifikasi = _deskripsi.text.trim();
+      } else if (applySuggestions) {
+        _pesanSaranGagal =
+            'Saran dari foto tidak tersedia. Coba lagi atau pilih manual.';
+      }
+    });
+    if (categoryToCheck != null) {
+      unawaited(_checkActiveDuplicate(categoryToCheck));
+    }
+    _scheduleDraftSave();
   }
 
   Future<void> _kirim() async {
@@ -527,6 +740,17 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
         kategori == null ||
         foto == null) {
       setState(() => _autovalidateMode = AutovalidateMode.onUserInteraction);
+      return;
+    }
+    if (_fotoSesuai == false) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _catatanAnalisisFoto ??
+                'Foto tidak terlihat relevan atau cukup jelas. Ambil ulang foto fasilitas yang rusak.',
+          ),
+        ),
+      );
       return;
     }
 
@@ -723,18 +947,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  AppSpacing.sm,
-                  AppSpacing.md,
-                  0,
-                ),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: AppBackButton(),
-                ),
-              ),
+              const AppBackHeader(),
               Expanded(
                 // SingleChildScrollView + Column, BUKAN ListView: ListView
                 // hanya membangun item yang terlihat, jadi field yang belum
@@ -777,11 +990,22 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                             validator: (_) => validasiFoto(_foto),
                             builder: (field) => PhotoPickerField(
                               foto: _foto,
+                              previewRevision: _photoRevision,
                               busy: _sedangMemilihFoto,
                               errorText: field.errorText,
                               onPick: _pilihFoto,
                             ),
                           ),
+                          if (_menganalisisFoto ||
+                              _catatanAnalisisFoto != null ||
+                              _fotoSesuai == false) ...[
+                            const SizedBox(height: AppSpacing.sm),
+                            _PhotoAnalysisNotice(
+                              analyzing: _menganalisisFoto,
+                              photoSuitable: _fotoSesuai,
+                              note: _catatanAnalisisFoto,
+                            ),
+                          ],
                           const SizedBox(height: AppSpacing.xl),
                           const ReportSectionHeader(
                             icon: Icons.notes_outlined,
@@ -822,6 +1046,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                           ),
                           CategorySection(
                             fieldKey: _kategoriFieldKey,
+                            hasPhoto: _foto != null,
                             kategoriList: _kategoriList,
                             gagalMemuatKategori: _gagalMemuatKategori,
                             onMuatUlangKategori: _muatUlangKategori,
@@ -832,6 +1057,20 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                             pesanSaranGagal: _pesanSaranGagal,
                             onMintaSaran: _tekanMintaSaran,
                           ),
+                          if (_checkingDuplicate)
+                            const Padding(
+                              padding: EdgeInsets.only(top: AppSpacing.md),
+                              child: LinearProgressIndicator(),
+                            ),
+                          if (_activeDuplicate case final duplicate?) ...[
+                            const SizedBox(height: AppSpacing.md),
+                            _ActiveDuplicateCard(
+                              duplicate: duplicate,
+                              currentUserUid: widget.user.uid,
+                              supporting: _supportingDuplicate,
+                              onSupport: _supportActiveDuplicate,
+                            ),
+                          ],
                           const SizedBox(height: AppSpacing.xl),
                           // LoadingButton = AppButton tim + spinner; saat
                           // loading tombol nonaktif (cegah submit ganda).
@@ -849,22 +1088,18 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                                 tahap,
                                 textAlign: TextAlign.center,
                                 style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.onSurfaceVariant,
-                                    ),
+                                    ?.copyWith(color: AppColors.muted),
                               ),
                             ),
-                            if (_kirimGagal && !_mengirim) ...[
-                              const SizedBox(height: AppSpacing.sm),
-                              AppButton(
-                                variant: AppButtonVariant.outline,
-                                icon: Icons.cloud_upload_outlined,
-                                label: 'Simpan ke antrean offline',
-                                onPressed: _simpanKeAntreanOffline,
-                              ),
-                            ],
+                          if (_kirimGagal && !_mengirim) ...[
+                            const SizedBox(height: AppSpacing.sm),
+                            AppButton(
+                              variant: AppButtonVariant.outline,
+                              icon: Icons.cloud_upload_outlined,
+                              label: 'Simpan ke antrean offline',
+                              onPressed: _simpanKeAntreanOffline,
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -888,16 +1123,111 @@ class _LocationCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     return Card(
       child: ListTile(
-        leading: Icon(Icons.meeting_room_outlined, color: colorScheme.primary),
+        leading: const Icon(
+          Icons.meeting_room_outlined,
+          color: AppColors.primary,
+        ),
         title: Text(location.namaRuangan),
         subtitle: Text(
           '${location.namaGedung} · ${location.kodeRuangan} · '
           'Lantai ${location.lantai}',
         ),
         trailing: TextButton(onPressed: onChange, child: const Text('Ubah')),
+      ),
+    );
+  }
+}
+
+class _PhotoAnalysisNotice extends StatelessWidget {
+  const _PhotoAnalysisNotice({
+    required this.analyzing,
+    required this.photoSuitable,
+    required this.note,
+  });
+
+  final bool analyzing;
+  final bool? photoSuitable;
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (analyzing)
+          const SizedBox.square(
+            dimension: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        else
+          Icon(
+            photoSuitable == false
+                ? Icons.warning_amber_rounded
+                : Icons.auto_awesome_outlined,
+            size: 18,
+          ),
+        const SizedBox(width: AppSpacing.sm),
+        Expanded(
+          child: Text(
+            analyzing
+                ? 'AI sedang menyusun draf dan memeriksa foto…'
+                : note ??
+                      'Foto belum dapat divalidasi AI. Pastikan gambar jelas dan menunjukkan fasilitas kampus.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ActiveDuplicateCard extends StatelessWidget {
+  const _ActiveDuplicateCard({
+    required this.duplicate,
+    required this.currentUserUid,
+    required this.supporting,
+    required this.onSupport,
+  });
+
+  final Report duplicate;
+  final String currentUserUid;
+  final bool supporting;
+  final VoidCallback onSupport;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Card(
+      color: AppColors.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Kerusakan ini sudah memiliki tiket aktif',
+              style: textTheme.titleSmall,
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              '${duplicate.ticketNumber} · ${duplicate.status.label}',
+              style: textTheme.bodySmall,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            if (duplicate.supporterUids.contains(currentUserUid))
+              const Text('Anda sudah tercatat sebagai pendukung.')
+            else
+              FilledButton.icon(
+                onPressed: supporting ? null : onSupport,
+                icon: const Icon(Icons.add),
+                label: Text(
+                  supporting ? 'Menambahkan dukungan…' : '+1 Dukung tanpa foto',
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

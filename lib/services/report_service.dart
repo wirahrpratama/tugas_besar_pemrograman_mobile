@@ -34,12 +34,12 @@ class ReportService {
   /// reported -> verified -> assigned -> in_progress -> resolved
   /// serta resolved -> in_progress (hanya lewat [confirmResolution]).
   static bool isValidTransition(ReportStatus current, ReportStatus next) {
-    if (current == ReportStatus.reported &&
-        next == ReportStatus.cancelled) {
+    if (current == ReportStatus.reported && next == ReportStatus.cancelled) {
       return true;
     }
     if (next == ReportStatus.rejected &&
-        (current == ReportStatus.reported || current == ReportStatus.verified)) {
+        (current == ReportStatus.reported ||
+            current == ReportStatus.verified)) {
       return true;
     }
     switch (current) {
@@ -95,6 +95,64 @@ class ReportService {
     }
   }
 
+  /// Adds support to an active ticket without requiring a second report/photo.
+  Future<Map<String, dynamic>> addSupport({
+    required String reportId,
+    required AppUser reporter,
+  }) async {
+    final reportRef = _db.collection('reports').doc(reportId);
+    final supporterRef = reportRef.collection('supporters').doc(reporter.uid);
+    final userRef = _db.collection('users').doc(reporter.uid);
+    return _db.runTransaction<Map<String, dynamic>>((transaction) async {
+      final reportSnap = await transaction.get(reportRef);
+      final supporterSnap = await transaction.get(supporterRef);
+      final userSnap = await transaction.get(userRef);
+      final data = reportSnap.data();
+      final user = userSnap.data();
+      if (!reportSnap.exists ||
+          data == null ||
+          !userSnap.exists ||
+          user == null) {
+        throw StateError('Tiket atau profil pelapor tidak ditemukan.');
+      }
+      if (user['role'] != UserRole.pelapor.name) {
+        throw StateError('Hanya akun pelapor yang dapat mendukung tiket.');
+      }
+      if (!_activeStatusValues.contains(data['status'])) {
+        throw StateError(
+          'Tiket ini sudah tidak aktif dan tidak dapat didukung.',
+        );
+      }
+      if (supporterSnap.exists) {
+        return {
+          'merged': true,
+          'already_supported': true,
+          'report_id': reportId,
+          'ticket_number': data['ticket_number'],
+          'message': 'Anda sudah tercatat sebagai pendukung tiket ini.',
+        };
+      }
+
+      transaction.set(supporterRef, {
+        'user_uid': reporter.uid,
+        'nama': (user['nama'] ?? reporter.nama).toString(),
+        'created_at': FieldValue.serverTimestamp(),
+      });
+      transaction.update(reportRef, {
+        'upvotes_count': FieldValue.increment(1),
+        'supporter_uids': FieldValue.arrayUnion(<String>[reporter.uid]),
+        'updated_at': FieldValue.serverTimestamp(),
+      });
+      return {
+        'merged': true,
+        'already_supported': false,
+        'report_id': reportId,
+        'ticket_number': data['ticket_number'],
+        'message': 'Dukungan Anda berhasil ditambahkan ke tiket aktif.',
+      };
+    });
+  }
+
   /// Buat Laporan Baru (dengan Pengecekan Anti-Duplikasi + Auto-Upvote).
   ///
   /// Pengecekan duplikat dan pembuatan tiket terjadi dalam SATU transaksi
@@ -147,8 +205,9 @@ class ReportService {
               _activeStatusValues.contains(candidateData['status'])) {
             existingRef = candidateRef;
             existingData = candidateData;
-            final existingSupporterSnap = await transaction
-                .get(candidateRef.collection('supporters').doc(reporter.uid));
+            final existingSupporterSnap = await transaction.get(
+              candidateRef.collection('supporters').doc(reporter.uid),
+            );
             alreadySupported = existingSupporterSnap.exists;
           }
         }
@@ -167,11 +226,12 @@ class ReportService {
           };
         }
 
-        transaction.set(existingRef.collection('supporters').doc(reporter.uid), {
-          'user_uid': reporter.uid,
-          'nama': reporter.nama,
-          'created_at': FieldValue.serverTimestamp(),
-        });
+        transaction
+            .set(existingRef.collection('supporters').doc(reporter.uid), {
+              'user_uid': reporter.uid,
+              'nama': reporter.nama,
+              'created_at': FieldValue.serverTimestamp(),
+            });
 
         transaction.update(existingRef, {
           'upvotes_count': FieldValue.increment(1),
@@ -245,7 +305,8 @@ class ReportService {
         'merged': false,
         'report_id': reportRef.id,
         'ticket_number': ticketNumber,
-        'message': 'Tiket laporan baru berhasil dibuat dengan nomor $ticketNumber.',
+        'message':
+            'Tiket laporan baru berhasil dibuat dengan nomor $ticketNumber.',
       };
     });
   }
@@ -267,14 +328,16 @@ class ReportService {
     final actorRef = _db.collection('users').doc(actorUid);
     final hasTeknisiUid =
         assignedTeknisiUid != null && assignedTeknisiUid.isNotEmpty;
-    final teknisiRef =
-        hasTeknisiUid ? _db.collection('users').doc(assignedTeknisiUid) : null;
+    final teknisiRef = hasTeknisiUid
+        ? _db.collection('users').doc(assignedTeknisiUid)
+        : null;
 
     await _db.runTransaction((transaction) async {
       // ---- Semua pembacaan dilakukan lebih dulu ----
       final actorSnap = await transaction.get(actorRef);
       final snap = await transaction.get(reportRef);
-      final teknisiSnap = (newStatus == ReportStatus.assigned && teknisiRef != null)
+      final teknisiSnap =
+          (newStatus == ReportStatus.assigned && teknisiRef != null)
           ? await transaction.get(teknisiRef)
           : null;
 
@@ -289,8 +352,9 @@ class ReportService {
         throw Exception('Laporan tidak ditemukan.');
       }
 
-      final currentStatus =
-          ReportStatus.fromString((data['status'] ?? 'reported').toString());
+      final currentStatus = ReportStatus.fromString(
+        (data['status'] ?? 'reported').toString(),
+      );
 
       // ---- Otorisasi berdasarkan tabel peran ----
       final currentAssignedUid = data['assigned_teknisi_uid'] as String?;
@@ -364,7 +428,9 @@ class ReportService {
       DocumentReference<Map<String, dynamic>>? lockToDelete;
       if (newStatus == ReportStatus.resolved ||
           newStatus == ReportStatus.rejected) {
-        final lockRef = _db.collection('active_tickets').doc(
+        final lockRef = _db
+            .collection('active_tickets')
+            .doc(
               activeTicketKey(
                 (data['location_id'] ?? '').toString(),
                 (data['category_id'] ?? '').toString(),
@@ -386,6 +452,10 @@ class ReportService {
       if (newStatus == ReportStatus.assigned) {
         updates['assigned_teknisi_uid'] = assignedTeknisiUid;
         updates['assigned_teknisi_nama'] = teknisiNama;
+      }
+
+      if (newStatus == ReportStatus.resolved) {
+        updates['resolved_at'] = FieldValue.serverTimestamp();
       }
 
       if (fotoSesudahUrl != null) {
@@ -535,8 +605,9 @@ class ReportService {
         );
       }
 
-      final currentStatus =
-          ReportStatus.fromString((data['status'] ?? 'reported').toString());
+      final currentStatus = ReportStatus.fromString(
+        (data['status'] ?? 'reported').toString(),
+      );
       if (currentStatus != ReportStatus.resolved) {
         throw Exception(
           '422 Transisi Ilegal: Konfirmasi hanya dapat dilakukan pada laporan berstatus resolved.',
@@ -571,8 +642,9 @@ class ReportService {
           if (lockReportId is! String || lockReportId.isEmpty) {
             lockToRestore = lockRef;
           } else {
-            final lockReportSnap =
-                await transaction.get(_db.collection('reports').doc(lockReportId));
+            final lockReportSnap = await transaction.get(
+              _db.collection('reports').doc(lockReportId),
+            );
             final lockReportStatus = lockReportSnap.data()?['status'];
             if (!lockReportSnap.exists ||
                 !_activeStatusValues.contains(lockReportStatus)) {
@@ -583,8 +655,9 @@ class ReportService {
       }
 
       // ---- Penulisan ----
-      final nextStatus =
-          diterima ? ReportStatus.resolved : ReportStatus.inProgress;
+      final nextStatus = diterima
+          ? ReportStatus.resolved
+          : ReportStatus.inProgress;
       final logCatatan = trimmedCatatan.isNotEmpty
           ? trimmedCatatan
           : 'Perbaikan dikonfirmasi selesai oleh pelapor.';

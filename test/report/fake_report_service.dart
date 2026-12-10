@@ -30,6 +30,7 @@ class FakeReportService implements ReportService {
   Completer<Map<String, dynamic>>? pending;
 
   final List<SubmitCall> calls = [];
+  final List<String> supportCalls = [];
 
   @override
   Future<Map<String, dynamic>> submitReport({
@@ -53,6 +54,23 @@ class FakeReportService implements ReportService {
     final wait = pending;
     if (wait != null) return wait.future;
     return hasil;
+  }
+
+  @override
+  Future<Map<String, dynamic>> addSupport({
+    required String reportId,
+    required AppUser reporter,
+  }) async {
+    supportCalls.add(reportId);
+    final e = error;
+    if (e != null) throw e;
+    return {
+      'merged': true,
+      'already_supported': false,
+      'report_id': reportId,
+      'ticket_number': 'TKT-DUPLICATE',
+      'message': 'Dukungan ditambahkan.',
+    };
   }
 
   @override

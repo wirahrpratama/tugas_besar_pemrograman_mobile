@@ -10,7 +10,9 @@ import '../../theme/app_spacing.dart';
 import '../../widgets/app_top_bar.dart';
 import '../../widgets/report_photo.dart';
 import '../../widgets/seed_master_data_button.dart';
+import 'admin_master_data_screen.dart';
 import '../tracking/report_chat_screen.dart';
+import 'widgets/role_dashboard_cards.dart';
 
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key, required this.user});
@@ -49,7 +51,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     try {
       repository = context.read<ReportRepository>();
     } on ProviderNotFoundException {
-      return _buildWithoutData(context);
+      return _AdminWithoutDataView(user: widget.user);
     }
 
     return Scaffold(
@@ -61,6 +63,15 @@ class _AdminDashboardState extends State<AdminDashboard> {
         photoUrl: widget.user.photoUrl,
         extraActions: [
           IconButton(
+            tooltip: 'Kelola ruangan dan kategori',
+            icon: const Icon(Icons.qr_code_2_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => AdminMasterDataScreen(user: widget.user),
+              ),
+            ),
+          ),
+          IconButton(
             tooltip: 'Kelola peran pengguna',
             icon: const Icon(Icons.manage_accounts_outlined),
             onPressed: () => _openUserRoleSheet(context, repository!),
@@ -68,10 +79,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
         ],
       ),
       body: StreamBuilder<List<Report>>(
-        stream: repository.watchReportsForAdmin(
-          status: _status,
-          prioritas: _priority,
-        ),
+        stream: repository.watchReportsForAdmin(),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return const _EmptyMessage(
@@ -88,9 +96,12 @@ class _AdminDashboardState extends State<AdminDashboard> {
           final reports = allReports
               .where(
                 (report) =>
-                    _categoryId == null ||
-                    report.categoryId == _categoryId ||
-                    report.namaObjek == _categoryId,
+                    (_status == null || report.status == _status) &&
+                    (_priority == null ||
+                        report.prioritas.toLowerCase() == _priority) &&
+                    (_categoryId == null ||
+                        report.categoryId == _categoryId ||
+                        report.namaObjek == _categoryId),
               )
               .toList();
           final urgentCount = reports
@@ -112,12 +123,24 @@ class _AdminDashboardState extends State<AdminDashboard> {
                       ),
                       child: Column(
                         children: [
-                          _AdminWelcomeCard(user: widget.user),
+                          RoleWelcomeBanner(
+                            user: widget.user,
+                            roleBadge: 'Administrator',
+                            fallbackName: 'Admin',
+                            subtitle:
+                                'Kelola laporan dan bantu percepat penanganan fasilitas.',
+                            icon: Icons.admin_panel_settings_outlined,
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          _AdminAnalyticsPanel(
+                            reports: allReports,
+                            repository: repository!,
+                          ),
                           const SizedBox(height: AppSpacing.md),
                           Row(
                             children: [
                               Expanded(
-                                child: _AdminMetricCard(
+                                child: RoleMetricCard(
                                   icon: Icons.confirmation_number_outlined,
                                   label: 'Tiket tampil',
                                   count: reports.length,
@@ -127,7 +150,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                               ),
                               const SizedBox(width: AppSpacing.sm),
                               Expanded(
-                                child: _AdminMetricCard(
+                                child: RoleMetricCard(
                                   icon: Icons.priority_high_rounded,
                                   label: 'Darurat',
                                   count: urgentCount,
@@ -220,22 +243,36 @@ class _AdminDashboardState extends State<AdminDashboard> {
       ),
     );
   }
+}
 
-  Widget _buildWithoutData(BuildContext context) {
+class _AdminWithoutDataView extends StatelessWidget {
+  const _AdminWithoutDataView({required this.user});
+
+  final AppUser user;
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.surfaceVariant,
       appBar: AppTopBar(
         title: 'Dashboard Admin',
-        profileUid: widget.user.uid,
-        userName: widget.user.nama,
-        photoUrl: widget.user.photoUrl,
+        profileUid: user.uid,
+        userName: user.nama,
+        photoUrl: user.photoUrl,
       ),
       body: SafeArea(
         child: Column(
           children: [
             Padding(
               padding: AppSpacing.paddingAllLg,
-              child: _AdminWelcomeCard(user: widget.user),
+              child: RoleWelcomeBanner(
+                user: user,
+                roleBadge: 'Administrator',
+                fallbackName: 'Admin',
+                subtitle:
+                    'Kelola laporan dan bantu percepat penanganan fasilitas.',
+                icon: Icons.admin_panel_settings_outlined,
+              ),
             ),
             const Expanded(
               child: _EmptyMessage(
@@ -260,139 +297,218 @@ class _AdminDashboardState extends State<AdminDashboard> {
   }
 }
 
-class _AdminWelcomeCard extends StatelessWidget {
-  const _AdminWelcomeCard({required this.user});
+class _AdminAnalyticsPanel extends StatelessWidget {
+  const _AdminAnalyticsPanel({required this.reports, required this.repository});
 
-  final AppUser user;
+  final List<Report> reports;
+  final ReportRepository repository;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final name = user.nama.trim().isEmpty ? 'Admin' : user.nama.trim();
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      decoration: BoxDecoration(
-        gradient: AppColors.heroGradient,
-        borderRadius: BorderRadius.circular(AppRadius.xxxl),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.25),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
+    final resolved = reports
+        .where(
+          (report) =>
+              report.status == ReportStatus.resolved &&
+              report.createdAt != null &&
+              (report.resolvedAt ?? report.updatedAt) != null,
+        )
+        .toList();
+    final slaEvaluated = resolved
+        .where((report) => report.slaDeadline != null)
+        .toList();
+    final onTime = slaEvaluated
+        .where(
+          (report) => !(report.resolvedAt ?? report.updatedAt)!.isAfter(
+            report.slaDeadline!,
           ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+        )
+        .length;
+    final slaPercent = slaEvaluated.isEmpty
+        ? null
+        : (onTime * 100 / slaEvaluated.length);
+    final repairHours = resolved
+        .map(
+          (report) =>
+              (report.resolvedAt ?? report.updatedAt)!
+                  .difference(report.createdAt!)
+                  .inMinutes /
+              60,
+        )
+        .where((hours) => hours >= 0)
+        .toList();
+    final averageHours = repairHours.isEmpty
+        ? null
+        : repairHours.reduce((a, b) => a + b) / repairHours.length;
+
+    final cutoff = DateTime.now().subtract(const Duration(days: 30));
+    final recent = reports.where(
+      (report) =>
+          report.createdAt != null &&
+          report.createdAt!.isAfter(cutoff) &&
+          report.status != ReportStatus.cancelled &&
+          report.status != ReportStatus.rejected,
+    );
+    final repeated = <(String, String), List<Report>>{};
+    for (final report in recent) {
+      repeated
+          .putIfAbsent((report.locationId, report.categoryId), () => [])
+          .add(report);
+    }
+    final recurringAlerts =
+        repeated.values.where((group) => group.length >= 3).toList()
+          ..sort((a, b) => b.length.compareTo(a.length));
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Analitik & evaluasi SLA',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryDark,
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                  ),
-                  child: Text(
-                    'Administrator',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: AppColors.surface,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                _AnalyticsMetric(
+                  label: 'Tepat SLA',
+                  value: slaPercent == null
+                      ? '—'
+                      : '${slaPercent.toStringAsFixed(0)}%',
+                  detail: '${slaEvaluated.length} tiket selesai',
                 ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  'Halo, $name',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    color: AppColors.surface,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  'Kelola laporan dan bantu percepat penanganan fasilitas.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppColors.surface.withValues(alpha: 0.9),
-                  ),
+                _AnalyticsMetric(
+                  label: 'Rata-rata perbaikan',
+                  value: averageHours == null
+                      ? '—'
+                      : '${averageHours.toStringAsFixed(1)} jam',
+                  detail: 'dari tiket selesai',
                 ),
               ],
             ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          const CircleAvatar(
-            radius: 25,
-            backgroundColor: AppColors.surface,
-            foregroundColor: AppColors.primaryDark,
-            child: Icon(Icons.admin_panel_settings_outlined, size: 28),
-          ),
-        ],
+            const SizedBox(height: AppSpacing.md),
+            if (!reports.any(
+              (report) =>
+                  report.status == ReportStatus.resolved &&
+                  report.confirmedByReporter &&
+                  report.assignedTeknisiUid?.isNotEmpty == true,
+            ))
+              Text(
+                'Belum ada rating teknisi.',
+                style: Theme.of(context).textTheme.bodySmall,
+              )
+            else
+              FutureBuilder<Map<String, double>>(
+                future: repository.getTechnicianAverageRatings(reports),
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return const Text('Rating teknisi belum dapat dihitung.');
+                  }
+                  if (!snapshot.hasData) {
+                    return const LinearProgressIndicator();
+                  }
+                  if (snapshot.data!.isEmpty) {
+                    return Text(
+                      'Belum ada rating teknisi.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    );
+                  }
+                  return Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.xs,
+                    children: snapshot.data!.entries
+                        .map(
+                          (entry) => Chip(
+                            avatar: const Icon(Icons.star, size: 16),
+                            label: Text(
+                              '${_technicianName(entry.key, reports)} · ${entry.value.toStringAsFixed(1)}/5',
+                            ),
+                          ),
+                        )
+                        .toList(),
+                  );
+                },
+              ),
+            if (recurringAlerts.isNotEmpty) ...[
+              const Divider(height: AppSpacing.xl),
+              Text(
+                'Peringatan perawatan berulang · 30 hari',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              for (final group in recurringAlerts.take(3))
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.build_circle_outlined),
+                  title: Text(
+                    '${group.first.namaObjek} · ${group.first.namaRuangan}',
+                  ),
+                  subtitle: Text(
+                    'Dilaporkan ${group.length} kali. Rekomendasi: audit menyeluruh atau evaluasi penggantian unit.',
+                  ),
+                ),
+            ],
+          ],
+        ),
       ),
     );
   }
+
+  String _technicianName(String uid, List<Report> reports) {
+    for (final report in reports) {
+      if (report.assignedTeknisiUid == uid) {
+        final name = report.assignedTeknisiNama?.trim();
+        if (name != null && name.isNotEmpty) return name;
+      }
+    }
+    return 'Teknisi';
+  }
 }
 
-class _AdminMetricCard extends StatelessWidget {
-  const _AdminMetricCard({
-    required this.icon,
+class _AnalyticsMetric extends StatelessWidget {
+  const _AnalyticsMetric({
     required this.label,
-    required this.count,
-    required this.color,
-    required this.background,
+    required this.value,
+    required this.detail,
   });
 
-  final IconData icon;
   final String label;
-  final int count;
-  final Color color;
-  final Color background;
+  final String value;
+  final String detail;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
+      constraints: const BoxConstraints(minWidth: 130),
+      padding: const EdgeInsets.all(AppSpacing.sm),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppRadius.xl),
+        color: AppColors.surfaceVariant,
+        borderRadius: BorderRadius.circular(AppRadius.md),
         border: Border.all(color: AppColors.border),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CircleAvatar(
-            radius: 19,
-            backgroundColor: background,
-            foregroundColor: color,
-            child: Icon(icon, size: 20),
+          Text(
+            label,
+            style: Theme.of(
+              context,
+            ).textTheme.labelSmall?.copyWith(color: AppColors.muted),
           ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '$count',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-                ),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.labelSmall?.copyWith(color: AppColors.muted),
-                ),
-              ],
-            ),
+          Text(
+            value,
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(color: AppColors.ink),
+          ),
+          Text(
+            detail,
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: AppColors.muted),
           ),
         ],
       ),
@@ -630,10 +746,7 @@ class _AdminReportCard extends StatelessWidget {
 }
 
 class _AdminReportFeedback extends StatelessWidget {
-  const _AdminReportFeedback({
-    required this.report,
-    required this.repository,
-  });
+  const _AdminReportFeedback({required this.report, required this.repository});
 
   final Report report;
   final ReportRepository repository;
@@ -648,9 +761,7 @@ class _AdminReportFeedback extends StatelessWidget {
         if (snapshot.hasError) {
           content = Text(
             'Penilaian gagal dimuat. Periksa koneksi lalu buka tiket lagi.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: AppColors.danger,
-            ),
+            style: theme.textTheme.bodySmall?.copyWith(color: AppColors.danger),
           );
         } else if (snapshot.connectionState == ConnectionState.waiting &&
             !snapshot.hasData) {

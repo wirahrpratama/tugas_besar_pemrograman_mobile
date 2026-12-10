@@ -73,18 +73,7 @@ class _ReportTrackingScreenState extends State<ReportTrackingScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(
-                AppSpacing.md,
-                AppSpacing.sm,
-                AppSpacing.md,
-                0,
-              ),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: AppBackButton(),
-              ),
-            ),
+            const AppBackHeader(),
             Expanded(
               child: StreamBuilder<Report?>(
                 stream: _reportStream,
@@ -604,11 +593,11 @@ class _ResolutionConfirmationCardState
                   ? null
                   : () => _submitResolution(accepted: true),
               icon: _submitting
-                  ? SizedBox.square(
+                  ? const SizedBox.square(
                       dimension: 18,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: theme.colorScheme.onPrimary,
+                        color: AppColors.surface,
                       ),
                     )
                   : const Icon(Icons.check_circle_outline_rounded),
@@ -1090,11 +1079,11 @@ class _ReporterFeedbackCardState extends State<_ReporterFeedbackCard> {
                   child: FilledButton(
                     onPressed: _submitting ? null : _submitFeedback,
                     child: _submitting
-                        ? SizedBox.square(
+                        ? const SizedBox.square(
                             dimension: 20,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: theme.colorScheme.onPrimary,
+                              color: AppColors.surface,
                             ),
                           )
                         : const Text('Kirim penilaian'),

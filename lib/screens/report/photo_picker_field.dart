@@ -18,12 +18,14 @@ class PhotoPickerField extends StatelessWidget {
   const PhotoPickerField({
     super.key,
     required this.foto,
+    required this.previewRevision,
     required this.busy,
     required this.errorText,
     required this.onPick,
   });
 
   final XFile? foto;
+  final int previewRevision;
 
   /// True selama picker terbuka: tombol dinonaktifkan agar tidak dobel.
   final bool busy;
@@ -55,7 +57,7 @@ class PhotoPickerField extends StatelessWidget {
               height: 200,
               child: foto == null
                   ? const _EmptyPhoto()
-                  : _Preview(path: foto.path),
+                  : _Preview(path: foto.path, revision: previewRevision),
             ),
           ),
         ),
@@ -125,9 +127,9 @@ class _EmptyPhoto extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
           Text(
             'Belum ada foto',
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: AppColors.muted,
-            ),
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(color: AppColors.muted),
           ),
         ],
       ),
@@ -136,13 +138,13 @@ class _EmptyPhoto extends StatelessWidget {
 }
 
 class _Preview extends StatelessWidget {
-  const _Preview({required this.path});
+  const _Preview({required this.path, required this.revision});
 
   final String path;
+  final int revision;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     return LayoutBuilder(
       builder: (context, constraints) {
         // cacheWidth: foto kamera bisa 4000 px lebih. Gambar didekode
@@ -152,13 +154,13 @@ class _Preview extends StatelessWidget {
         final cacheWidth = (constraints.maxWidth * dpr).round();
         Widget gagal(BuildContext context, Object _, StackTrace? _) =>
             ColoredBox(
-              color: colorScheme.surfaceContainerHighest,
+              color: AppColors.surfaceVariant,
               child: Center(
                 child: Text(
                   'Pratinjau tidak dapat ditampilkan. Coba ambil ulang.',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
+                    color: AppColors.muted,
                   ),
                 ),
               ),
@@ -169,7 +171,7 @@ class _Preview extends StatelessWidget {
         return kIsWeb
             ? Image.network(
                 path,
-                key: const ValueKey('foto-pratinjau'),
+                key: ValueKey('foto-pratinjau-$revision'),
                 width: double.infinity,
                 height: constraints.maxHeight,
                 fit: BoxFit.cover,
@@ -179,7 +181,7 @@ class _Preview extends StatelessWidget {
               )
             : Image.file(
                 File(path),
-                key: const ValueKey('foto-pratinjau'),
+                key: ValueKey('foto-pratinjau-$revision'),
                 width: double.infinity,
                 height: constraints.maxHeight,
                 fit: BoxFit.cover,

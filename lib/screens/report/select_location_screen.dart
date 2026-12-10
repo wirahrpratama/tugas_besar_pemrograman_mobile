@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/report_models.dart';
 import '../../services/report_repository.dart';
+import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_top_bar.dart';
@@ -145,18 +146,7 @@ class _SelectLocationScreenState extends State<SelectLocationScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(
-                AppSpacing.md,
-                AppSpacing.sm,
-                AppSpacing.md,
-                0,
-              ),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: AppBackButton(),
-              ),
-            ),
+            const AppBackHeader(),
             Expanded(
               child: StreamBuilder<List<CampusLocation>>(
                 stream: _locations,
@@ -183,7 +173,22 @@ class _SelectLocationScreenState extends State<SelectLocationScreen> {
                           'data master ruangan; daftar akan muncul otomatis.',
                     );
                   }
-                  return _buildForm(locations);
+                  return _LocationSelectionForm(
+                    formKey: _formKey,
+                    autovalidateMode: _autovalidateMode,
+                    searchController: _searchController,
+                    locations: locations,
+                    selectedGedung: _gedung,
+                    selectedRuanganId: _ruanganId,
+                    recentLocationId: _recentLocationId,
+                    onGedungChanged: (value) => setState(() {
+                      if (value != _gedung) _ruanganId = null;
+                      _gedung = value;
+                    }),
+                    onRuanganChanged: (value) =>
+                        setState(() => _ruanganId = value),
+                    onContinue: _lanjut,
+                  );
                 },
               ),
             ),
@@ -192,10 +197,38 @@ class _SelectLocationScreenState extends State<SelectLocationScreen> {
       ),
     );
   }
+}
 
-  Widget _buildForm(List<CampusLocation> locations) {
+class _LocationSelectionForm extends StatelessWidget {
+  const _LocationSelectionForm({
+    required this.formKey,
+    required this.autovalidateMode,
+    required this.searchController,
+    required this.locations,
+    required this.selectedGedung,
+    required this.selectedRuanganId,
+    required this.recentLocationId,
+    required this.onGedungChanged,
+    required this.onRuanganChanged,
+    required this.onContinue,
+  });
+
+  final GlobalKey<FormState> formKey;
+  final AutovalidateMode autovalidateMode;
+  final TextEditingController searchController;
+  final List<CampusLocation> locations;
+  final String? selectedGedung;
+  final String? selectedRuanganId;
+  final String? recentLocationId;
+  final ValueChanged<String?> onGedungChanged;
+  final ValueChanged<String?> onRuanganChanged;
+  final void Function(CampusLocation? terpilih, {bool skipValidation})
+  onContinue;
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final query = _searchController.text.trim().toLowerCase();
+    final query = searchController.text.trim().toLowerCase();
     final matchingLocations = query.isEmpty
         ? locations
         : locations.where((location) {
@@ -204,33 +237,30 @@ class _SelectLocationScreenState extends State<SelectLocationScreen> {
                 location.kodeRuangan.toLowerCase().contains(query);
           }).toList();
     final gedungList = daftarGedung(matchingLocations);
-    // Data master bisa berubah saat layar terbuka. Pilihan yang sudah tidak
-    // ada di daftar dianggap kosong, supaya dropdown tidak menerima nilai
-    // tanpa item (assert "exactly one item").
-    final gedung = gedungList.contains(_gedung) ? _gedung : null;
+    final gedung = gedungList.contains(selectedGedung) ? selectedGedung : null;
     final ruanganList = ruanganDiGedung(matchingLocations, gedung);
-    // Bawaan DropdownButton = titleMedium (w600), lebih tebal dari teks input
-    // di form lain; samakan ke bodyLarge.
     final dropdownStyle = theme.textTheme.bodyLarge?.copyWith(
-      color: theme.colorScheme.onSurface,
+      color: AppColors.ink,
     );
-    final terpilih = ruanganList.where((l) => l.id == _ruanganId).firstOrNull;
+    final terpilih = ruanganList
+        .where((l) => l.id == selectedRuanganId)
+        .firstOrNull;
     final recentLocation = locations
-        .where((location) => location.id == _recentLocationId)
+        .where((location) => location.id == recentLocationId)
         .firstOrNull;
 
     return SingleChildScrollView(
       padding: AppSpacing.paddingAllLg,
       child: Form(
-        key: _formKey,
-        autovalidateMode: _autovalidateMode,
+        key: formKey,
+        autovalidateMode: autovalidateMode,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
               'Cari dan pilih ruangan tempat fasilitas yang rusak.',
               style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+                color: AppColors.muted,
               ),
             ),
             if (recentLocation != null) ...[
@@ -245,16 +275,13 @@ class _SelectLocationScreenState extends State<SelectLocationScreen> {
                     '${recentLocation.kodeRuangan}',
                   ),
                   trailing: const Icon(Icons.arrow_forward_rounded),
-                  onTap: () => _lanjut(
-                    recentLocation,
-                    skipValidation: true,
-                  ),
+                  onTap: () => onContinue(recentLocation, skipValidation: true),
                 ),
               ),
             ],
             const SizedBox(height: AppSpacing.xl),
             TextField(
-              controller: _searchController,
+              controller: searchController,
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
                 labelText: 'Cari gedung, ruangan, atau kode',
@@ -263,7 +290,7 @@ class _SelectLocationScreenState extends State<SelectLocationScreen> {
                     ? null
                     : IconButton(
                         tooltip: 'Hapus pencarian',
-                        onPressed: _searchController.clear,
+                        onPressed: searchController.clear,
                         icon: const Icon(Icons.close_rounded),
                       ),
               ),
@@ -275,12 +302,10 @@ class _SelectLocationScreenState extends State<SelectLocationScreen> {
                 child: Text(
                   'Ruangan tidak ditemukan. Periksa nama atau kode ruangan.',
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.error,
+                    color: AppColors.danger,
                   ),
                 ),
               ),
-            // initialValue (bukan `value`, yang deprecated sejak Flutter
-            // 3.33). Bila initialValue berubah, field ikut memperbarui nilainya.
             DropdownButtonFormField<String>(
               initialValue: gedung,
               isExpanded: true,
@@ -291,11 +316,7 @@ class _SelectLocationScreenState extends State<SelectLocationScreen> {
                 for (final g in gedungList)
                   DropdownMenuItem(value: g, child: Text(g)),
               ],
-              onChanged: (value) => setState(() {
-                // Dropdown dependen: ganti gedung = pilihan ruangan dikosongkan.
-                if (value != _gedung) _ruanganId = null;
-                _gedung = value;
-              }),
+              onChanged: onGedungChanged,
               validator: (value) =>
                   value == null ? 'Pilih gedung terlebih dahulu.' : null,
             ),
@@ -317,14 +338,14 @@ class _SelectLocationScreenState extends State<SelectLocationScreen> {
                     ),
                   ),
               ],
-              onChanged: (value) => setState(() => _ruanganId = value),
+              onChanged: onRuanganChanged,
               validator: (value) =>
                   value == null ? 'Pilih ruangan terlebih dahulu.' : null,
             ),
             const SizedBox(height: AppSpacing.xl),
             AppButton(
               label: 'Lanjut buat laporan',
-              onPressed: () => _lanjut(terpilih),
+              onPressed: () => onContinue(terpilih),
             ),
           ],
         ),
@@ -349,7 +370,6 @@ class _StatusMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     final label = actionLabel;
     return Center(
       child: SingleChildScrollView(
@@ -357,14 +377,14 @@ class _StatusMessage extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 48, color: colorScheme.onSurfaceVariant),
+            Icon(icon, size: 48, color: AppColors.muted),
             const SizedBox(height: AppSpacing.lg),
             Text(
               message,
               textAlign: TextAlign.center,
               style: Theme.of(
                 context,
-              ).textTheme.bodyMedium?.copyWith(color: colorScheme.onSurface),
+              ).textTheme.bodyMedium?.copyWith(color: AppColors.ink),
             ),
             if (label != null) ...[
               const SizedBox(height: AppSpacing.lg),

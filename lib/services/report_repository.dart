@@ -26,6 +26,49 @@ class ReportRepository {
     return CampusLocation.fromDoc(snap.docs.first);
   }
 
+  /// Mencari satu tiket aktif untuk fasilitas terpilih sebelum pelapor mengisi
+  /// deskripsi atau mengambil foto.
+  Future<Report?> getActiveReport(String locationId, String categoryId) async {
+    final lock = await _db
+        .collection('active_tickets')
+        .doc('${locationId}_$categoryId')
+        .get();
+    final reportId = lock.data()?['report_id'];
+    if (!lock.exists || reportId is! String || reportId.isEmpty) return null;
+    final doc = await _db.collection('reports').doc(reportId).get();
+    if (!doc.exists || doc.data() == null) return null;
+    final report = Report.fromDoc(doc);
+    if (!const {
+      ReportStatus.reported,
+      ReportStatus.verified,
+      ReportStatus.assigned,
+      ReportStatus.inProgress,
+    }.contains(report.status)) {
+      return null;
+    }
+    return report;
+  }
+
+  /// Daftar seluruh tiket aktif pada ruangan untuk paspor kesehatan QR.
+  Stream<List<Report>> watchActiveReportsForLocation(String locationId) {
+    const activeStatuses = {
+      ReportStatus.reported,
+      ReportStatus.verified,
+      ReportStatus.assigned,
+      ReportStatus.inProgress,
+    };
+    return _db
+        .collection('reports')
+        .where('location_id', isEqualTo: locationId)
+        .snapshots()
+        .map(
+          (snap) => snap.docs
+              .map(Report.fromDoc)
+              .where((report) => activeStatuses.contains(report.status))
+              .toList(),
+        );
+  }
+
   /// Aliran daftar master kategori fasilitas, diurutkan menurut target SLA.
   Stream<List<FacilityCategory>> watchCategories() {
     return _db
@@ -48,6 +91,97 @@ class ReportRepository {
       });
       return list;
     });
+  }
+
+  Future<String> createLocation({
+    required String kodeRuangan,
+    required String namaGedung,
+    required String namaRuangan,
+    required int lantai,
+  }) async {
+    final ref = _db.collection('locations').doc();
+    final location = CampusLocation(
+      id: ref.id,
+      kodeRuangan: kodeRuangan.trim(),
+      namaGedung: namaGedung.trim(),
+      namaRuangan: namaRuangan.trim(),
+      lantai: lantai,
+    );
+    await ref.set(location.toMap());
+    return ref.id;
+  }
+
+  Future<void> updateLocation(CampusLocation location) async {
+    await _db.collection('locations').doc(location.id).update(location.toMap());
+  }
+
+  Future<String> createCategory({
+    required String namaObjek,
+    required String prioritasDefault,
+    required int targetSlaJam,
+  }) async {
+    final ref = _db.collection('categories').doc();
+    final category = FacilityCategory(
+      id: ref.id,
+      namaObjek: namaObjek.trim(),
+      prioritasDefault: prioritasDefault,
+      targetSlaJam: targetSlaJam,
+    );
+    await ref.set(category.toMap());
+    return ref.id;
+  }
+
+  Future<void> updateCategory(FacilityCategory category) async {
+    await _db
+        .collection('categories')
+        .doc(category.id)
+        .update(category.toMap());
+  }
+
+  Future<Map<String, double>> getTechnicianAverageRatings(
+    Iterable<Report> reports,
+  ) async {
+    final eligible = reports
+        .where(
+          (report) =>
+              report.status == ReportStatus.resolved &&
+              report.confirmedByReporter &&
+              report.assignedTeknisiUid != null &&
+              report.assignedTeknisiUid!.isNotEmpty,
+        )
+        .toList();
+    final ratings = await Future.wait(
+      eligible.map((report) async {
+        final snapshot = await _db
+            .collection('reports')
+            .doc(report.id)
+            .collection('feedback')
+            .doc(report.reporterUid)
+            .get();
+        final rating = snapshot.data()?['rating'];
+        return (
+          uid: report.assignedTeknisiUid!,
+          rating: rating is num ? rating.toDouble() : null,
+        );
+      }),
+    );
+    final totals = <String, double>{};
+    final counts = <String, int>{};
+    for (final entry in ratings) {
+      final rating = entry.rating;
+      if (rating == null) continue;
+      totals.update(
+        entry.uid,
+        (total) => total + rating,
+        ifAbsent: () => rating,
+      );
+      counts.update(
+        entry.uid,
+        (previousCount) => previousCount + 1,
+        ifAbsent: () => 1,
+      );
+    }
+    return {for (final uid in totals.keys) uid: totals[uid]! / counts[uid]!};
   }
 
   /// Aliran laporan yang dibuat oleh [uid] DAN laporan yang didukungnya
@@ -128,7 +262,10 @@ class ReportRepository {
         .orderBy('created_at', descending: true)
         .limit(1)
         .snapshots()
-        .map((snap) => snap.docs.isEmpty ? null : ReportLog.fromDoc(snap.docs.first));
+        .map(
+          (snap) =>
+              snap.docs.isEmpty ? null : ReportLog.fromDoc(snap.docs.first),
+        );
   }
 
   /// Aliran umpan balik pribadi milik pelapor untuk laporan.
@@ -274,7 +411,8 @@ class ReportRepository {
   }) async {
     final trimmedText = text.trim();
     final trimmedPhotoRef = photoRef?.trim();
-    if (trimmedText.isEmpty && (trimmedPhotoRef == null || trimmedPhotoRef.isEmpty)) {
+    if (trimmedText.isEmpty &&
+        (trimmedPhotoRef == null || trimmedPhotoRef.isEmpty)) {
       throw ArgumentError.value(text, 'text', 'Pesan tidak boleh kosong.');
     }
     if (trimmedText.length > 2000) {
@@ -286,8 +424,7 @@ class ReportRepository {
     }
     if (trimmedPhotoRef != null && trimmedPhotoRef.isNotEmpty) {
       final photoId = PhotoStore.photoIdFromRef(trimmedPhotoRef);
-      if (photoId == null ||
-          !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(photoId)) {
+      if (photoId == null || !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(photoId)) {
         throw ArgumentError.value(
           photoRef,
           'photoRef',

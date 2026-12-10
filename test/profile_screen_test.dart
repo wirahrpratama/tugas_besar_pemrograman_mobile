@@ -431,6 +431,9 @@ class _FakePhotoStore implements PhotoStore {
   }
 
   @override
+  Future<Uint8List> compressForAnalysis(File file) => file.readAsBytes();
+
+  @override
   Future<String> uploadPhoto(File file) async {
     uploadCalls++;
     return 'photo:avatar-1';

@@ -194,18 +194,7 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(
-                AppSpacing.md,
-                AppSpacing.sm,
-                AppSpacing.md,
-                0,
-              ),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: AppBackButton(),
-              ),
-            ),
+            const AppBackHeader(),
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 AppSpacing.lg,
@@ -361,13 +350,11 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
                           tooltip: 'Kirim pesan',
                           onPressed: _sending ? null : _sendMessage,
                           icon: _sending
-                              ? SizedBox.square(
+                              ? const SizedBox.square(
                                   dimension: 18,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onPrimary,
+                                    color: AppColors.surface,
                                   ),
                                 )
                               : const Icon(Icons.send_rounded),

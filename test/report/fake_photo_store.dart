@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:sifasilitas/services/photo_store.dart';
 
@@ -16,6 +17,10 @@ class FakePhotoStore implements PhotoStore {
 
   /// Path file setiap upload, sesuai urutan.
   final List<String> uploads = [];
+
+  @override
+  Future<Uint8List> compressForAnalysis(File file) async =>
+      Uint8List.fromList([1, 2, 3]);
 
   @override
   Future<String> uploadPhoto(File file) async {

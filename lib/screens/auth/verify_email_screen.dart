@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../services/auth_service.dart';
+import '../../theme/app_colors.dart';
 import '../../theme/app_icon_size.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_button.dart';
@@ -107,10 +108,10 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(
+          const Icon(
             Icons.mark_email_unread_outlined,
             size: AppIconSize.large,
-            color: theme.colorScheme.primary,
+            color: AppColors.primary,
           ),
           const SizedBox(height: AppSpacing.lg),
           Text(

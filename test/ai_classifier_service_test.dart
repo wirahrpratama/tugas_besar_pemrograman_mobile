@@ -1,15 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sifasilitas/services/ai_classifier_service.dart';
 
-http.Response _geminiResponse(
-  String text, {
-  int statusCode = 200,
-}) {
+http.Response _geminiResponse(String text, {int statusCode = 200}) {
   return http.Response(
     jsonEncode({
       'candidates': [
@@ -28,6 +26,121 @@ http.Response _geminiResponse(
 }
 
 void main() {
+  test(
+    'analisis foto mengirim gambar base64 dan mengembalikan draf visual',
+    () async {
+      Map<String, dynamic>? requestBody;
+      final client = MockClient((request) async {
+        requestBody = jsonDecode(request.body) as Map<String, dynamic>;
+        return _geminiResponse(
+          jsonEncode({
+            'category_id': 'cat_lampu',
+            'prioritas': 'darurat',
+            'alasan': 'Kabel terbuka berisiko.',
+            'deskripsi_draft': 'Kabel lampu terkelupas di dekat saklar.',
+            'foto_sesuai': true,
+            'catatan_foto': 'Foto jelas dan menunjukkan kelistrikan ruangan.',
+          }),
+        );
+      });
+
+      final result = await AiClassifierService(
+        geminiApiKey: 'key',
+        client: client,
+      ).analyzePhoto(Uint8List.fromList([1, 2, 3]), currentDescription: '');
+
+      final parts =
+          ((requestBody!['contents'] as List).single as Map)['parts'] as List;
+      final imagePart =
+          parts.singleWhere((part) => (part as Map).containsKey('inline_data'))
+              as Map;
+      expect(
+        (imagePart['inline_data'] as Map)['data'],
+        base64Encode([1, 2, 3]),
+      );
+      expect(result.categoryId, 'cat_lampu');
+      expect(result.prioritas, 'darurat');
+      expect(
+        result.draftDescription,
+        'Kabel lampu terkelupas di dekat saklar.',
+      );
+      expect(result.photoSuitable, isTrue);
+      expect(result.photoAssessment, contains('Foto jelas'));
+    },
+  );
+
+  test(
+    'alasan visual menjadi draf bila deskripsi_draft tidak dikirim',
+    () async {
+      final client = MockClient((_) async {
+        return _geminiResponse(
+          jsonEncode({
+            'category_id': 'cat_lampu',
+            'prioritas': 'tinggi',
+            'alasan': 'Lampu ruang kelas tampak pecah.',
+            'foto_sesuai': true,
+          }),
+        );
+      });
+
+      final result = await AiClassifierService(
+        geminiApiKey: 'key',
+        client: client,
+      ).analyzePhoto(Uint8List.fromList([1, 2, 3]));
+
+      expect(result.draftDescription, 'Lampu ruang kelas tampak pecah.');
+    },
+  );
+
+  test('foto yang dinilai tidak sesuai tidak menjadi draf deskripsi', () async {
+    final client = MockClient((_) async {
+      return _geminiResponse(
+        jsonEncode({
+          'category_id': 'cat_lampu',
+          'prioritas': 'rendah',
+          'alasan': 'Foto tidak menunjukkan kerusakan fasilitas.',
+          'foto_sesuai': false,
+          'catatan_foto': 'Foto tidak relevan.',
+        }),
+      );
+    });
+
+    final result = await AiClassifierService(
+      geminiApiKey: 'key',
+      client: client,
+    ).analyzePhoto(Uint8List.fromList([1, 2, 3]));
+
+    expect(result.draftDescription, isNull);
+  });
+
+  test(
+    'perbandingan foto mengembalikan indikator kesesuaian perbaikan',
+    () async {
+      final client = MockClient((_) async {
+        return _geminiResponse(
+          jsonEncode({
+            'objek_sama': true,
+            'tampak_diperbaiki': true,
+            'ringkasan': 'Objek sama dan kondisi tampak sudah diperbaiki.',
+          }),
+        );
+      });
+
+      final result =
+          await AiClassifierService(
+            geminiApiKey: 'key',
+            client: client,
+          ).compareRepairPhotos(
+            before: Uint8List.fromList([1]),
+            after: Uint8List.fromList([2]),
+          );
+
+      expect(result?.sameFacility, isTrue);
+      expect(result?.repaired, isTrue);
+      expect(result?.summary, contains('sudah diperbaiki'));
+    },
+  );
+
   group('AiClassifierService - Jalur Gemini API', () {
     test(
       'mengirim header & payload yang benar serta mengembalikan JSON valid',
@@ -64,10 +177,9 @@ void main() {
         );
         expect(capturedHeaders?['x-goog-api-key'], 'test-key-123');
         expect(capturedHeaders?['content-type'], contains('application/json'));
-        expect(
-          capturedBody?['generationConfig'],
-          {'responseMimeType': 'application/json'},
-        );
+        expect(capturedBody?['generationConfig'], {
+          'responseMimeType': 'application/json',
+        });
 
         expect(result.categoryId, 'cat_proyektor');
         expect(result.prioritas, 'tinggi');
@@ -305,12 +417,15 @@ void main() {
       },
     );
 
-    test('keluhan umum tanpa kata kunci jatuh aman ke cat_ruang_kelas', () async {
-      final generic = await offlineService.classifyComplaint(
-        'Mohon segera diperiksa kondisi ruangan',
-      );
-      expect(generic.categoryId, 'cat_ruang_kelas');
-      expect(generic.prioritas, 'rendah');
-    });
+    test(
+      'keluhan umum tanpa kata kunci jatuh aman ke cat_ruang_kelas',
+      () async {
+        final generic = await offlineService.classifyComplaint(
+          'Mohon segera diperiksa kondisi ruangan',
+        );
+        expect(generic.categoryId, 'cat_ruang_kelas');
+        expect(generic.prioritas, 'rendah');
+      },
+    );
   });
 }

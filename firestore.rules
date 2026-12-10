@@ -248,13 +248,19 @@ service cloud.firestore {
         let newData = request.resource.data;
         return isTeknisi()
             && oldData.get('assigned_teknisi_uid', null) == request.auth.uid
-            && changedKeys().hasOnly(['status', 'updated_at', 'foto_sesudah_url'])
+            && changedKeys().hasOnly([
+              'status', 'updated_at', 'foto_sesudah_url', 'resolved_at'
+            ])
             && (
-              (oldData.status == 'assigned' && newData.status == 'in_progress')
+              (oldData.status == 'assigned'
+                && newData.status == 'in_progress'
+                && newData.get('resolved_at', null)
+                   == oldData.get('resolved_at', null))
               || (oldData.status == 'in_progress'
                 && newData.status == 'resolved'
                 && newData.get('foto_sesudah_url', null) is string
-                && newData.foto_sesudah_url.size() > 0)
+                && newData.foto_sesudah_url.size() > 0
+                && newData.get('resolved_at', null) == request.time)
             );
       }
 

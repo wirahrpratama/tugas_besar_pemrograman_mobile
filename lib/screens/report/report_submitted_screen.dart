@@ -158,20 +158,19 @@ class _StatusHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     final (icon, warna, latar, judul, penjelasan) = switch (varian) {
       VarianHasil.tiketBaru => (
         Icons.check_circle_outline,
-        colorScheme.primary,
-        colorScheme.primaryContainer,
+        AppColors.primary,
+        AppColors.primaryContainer,
         'Laporan terkirim',
         'Tiket baru sudah dibuat. Admin fasilitas akan memverifikasi '
             'laporan Anda, lalu menugaskan teknisi.',
       ),
       VarianHasil.digabung => (
         Icons.group_add_outlined,
-        colorScheme.secondary,
-        colorScheme.secondaryContainer,
+        AppColors.secondary,
+        AppColors.secondaryContainer,
         'Dukungan Anda tercatat',
         'Kerusakan ini sudah dilaporkan dan sedang ditangani. Laporan Anda '
             'digabung ke tiket yang sama sebagai +1 dukungan, sehingga '
@@ -179,8 +178,8 @@ class _StatusHeader extends StatelessWidget {
       ),
       VarianHasil.sudahMendukung => (
         Icons.info_outline,
-        colorScheme.onSurfaceVariant,
-        colorScheme.surfaceContainerHighest,
+        AppColors.muted,
+        AppColors.surfaceVariant,
         'Anda sudah mendukung laporan ini',
         'Anda sudah tercatat sebagai pelapor atau pendukung tiket ini, jadi '
             'tidak ada perubahan. Pantau statusnya di riwayat.',
@@ -200,7 +199,7 @@ class _StatusHeader extends StatelessWidget {
           judul,
           textAlign: TextAlign.center,
           style: theme.textTheme.headlineSmall?.copyWith(
-            color: colorScheme.onSurface,
+            color: AppColors.ink,
           ),
         ),
         const SizedBox(height: AppSpacing.sm),
@@ -208,7 +207,7 @@ class _StatusHeader extends StatelessWidget {
           penjelasan,
           textAlign: TextAlign.center,
           style: theme.textTheme.bodyMedium?.copyWith(
-            color: colorScheme.onSurfaceVariant,
+            color: AppColors.muted,
           ),
         ),
       ],
