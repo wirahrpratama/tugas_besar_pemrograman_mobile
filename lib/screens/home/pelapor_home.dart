@@ -9,7 +9,6 @@ import '../../services/photo_store.dart';
 import '../../services/report_repository.dart';
 import '../../services/report_service.dart';
 import '../../theme/app_colors.dart';
-import '../../theme/app_icon_size.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_top_bar.dart';
@@ -21,9 +20,9 @@ import '../report/select_location_screen.dart';
 import '../tracking/report_chat_screen.dart';
 import '../tracking/report_tracking_screen.dart';
 import 'widgets/pelapor_active_reports.dart';
+import 'widgets/pelapor_beranda_tab.dart';
 import 'widgets/pelapor_category_grid.dart';
-import 'widgets/pelapor_header_strip.dart';
-import 'widgets/pelapor_hero_carousel.dart';
+import 'widgets/pelapor_history_tab.dart';
 import 'widgets/pelapor_trust_strip.dart';
 import 'pelapor_updates_screen.dart';
 
@@ -344,182 +343,63 @@ class _PelaporHomeState extends State<PelaporHome> {
               ]
             : const [],
       ),
-      body: _buildBody(),
+      body: switch (_currentTab) {
+        PelaporTab.beranda || PelaporTab.pindai => PelaporBerandaTab(
+          categoriesStream: _categoriesStream,
+          reportsStream: _watchUserReports(context, widget.user.uid),
+          searchController: _searchController,
+          heroController: _heroController,
+          heroPage: _heroPage,
+          searchQuery: _searchQuery,
+          priorityFilter: _priorityFilter,
+          queuedReportsCount: _queuedReportsCount,
+          flushingQueue: _flushingQueue,
+          filterCategories: _filterCategories,
+          filterReports: _filterReports,
+          onSearchChanged: (value) => setState(() => _searchQuery = value),
+          onClearFilters: _clearSearchAndFilters,
+          onOpenPriorityFilter: () => _showPriorityFilterSheet(context),
+          onFlushQueue: () => _refreshAndFlushQueue(notifyOnFailure: true),
+          onHeroPageChanged: (index) => setState(() => _heroPage = index),
+          onScanQr: _openScanQr,
+          onSelectRoom: _openManualLocation,
+          onViewHistory: () =>
+              setState(() => _currentTab = PelaporTab.riwayat),
+          onShowAllCategories: (categories) =>
+              _showAllCategoriesSheet(context, categories),
+          onCategoryTap: (cat) => _handleCategoryTap(context, cat),
+          onInspectReport: (report) => _openReportTracking(context, report),
+          onShowProcessGuide: () => _showProcessGuideSheet(context),
+        ),
+        PelaporTab.riwayat => PelaporHistoryTab(
+          userUid: widget.user.uid,
+          reportsStream: _watchUserReports(context, widget.user.uid),
+          searchController: _searchController,
+          searchQuery: _searchQuery,
+          hasPriorityFilter: _priorityFilter != null,
+          statusFilter: _historyStatusFilter,
+          dateRange: _historyDateRange,
+          filterReports: _filterHistoryReports,
+          onSearchChanged: (value) => setState(() => _searchQuery = value),
+          onClearFilters: _clearSearchAndFilters,
+          onOpenPriorityFilter: () => _showPriorityFilterSheet(context),
+          onStatusFilterChanged: (status) =>
+              setState(() => _historyStatusFilter = status),
+          onSelectDateRange: _selectHistoryDateRange,
+          onClearDateRange: () => setState(() => _historyDateRange = null),
+          onInspectReport: (report) => _showReportQuickDetail(context, report),
+          onOpenChat: (report) => _openReportChat(context, report),
+        ),
+        PelaporTab.profil => ProfileScreen(
+          uid: widget.user.uid,
+          userName: widget.user.nama,
+          showAppBar: false,
+        ),
+      },
       bottomNavigationBar: PelaporBottomNavBar(
         currentIndex: _currentTab.index,
         onTap: _onTabTapped,
       ),
-    );
-  }
-
-  Widget _buildBody() {
-    switch (_currentTab) {
-      case PelaporTab.beranda:
-        return _buildBeranda();
-      case PelaporTab.riwayat:
-        return _buildRiwayat();
-      case PelaporTab.pindai:
-        return _buildBeranda();
-      case PelaporTab.profil:
-        return ProfileScreen(
-          uid: widget.user.uid,
-          userName: widget.user.nama,
-          showAppBar: false,
-        );
-    }
-  }
-
-  Widget _buildBeranda() {
-    final user = widget.user;
-
-    return StreamBuilder<List<FacilityCategory>>(
-      stream: _categoriesStream,
-      builder: (context, snapshot) {
-        final categories = _categoriesStream == null
-            ? facilityCategories
-            : snapshot.data?.map(FacilityCategoryData.fromCategory).toList() ??
-                  const <FacilityCategoryData>[];
-        final filteredCategories = _filterCategories(categories);
-
-        return StreamBuilder<List<Report>>(
-          stream: _watchUserReports(context, user.uid),
-          builder: (context, reportSnapshot) {
-            final isLoading =
-                reportSnapshot.connectionState == ConnectionState.waiting &&
-                !reportSnapshot.hasData;
-            final reports = reportSnapshot.data ?? const <Report>[];
-            final activeReports = reports.where((r) {
-              return r.status != ReportStatus.resolved &&
-                  r.status != ReportStatus.rejected &&
-                  r.status != ReportStatus.cancelled;
-            }).toList();
-            final filteredActiveReports = _filterReports(activeReports);
-            final hasActiveFilter =
-                _searchQuery.trim().isNotEmpty || _priorityFilter != null;
-
-            return SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.lg,
-                AppSpacing.md,
-                AppSpacing.lg,
-                AppSpacing.lg,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Bilah Pencarian & Filter Prioritas
-                  PelaporSearchBar(
-                    controller: _searchController,
-                    query: _searchQuery,
-                    hasPriorityFilter: _priorityFilter != null,
-                    onChanged: (value) => setState(() => _searchQuery = value),
-                    onClear: _clearSearchAndFilters,
-                    onFilterTap: () => _showPriorityFilterSheet(context),
-                  ),
-
-                  if (hasActiveFilter) ...[
-                    const SizedBox(height: AppSpacing.xs),
-                    PelaporActiveFilterNotice(
-                      query: _searchQuery.trim(),
-                      priorityFilter: _priorityFilter,
-                      onReset: _clearSearchAndFilters,
-                    ),
-                  ],
-
-                  if (_queuedReportsCount > 0) ...[
-                    const SizedBox(height: AppSpacing.sm),
-                    _OfflineQueueBanner(
-                      count: _queuedReportsCount,
-                      flushing: _flushingQueue,
-                      onFlush: () =>
-                          _refreshAndFlushQueue(notifyOnFailure: true),
-                    ),
-                  ],
-
-                  const SizedBox(height: AppSpacing.md),
-
-                  // Banner Hero Carousel & Indikator Halaman
-                  PelaporHeroCarousel(
-                    controller: _heroController,
-                    currentPage: _heroPage,
-                    onPageChanged: (index) => setState(() => _heroPage = index),
-                    onScanQr: _openScanQr,
-                    onSelectRoom: _openManualLocation,
-                    onViewHistory: () =>
-                        setState(() => _currentTab = PelaporTab.riwayat),
-                    onShowAllCategories: () =>
-                        _showAllCategoriesSheet(context, categories),
-                  ),
-
-                  const SizedBox(height: AppSpacing.lg),
-
-                  // Kategori & Target Layanan
-                  PelaporSectionHeader(
-                    title: 'Kategori & Target Layanan',
-                    trailingLabel: 'Lihat semua',
-                    onTrailingTap: () =>
-                        _showAllCategoriesSheet(context, categories),
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  if (_categoriesStream != null &&
-                      snapshot.connectionState == ConnectionState.waiting &&
-                      !snapshot.hasData)
-                    const Center(child: CircularProgressIndicator())
-                  else if (snapshot.hasError)
-                    Text(
-                      'Kategori fasilitas gagal dimuat. Periksa koneksi lalu coba lagi.',
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodySmall?.copyWith(color: AppColors.danger),
-                    )
-                  else
-                    PelaporCategoryGrid(
-                      categories: filteredCategories,
-                      showShortcuts: !hasActiveFilter,
-                      onCategoryTap: (cat) => _handleCategoryTap(context, cat),
-                      onScanTap: _openScanQr,
-                      onShowAllTap: () =>
-                          _showAllCategoriesSheet(context, categories),
-                      onResetFilter: _clearSearchAndFilters,
-                    ),
-
-                  const SizedBox(height: AppSpacing.lg),
-
-                  // Status Aduan Aktif
-                  PelaporSectionHeader(
-                    title: 'Status Aduan Aktif',
-                    trailingLabel: reports.isNotEmpty ? 'Lihat semua' : null,
-                    onTrailingTap: reports.isNotEmpty
-                        ? () => setState(() => _currentTab = PelaporTab.riwayat)
-                        : null,
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  PelaporActiveReportsSection(
-                    isLoading: isLoading,
-                    hasError: reportSnapshot.hasError,
-                    activeReports: filteredActiveReports,
-                    totalUnfilteredActive: activeReports.length,
-                    hasFilter: hasActiveFilter,
-                    onScanQr: _openScanQr,
-                    onViewHistory: () =>
-                        setState(() => _currentTab = PelaporTab.riwayat),
-                    onResetFilter: _clearSearchAndFilters,
-                    onInspectReport: (report) =>
-                        _openReportTracking(context, report),
-                  ),
-
-                  const SizedBox(height: AppSpacing.lg),
-
-                  // Strip alur penanganan laporan
-                  PelaporTrustStrip(
-                    onTap: () => _showProcessGuideSheet(context),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
     );
   }
 
@@ -739,394 +619,6 @@ class _PelaporHomeState extends State<PelaporHome> {
       ),
     );
   }
-
-  Widget _buildRiwayat() {
-    return StreamBuilder<List<Report>>(
-      stream: _watchUserReports(context, widget.user.uid),
-      builder: (context, snapshot) {
-        final theme = Theme.of(context);
-        if (snapshot.hasError) {
-          return Center(
-            child: Padding(
-              padding: AppSpacing.paddingAllXl,
-              child: Text(
-                'Riwayat laporan gagal dimuat. Periksa koneksi lalu coba lagi.',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: AppColors.danger,
-                ),
-              ),
-            ),
-          );
-        }
-
-        if (snapshot.connectionState == ConnectionState.waiting &&
-            !snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
-        }
-
-        final reports = List<Report>.of(snapshot.data ?? const <Report>[])
-          ..sort((a, b) {
-            final dateA = a.createdAt ?? a.updatedAt;
-            final dateB = b.createdAt ?? b.updatedAt;
-            if (dateA == null) return dateB == null ? 0 : 1;
-            if (dateB == null) return -1;
-            return dateB.compareTo(dateA);
-          });
-
-        final filteredReports = _filterHistoryReports(reports);
-        return Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.lg,
-                AppSpacing.md,
-                AppSpacing.lg,
-                AppSpacing.sm,
-              ),
-              child: PelaporSearchBar(
-                controller: _searchController,
-                query: _searchQuery,
-                hasPriorityFilter: _priorityFilter != null,
-                onChanged: (value) => setState(() => _searchQuery = value),
-                onClear: _clearSearchAndFilters,
-                onFilterTap: () => _showPriorityFilterSheet(context),
-              ),
-            ),
-            SizedBox(
-              height: 44,
-              child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-                scrollDirection: Axis.horizontal,
-                children: [
-                  ChoiceChip(
-                    key: const ValueKey('history-filter-all'),
-                    label: const Text('Semua status'),
-                    selected: _historyStatusFilter == null,
-                    onSelected: (_) =>
-                        setState(() => _historyStatusFilter = null),
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  for (final status in ReportStatus.values) ...[
-                    ChoiceChip(
-                      key: ValueKey('history-filter-${status.name}'),
-                      label: Text(
-                        ReportStatusBadgeStyle.fromStatus(status).label,
-                      ),
-                      selected: _historyStatusFilter == status,
-                      onSelected: (_) =>
-                          setState(() => _historyStatusFilter = status),
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                  ],
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.lg,
-                AppSpacing.xs,
-                AppSpacing.lg,
-                AppSpacing.sm,
-              ),
-              child: Row(
-                children: [
-                  Flexible(
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 48),
-                      ),
-                      onPressed: _selectHistoryDateRange,
-                      icon: const Icon(Icons.calendar_month_outlined),
-                      label: Text(
-                        _historyDateRange == null
-                            ? 'Rentang tanggal'
-                            : '${_formatHistoryDate(_historyDateRange!.start)}'
-                                  ' - '
-                                  '${_formatHistoryDate(_historyDateRange!.end)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                  if (_historyDateRange != null) ...[
-                    const SizedBox(width: AppSpacing.xs),
-                    IconButton(
-                      tooltip: 'Hapus filter tanggal',
-                      onPressed: () => setState(() => _historyDateRange = null),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            Expanded(
-              child: reports.isEmpty
-                  ? _historyEmptyState(
-                      theme,
-                      title: 'Belum ada laporan',
-                      message: 'Laporan yang Anda kirim akan muncul di sini.',
-                    )
-                  : filteredReports.isEmpty
-                  ? _historyEmptyState(
-                      theme,
-                      title: 'Laporan tidak ditemukan',
-                      message:
-                          'Coba ubah kata kunci, status, tanggal, atau prioritas.',
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.lg,
-                        AppSpacing.sm,
-                        AppSpacing.lg,
-                        AppSpacing.lg,
-                      ),
-                      itemCount: filteredReports.length,
-                      separatorBuilder: (_, __) =>
-                          const SizedBox(height: AppSpacing.sm),
-                      itemBuilder: (context, index) {
-                        final report = filteredReports[index];
-                        Stream<int>? unreadStream;
-                        try {
-                          unreadStream = context
-                              .read<ReportRepository?>()
-                              ?.watchUnreadChatCount(
-                                report.id,
-                                widget.user.uid,
-                              );
-                        } catch (_) {
-                          unreadStream = null;
-                        }
-                        return StreamBuilder<int>(
-                          stream: unreadStream,
-                          initialData: 0,
-                          builder: (context, unreadSnapshot) =>
-                              _ReporterHistoryCard(
-                                report: report,
-                                unreadCount: unreadSnapshot.data ?? 0,
-                                unreadError: unreadSnapshot.hasError,
-                                onTap: () =>
-                                    _showReportQuickDetail(context, report),
-                                onChat: () => _openReportChat(context, report),
-                              ),
-                        );
-                      },
-                    ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _historyEmptyState(
-    ThemeData theme, {
-    required String title,
-    required String message,
-  }) {
-    return Center(
-      child: Padding(
-        padding: AppSpacing.paddingAllXl,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.history_rounded,
-              size: 48,
-              color: AppColors.primary,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              title,
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: AppColors.ink,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: AppColors.muted,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ReporterHistoryCard extends StatelessWidget {
-  const _ReporterHistoryCard({
-    required this.report,
-    required this.unreadCount,
-    required this.unreadError,
-    required this.onTap,
-    required this.onChat,
-  });
-
-  final Report report;
-  final int unreadCount;
-  final bool unreadError;
-  final VoidCallback onTap;
-  final VoidCallback onChat;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final statusStyle = ReportStatusBadgeStyle.fromStatus(report.status);
-    final title = report.namaObjek.isEmpty
-        ? 'Laporan Fasilitas'
-        : report.namaObjek;
-    final ticketNumber = report.ticketNumber.isEmpty
-        ? report.id
-        : report.ticketNumber;
-
-    return Card(
-      child: Padding(
-        padding: AppSpacing.paddingAllLg,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            InkWell(
-              onTap: onTap,
-              borderRadius: BorderRadius.circular(AppRadius.xl),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          title,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            color: AppColors.ink,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      Flexible(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.sm,
-                            vertical: AppSpacing.xs,
-                          ),
-                          decoration: BoxDecoration(
-                            color: statusStyle.bgColor,
-                            borderRadius: BorderRadius.circular(AppRadius.lg),
-                          ),
-                          child: Text(
-                            statusStyle.label,
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: statusStyle.color,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    '#$ticketNumber',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: AppColors.muted,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.location_on_outlined,
-                        size: 16,
-                        color: AppColors.primary,
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      Expanded(
-                        child: Text(
-                          '${report.namaRuangan}, ${report.namaGedung}',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: AppColors.ink,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (report.deskripsi.isNotEmpty) ...[
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      report.deskripsi,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: AppColors.muted,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(
-                    'Prioritas ${report.prioritas} • Target SLA ${report.targetSlaJam} jam',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: AppColors.primaryDark,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            if (unreadError)
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-                child: Text(
-                  'Status pesan baru tidak tersedia.',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: AppColors.danger,
-                  ),
-                ),
-              ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: OutlinedButton.icon(
-                onPressed: onChat,
-                icon: const Icon(Icons.chat_bubble_outline_rounded),
-                label: Text(
-                  unreadCount > 0
-                      ? 'Chat Admin · $unreadCount baru'
-                      : 'Chat Admin',
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-String _formatHistoryDate(DateTime dateTime) {
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'Mei',
-    'Jun',
-    'Jul',
-    'Agu',
-    'Sep',
-    'Okt',
-    'Nov',
-    'Des',
-  ];
-  final local = dateTime.toLocal();
-  return '${local.day} ${months[local.month - 1]} ${local.year}';
 }
 
 class _UpdatesBellButton extends StatefulWidget {
@@ -1231,58 +723,6 @@ class _UpdatesBellButtonState extends State<_UpdatesBellButton> {
         isLabelVisible: totalUnread > 0,
         backgroundColor: AppColors.danger,
         child: const Icon(Icons.notifications_outlined),
-      ),
-    );
-  }
-}
-
-class _OfflineQueueBanner extends StatelessWidget {
-  const _OfflineQueueBanner({
-    required this.count,
-    required this.flushing,
-    required this.onFlush,
-  });
-
-  final int count;
-  final bool flushing;
-  final VoidCallback onFlush;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
-      decoration: BoxDecoration(
-        color: AppColors.warningContainer,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.warning.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.cloud_off_rounded,
-            size: AppIconSize.md,
-            color: AppColors.warning,
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              '$count laporan menunggu koneksi untuk dikirim.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: AppColors.ink,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          TextButton(
-            onPressed: flushing ? null : onFlush,
-            child: Text(flushing ? 'Mengirim…' : 'Kirim'),
-          ),
-        ],
       ),
     );
   }

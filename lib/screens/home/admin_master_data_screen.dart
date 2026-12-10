@@ -14,10 +14,16 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../models/report_models.dart';
 import '../../services/report_repository.dart';
+import '../../theme/app_colors.dart';
+import '../../theme/app_icon_size.dart';
+import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
+import '../../widgets/app_top_bar.dart';
 
 class AdminMasterDataScreen extends StatelessWidget {
-  const AdminMasterDataScreen({super.key});
+  const AdminMasterDataScreen({super.key, this.user});
+
+  final AppUser? user;
 
   @override
   Widget build(BuildContext context) {
@@ -25,20 +31,46 @@ class AdminMasterDataScreen extends StatelessWidget {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Kelola Ruangan & Kategori'),
-          bottom: const TabBar(
-            tabs: [
-              Tab(icon: Icon(Icons.meeting_room_outlined), text: 'Ruangan'),
-              Tab(icon: Icon(Icons.category_outlined), text: 'Kategori'),
+        backgroundColor: AppColors.surfaceVariant,
+        appBar: AppTopBar(
+          title: 'Kelola Ruangan & Kategori',
+          profileUid: user?.uid,
+          userName: user?.nama,
+          photoUrl: user?.photoUrl,
+        ),
+        body: SafeArea(
+          child: Column(
+            children: [
+              const AppBackHeader(bottomPadding: AppSpacing.xs),
+              const ColoredBox(
+                color: AppColors.surface,
+                child: TabBar(
+                  labelColor: AppColors.primary,
+                  unselectedLabelColor: AppColors.muted,
+                  indicatorColor: AppColors.primary,
+                  dividerColor: AppColors.border,
+                  tabs: [
+                    Tab(
+                      icon: Icon(Icons.meeting_room_outlined),
+                      text: 'Ruangan',
+                    ),
+                    Tab(
+                      icon: Icon(Icons.category_outlined),
+                      text: 'Kategori',
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: TabBarView(
+                  children: [
+                    _LocationManagement(repository: repository),
+                    _CategoryManagement(repository: repository),
+                  ],
+                ),
+              ),
             ],
           ),
-        ),
-        body: TabBarView(
-          children: [
-            _LocationManagement(repository: repository),
-            _CategoryManagement(repository: repository),
-          ],
         ),
       ),
     );
@@ -90,7 +122,10 @@ class _LocationManagement extends StatelessWidget {
                       vertical: AppSpacing.xs,
                     ),
                     child: ListTile(
-                      leading: const Icon(Icons.meeting_room_outlined),
+                      leading: const Icon(
+                        Icons.meeting_room_outlined,
+                        color: AppColors.primary,
+                      ),
                       title: Text(location.namaRuangan),
                       subtitle: Text(
                         '${location.namaGedung} · Lt. ${location.lantai} · ${location.kodeRuangan}',
@@ -172,7 +207,10 @@ class _CategoryManagement extends StatelessWidget {
                       vertical: AppSpacing.xs,
                     ),
                     child: ListTile(
-                      leading: const Icon(Icons.category_outlined),
+                      leading: const Icon(
+                        Icons.category_outlined,
+                        color: AppColors.primary,
+                      ),
                       title: Text(category.namaObjek),
                       subtitle: Text(
                         'SLA ${category.targetSlaJam} jam · prioritas ${category.prioritasDefault}',
@@ -336,16 +374,19 @@ class _LocationEditorState extends State<_LocationEditor> {
                 validator: _required,
                 textCapitalization: TextCapitalization.characters,
               ),
+              const SizedBox(height: AppSpacing.md),
               TextFormField(
                 controller: _building,
                 decoration: const InputDecoration(labelText: 'Nama gedung'),
                 validator: _required,
               ),
+              const SizedBox(height: AppSpacing.md),
               TextFormField(
                 controller: _room,
                 decoration: const InputDecoration(labelText: 'Nama ruangan'),
                 validator: _required,
               ),
+              const SizedBox(height: AppSpacing.md),
               TextFormField(
                 controller: _floor,
                 decoration: const InputDecoration(labelText: 'Lantai'),
@@ -436,6 +477,7 @@ class _CategoryEditorState extends State<_CategoryEditor> {
               validator: (value) =>
                   value == null || value.trim().isEmpty ? 'Wajib diisi.' : null,
             ),
+            const SizedBox(height: AppSpacing.md),
             TextFormField(
               controller: _sla,
               decoration: const InputDecoration(labelText: 'Target SLA (jam)'),
@@ -445,6 +487,7 @@ class _CategoryEditorState extends State<_CategoryEditor> {
                 return hours == null || hours < 1 ? 'SLA minimal 1 jam.' : null;
               },
             ),
+            const SizedBox(height: AppSpacing.md),
             DropdownButtonFormField<String>(
               initialValue: _priority,
               decoration: const InputDecoration(labelText: 'Prioritas default'),
@@ -571,6 +614,7 @@ class _StickerDialogState extends State<_StickerDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final location = widget.location;
     return AlertDialog(
       title: const Text('Pratinjau stiker QR'),
@@ -579,68 +623,76 @@ class _StickerDialogState extends State<_StickerDialog> {
           key: _stickerKey,
           child: Container(
             width: 280,
-            padding: const EdgeInsets.all(18),
-            color: Colors.white,
+            padding: AppSpacing.paddingAllLg,
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(AppRadius.xl),
+              border: Border.all(color: AppColors.border),
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Image.asset(
                   'assets/images/Sifasilitas.png',
                   height: 44,
-                  errorBuilder: (_, _, _) =>
-                      const Icon(Icons.home_repair_service, size: 40),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'SiFasilitas',
-                  style: TextStyle(
-                    color: Color(0xff173b64),
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
+                  errorBuilder: (_, _, _) => const Icon(
+                    Icons.home_repair_service,
+                    size: AppIconSize.medium,
+                    color: AppColors.primary,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  'SiFasilitas',
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    color: AppColors.primaryDark,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xs),
                 Text(
                   location.namaGedung,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.black87, fontSize: 13),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppColors.muted,
+                  ),
                 ),
                 Text(
                   location.namaRuangan,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.black,
-                    fontSize: 17,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: AppColors.ink,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpacing.md),
                 QrImageView(
                   data: location.kodeRuangan,
                   version: QrVersions.auto,
                   size: 190,
-                  backgroundColor: Colors.white,
+                  backgroundColor: AppColors.surface,
                   eyeStyle: const QrEyeStyle(
                     eyeShape: QrEyeShape.square,
-                    color: Colors.black,
+                    color: AppColors.ink,
                   ),
                   dataModuleStyle: const QrDataModuleStyle(
                     dataModuleShape: QrDataModuleShape.square,
-                    color: Colors.black,
+                    color: AppColors.ink,
                   ),
                 ),
                 Text(
                   location.kodeRuangan,
-                  style: const TextStyle(
-                    color: Colors.black,
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: AppColors.ink,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 4),
-                const Text(
+                const SizedBox(height: AppSpacing.xs),
+                Text(
                   'Pindai untuk melaporkan fasilitas',
-                  style: TextStyle(color: Colors.black54, fontSize: 11),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: AppColors.muted,
+                  ),
                 ),
               ],
             ),

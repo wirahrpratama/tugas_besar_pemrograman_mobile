@@ -12,6 +12,7 @@ import '../../widgets/report_photo.dart';
 import '../../widgets/seed_master_data_button.dart';
 import 'admin_master_data_screen.dart';
 import '../tracking/report_chat_screen.dart';
+import 'widgets/role_dashboard_cards.dart';
 
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key, required this.user});
@@ -50,7 +51,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     try {
       repository = context.read<ReportRepository>();
     } on ProviderNotFoundException {
-      return _buildWithoutData(context);
+      return _AdminWithoutDataView(user: widget.user);
     }
 
     return Scaffold(
@@ -66,7 +67,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
             icon: const Icon(Icons.qr_code_2_outlined),
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => const AdminMasterDataScreen(),
+                builder: (_) => AdminMasterDataScreen(user: widget.user),
               ),
             ),
           ),
@@ -122,7 +123,14 @@ class _AdminDashboardState extends State<AdminDashboard> {
                       ),
                       child: Column(
                         children: [
-                          _AdminWelcomeCard(user: widget.user),
+                          RoleWelcomeBanner(
+                            user: widget.user,
+                            roleBadge: 'Administrator',
+                            fallbackName: 'Admin',
+                            subtitle:
+                                'Kelola laporan dan bantu percepat penanganan fasilitas.',
+                            icon: Icons.admin_panel_settings_outlined,
+                          ),
                           const SizedBox(height: AppSpacing.md),
                           _AdminAnalyticsPanel(
                             reports: allReports,
@@ -132,7 +140,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                           Row(
                             children: [
                               Expanded(
-                                child: _AdminMetricCard(
+                                child: RoleMetricCard(
                                   icon: Icons.confirmation_number_outlined,
                                   label: 'Tiket tampil',
                                   count: reports.length,
@@ -142,7 +150,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                               ),
                               const SizedBox(width: AppSpacing.sm),
                               Expanded(
-                                child: _AdminMetricCard(
+                                child: RoleMetricCard(
                                   icon: Icons.priority_high_rounded,
                                   label: 'Darurat',
                                   count: urgentCount,
@@ -235,22 +243,36 @@ class _AdminDashboardState extends State<AdminDashboard> {
       ),
     );
   }
+}
 
-  Widget _buildWithoutData(BuildContext context) {
+class _AdminWithoutDataView extends StatelessWidget {
+  const _AdminWithoutDataView({required this.user});
+
+  final AppUser user;
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.surfaceVariant,
       appBar: AppTopBar(
         title: 'Dashboard Admin',
-        profileUid: widget.user.uid,
-        userName: widget.user.nama,
-        photoUrl: widget.user.photoUrl,
+        profileUid: user.uid,
+        userName: user.nama,
+        photoUrl: user.photoUrl,
       ),
       body: SafeArea(
         child: Column(
           children: [
             Padding(
               padding: AppSpacing.paddingAllLg,
-              child: _AdminWelcomeCard(user: widget.user),
+              child: RoleWelcomeBanner(
+                user: user,
+                roleBadge: 'Administrator',
+                fallbackName: 'Admin',
+                subtitle:
+                    'Kelola laporan dan bantu percepat penanganan fasilitas.',
+                icon: Icons.admin_panel_settings_outlined,
+              ),
             ),
             const Expanded(
               child: _EmptyMessage(
@@ -270,146 +292,6 @@ class _AdminDashboardState extends State<AdminDashboard> {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _AdminWelcomeCard extends StatelessWidget {
-  const _AdminWelcomeCard({required this.user});
-
-  final AppUser user;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final name = user.nama.trim().isEmpty ? 'Admin' : user.nama.trim();
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      decoration: BoxDecoration(
-        gradient: AppColors.heroGradient,
-        borderRadius: BorderRadius.circular(AppRadius.xxxl),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.25),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryDark,
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                  ),
-                  child: Text(
-                    'Administrator',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: AppColors.surface,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  'Halo, $name',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    color: AppColors.surface,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  'Kelola laporan dan bantu percepat penanganan fasilitas.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppColors.surface.withValues(alpha: 0.9),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          const CircleAvatar(
-            radius: 25,
-            backgroundColor: AppColors.surface,
-            foregroundColor: AppColors.primaryDark,
-            child: Icon(Icons.admin_panel_settings_outlined, size: 28),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AdminMetricCard extends StatelessWidget {
-  const _AdminMetricCard({
-    required this.icon,
-    required this.label,
-    required this.count,
-    required this.color,
-    required this.background,
-  });
-
-  final IconData icon;
-  final String label;
-  final int count;
-  final Color color;
-  final Color background;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppRadius.xl),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 19,
-            backgroundColor: background,
-            foregroundColor: color,
-            child: Icon(icon, size: 20),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '$count',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-                ),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.labelSmall?.copyWith(color: AppColors.muted),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -603,15 +485,31 @@ class _AnalyticsMetric extends StatelessWidget {
       constraints: const BoxConstraints(minWidth: 130),
       padding: const EdgeInsets.all(AppSpacing.sm),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        color: AppColors.surfaceVariant,
         borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: AppColors.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: Theme.of(context).textTheme.labelSmall),
-          Text(value, style: Theme.of(context).textTheme.titleMedium),
-          Text(detail, style: Theme.of(context).textTheme.bodySmall),
+          Text(
+            label,
+            style: Theme.of(
+              context,
+            ).textTheme.labelSmall?.copyWith(color: AppColors.muted),
+          ),
+          Text(
+            value,
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(color: AppColors.ink),
+          ),
+          Text(
+            detail,
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: AppColors.muted),
+          ),
         ],
       ),
     );

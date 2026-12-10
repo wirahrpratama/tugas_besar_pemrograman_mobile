@@ -137,6 +137,33 @@ class AppBackButton extends StatelessWidget {
   }
 }
 
+/// Baris header tombol kembali standar di bawah [AppTopBar]. Otomatis tidak
+/// merender ruang apa pun bila rute saat ini tidak bisa di-pop.
+class AppBackHeader extends StatelessWidget {
+  const AppBackHeader({super.key, this.bottomPadding = 0});
+
+  final double bottomPadding;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!(ModalRoute.of(context)?.canPop ?? false)) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.sm,
+        AppSpacing.md,
+        bottomPadding,
+      ),
+      child: const Align(
+        alignment: Alignment.centerLeft,
+        child: AppBackButton(),
+      ),
+    );
+  }
+}
+
 class _TopBarLogo extends StatelessWidget {
   const _TopBarLogo();
 

@@ -15,6 +15,7 @@ import '../../services/offline_report_queue.dart';
 import '../../services/photo_store.dart';
 import '../../services/report_repository.dart';
 import '../../services/report_service.dart';
+import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_top_bar.dart';
@@ -946,18 +947,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  AppSpacing.sm,
-                  AppSpacing.md,
-                  0,
-                ),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: AppBackButton(),
-                ),
-              ),
+              const AppBackHeader(),
               Expanded(
                 // SingleChildScrollView + Column, BUKAN ListView: ListView
                 // hanya membangun item yang terlihat, jadi field yang belum
@@ -1010,36 +1000,10 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                               _catatanAnalisisFoto != null ||
                               _fotoSesuai == false) ...[
                             const SizedBox(height: AppSpacing.sm),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (_menganalisisFoto)
-                                  const SizedBox.square(
-                                    dimension: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                else
-                                  Icon(
-                                    _fotoSesuai == false
-                                        ? Icons.warning_amber_rounded
-                                        : Icons.auto_awesome_outlined,
-                                    size: 18,
-                                  ),
-                                const SizedBox(width: AppSpacing.sm),
-                                Expanded(
-                                  child: Text(
-                                    _menganalisisFoto
-                                        ? 'AI sedang menyusun draf dan memeriksa foto…'
-                                        : _catatanAnalisisFoto ??
-                                              'Foto belum dapat divalidasi AI. Pastikan gambar jelas dan menunjukkan fasilitas kampus.',
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodySmall,
-                                  ),
-                                ),
-                              ],
+                            _PhotoAnalysisNotice(
+                              analyzing: _menganalisisFoto,
+                              photoSuitable: _fotoSesuai,
+                              note: _catatanAnalisisFoto,
                             ),
                           ],
                           const SizedBox(height: AppSpacing.xl),
@@ -1100,50 +1064,11 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                             ),
                           if (_activeDuplicate case final duplicate?) ...[
                             const SizedBox(height: AppSpacing.md),
-                            Card(
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.secondaryContainer,
-                              child: Padding(
-                                padding: const EdgeInsets.all(AppSpacing.md),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Kerusakan ini sudah memiliki tiket aktif',
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.titleSmall,
-                                    ),
-                                    const SizedBox(height: AppSpacing.xs),
-                                    Text(
-                                      '${duplicate.ticketNumber} · ${duplicate.status.label}',
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.bodySmall,
-                                    ),
-                                    const SizedBox(height: AppSpacing.sm),
-                                    if (duplicate.supporterUids.contains(
-                                      widget.user.uid,
-                                    ))
-                                      const Text(
-                                        'Anda sudah tercatat sebagai pendukung.',
-                                      )
-                                    else
-                                      FilledButton.icon(
-                                        onPressed: _supportingDuplicate
-                                            ? null
-                                            : _supportActiveDuplicate,
-                                        icon: const Icon(Icons.add),
-                                        label: Text(
-                                          _supportingDuplicate
-                                              ? 'Menambahkan dukungan…'
-                                              : '+1 Dukung tanpa foto',
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
+                            _ActiveDuplicateCard(
+                              duplicate: duplicate,
+                              currentUserUid: widget.user.uid,
+                              supporting: _supportingDuplicate,
+                              onSupport: _supportActiveDuplicate,
                             ),
                           ],
                           const SizedBox(height: AppSpacing.xl),
@@ -1163,11 +1088,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                                 tahap,
                                 textAlign: TextAlign.center,
                                 style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.onSurfaceVariant,
-                                    ),
+                                    ?.copyWith(color: AppColors.muted),
                               ),
                             ),
                           if (_kirimGagal && !_mengirim) ...[
@@ -1202,16 +1123,111 @@ class _LocationCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     return Card(
       child: ListTile(
-        leading: Icon(Icons.meeting_room_outlined, color: colorScheme.primary),
+        leading: const Icon(
+          Icons.meeting_room_outlined,
+          color: AppColors.primary,
+        ),
         title: Text(location.namaRuangan),
         subtitle: Text(
           '${location.namaGedung} · ${location.kodeRuangan} · '
           'Lantai ${location.lantai}',
         ),
         trailing: TextButton(onPressed: onChange, child: const Text('Ubah')),
+      ),
+    );
+  }
+}
+
+class _PhotoAnalysisNotice extends StatelessWidget {
+  const _PhotoAnalysisNotice({
+    required this.analyzing,
+    required this.photoSuitable,
+    required this.note,
+  });
+
+  final bool analyzing;
+  final bool? photoSuitable;
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (analyzing)
+          const SizedBox.square(
+            dimension: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        else
+          Icon(
+            photoSuitable == false
+                ? Icons.warning_amber_rounded
+                : Icons.auto_awesome_outlined,
+            size: 18,
+          ),
+        const SizedBox(width: AppSpacing.sm),
+        Expanded(
+          child: Text(
+            analyzing
+                ? 'AI sedang menyusun draf dan memeriksa foto…'
+                : note ??
+                      'Foto belum dapat divalidasi AI. Pastikan gambar jelas dan menunjukkan fasilitas kampus.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ActiveDuplicateCard extends StatelessWidget {
+  const _ActiveDuplicateCard({
+    required this.duplicate,
+    required this.currentUserUid,
+    required this.supporting,
+    required this.onSupport,
+  });
+
+  final Report duplicate;
+  final String currentUserUid;
+  final bool supporting;
+  final VoidCallback onSupport;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Card(
+      color: AppColors.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Kerusakan ini sudah memiliki tiket aktif',
+              style: textTheme.titleSmall,
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              '${duplicate.ticketNumber} · ${duplicate.status.label}',
+              style: textTheme.bodySmall,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            if (duplicate.supporterUids.contains(currentUserUid))
+              const Text('Anda sudah tercatat sebagai pendukung.')
+            else
+              FilledButton.icon(
+                onPressed: supporting ? null : onSupport,
+                icon: const Icon(Icons.add),
+                label: Text(
+                  supporting ? 'Menambahkan dukungan…' : '+1 Dukung tanpa foto',
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

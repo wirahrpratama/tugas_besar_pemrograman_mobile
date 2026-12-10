@@ -145,7 +145,6 @@ class _Preview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     return LayoutBuilder(
       builder: (context, constraints) {
         // cacheWidth: foto kamera bisa 4000 px lebih. Gambar didekode
@@ -155,13 +154,13 @@ class _Preview extends StatelessWidget {
         final cacheWidth = (constraints.maxWidth * dpr).round();
         Widget gagal(BuildContext context, Object _, StackTrace? _) =>
             ColoredBox(
-              color: colorScheme.surfaceContainerHighest,
+              color: AppColors.surfaceVariant,
               child: Center(
                 child: Text(
                   'Pratinjau tidak dapat ditampilkan. Coba ambil ulang.',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
+                    color: AppColors.muted,
                   ),
                 ),
               ),

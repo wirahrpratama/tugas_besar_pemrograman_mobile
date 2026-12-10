@@ -14,6 +14,7 @@ import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_top_bar.dart';
 import '../../widgets/report_photo.dart';
+import 'widgets/role_dashboard_cards.dart';
 
 class TeknisiDashboard extends StatelessWidget {
   const TeknisiDashboard({super.key, required this.user});
@@ -106,12 +107,18 @@ class _TechnicianTaskListState extends State<_TechnicianTaskList> {
                 ),
                 child: Column(
                   children: [
-                    _TechnicianWelcomeCard(user: widget.user),
+                    RoleWelcomeBanner(
+                      user: widget.user,
+                      roleBadge: 'Teknisi Lapangan',
+                      fallbackName: 'Teknisi',
+                      subtitle: 'Siap membantu fasilitas kampus tetap nyaman.',
+                      icon: Icons.engineering_outlined,
+                    ),
                     const SizedBox(height: AppSpacing.md),
                     Row(
                       children: [
                         Expanded(
-                          child: _TechnicianSummaryCard(
+                          child: RoleMetricCard(
                             icon: Icons.assignment_outlined,
                             label: 'Ditugaskan',
                             count: assignedCount,
@@ -121,7 +128,7 @@ class _TechnicianTaskListState extends State<_TechnicianTaskList> {
                         ),
                         const SizedBox(width: AppSpacing.sm),
                         Expanded(
-                          child: _TechnicianSummaryCard(
+                          child: RoleMetricCard(
                             icon: Icons.handyman_outlined,
                             label: 'Dikerjakan',
                             count: inProgressCount,
@@ -221,146 +228,6 @@ class _TechnicianTaskListState extends State<_TechnicianTaskList> {
           ),
         );
       },
-    );
-  }
-}
-
-class _TechnicianWelcomeCard extends StatelessWidget {
-  const _TechnicianWelcomeCard({required this.user});
-
-  final AppUser user;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final name = user.nama.trim().isEmpty ? 'Teknisi' : user.nama.trim();
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      decoration: BoxDecoration(
-        gradient: AppColors.heroGradient,
-        borderRadius: BorderRadius.circular(AppRadius.xxxl),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.25),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryDark,
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                  ),
-                  child: Text(
-                    'Teknisi Lapangan',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: AppColors.surface,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  'Halo, $name',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    color: AppColors.surface,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  'Siap membantu fasilitas kampus tetap nyaman.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppColors.surface.withValues(alpha: 0.9),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          const CircleAvatar(
-            radius: 25,
-            backgroundColor: AppColors.surface,
-            foregroundColor: AppColors.primaryDark,
-            child: Icon(Icons.engineering_outlined, size: 28),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TechnicianSummaryCard extends StatelessWidget {
-  const _TechnicianSummaryCard({
-    required this.icon,
-    required this.label,
-    required this.count,
-    required this.color,
-    required this.background,
-  });
-
-  final IconData icon;
-  final String label;
-  final int count;
-  final Color color;
-  final Color background;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppRadius.xl),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 19,
-            backgroundColor: background,
-            foregroundColor: color,
-            child: Icon(icon, size: 20),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '$count',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-                ),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.labelSmall?.copyWith(color: AppColors.muted),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

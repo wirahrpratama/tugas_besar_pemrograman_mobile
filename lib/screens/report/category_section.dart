@@ -52,7 +52,6 @@ class CategorySection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     final list = kategoriList ?? const <FacilityCategory>[];
     final terpilih = list.where((c) => c.id == kategoriId).firstOrNull;
     final saran = this.saran;
@@ -108,7 +107,7 @@ class CategorySection extends StatelessWidget {
           // terpilih tampak lebih tebal dari teks input; samakan ke bodyLarge
           // seperti TextFormField.
           style: theme.textTheme.bodyLarge?.copyWith(
-            color: colorScheme.onSurface,
+            color: AppColors.ink,
           ),
           decoration: const InputDecoration(labelText: 'Fasilitas yang rusak'),
           hint: const Text('Pilih fasilitas'),
@@ -161,7 +160,7 @@ class CategorySection extends StatelessWidget {
               'Prioritas dan target penanganan tampil setelah fasilitas '
               'dipilih.',
               style: theme.textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSurfaceVariant,
+                color: AppColors.muted,
               ),
             ),
           ),
@@ -179,7 +178,6 @@ class _SaranCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     final list = kategoriList;
     final kategori = list?.where((c) => c.id == saran.categoryId).firstOrNull;
     // Daftar sudah dimuat tapi id saran tidak ada: saran tidak bisa dipakai.
@@ -188,7 +186,7 @@ class _SaranCard extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         // secondaryContainer = teal muda; AppColors menandainya untuk elemen AI.
-        color: colorScheme.secondaryContainer,
+        color: AppColors.secondaryContainer,
         borderRadius: BorderRadius.circular(AppRadius.lg),
       ),
       child: Padding(
@@ -198,17 +196,17 @@ class _SaranCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(
+                const Icon(
                   Icons.auto_awesome,
                   size: 18,
-                  color: colorScheme.onSecondaryContainer,
+                  color: AppColors.secondary,
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(
                     'Saran AI: ${kategori?.namaObjek ?? saran.categoryId}',
                     style: theme.textTheme.titleSmall?.copyWith(
-                      color: colorScheme.onSecondaryContainer,
+                      color: AppColors.ink,
                     ),
                   ),
                 ),
@@ -221,7 +219,7 @@ class _SaranCard extends StatelessWidget {
                         'secara manual.'
                   : saran.alasanSingkat,
               style: theme.textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSecondaryContainer,
+                color: AppColors.ink,
               ),
             ),
           ],
@@ -250,7 +248,7 @@ class _PrioritasRow extends StatelessWidget {
             'Target penanganan ${kategori.targetSlaJam} jam · '
             '${hasil.dariAi ? 'disarankan AI' : 'bawaan fasilitas'}',
             style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+              color: AppColors.muted,
             ),
           ),
         ),
@@ -327,7 +325,7 @@ class _InfoText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final color = theme.colorScheme.onSurfaceVariant;
+    const color = AppColors.muted;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

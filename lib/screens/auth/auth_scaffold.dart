@@ -14,26 +14,13 @@ class AuthScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final canPop = ModalRoute.of(context)?.canPop ?? false;
     return Scaffold(
       backgroundColor: AppColors.surfaceVariant,
       appBar: appBar,
       body: SafeArea(
         child: Column(
           children: [
-            if (canPop)
-              const Padding(
-                padding: EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  AppSpacing.sm,
-                  AppSpacing.md,
-                  0,
-                ),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: AppBackButton(),
-                ),
-              ),
+            const AppBackHeader(),
             Expanded(
               child: Center(
                 child: SingleChildScrollView(
@@ -70,7 +57,7 @@ class AuthHeader extends StatelessWidget {
     final theme = Theme.of(context);
     return Column(
       children: [
-        Icon(icon, size: AppIconSize.large, color: theme.colorScheme.primary),
+        Icon(icon, size: AppIconSize.large, color: AppColors.primary),
         const SizedBox(height: AppSpacing.md),
         Text(
           title,
