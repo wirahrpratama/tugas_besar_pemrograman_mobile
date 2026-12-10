@@ -8,12 +8,13 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 
-typedef PhotoCompressor = Future<Uint8List?> Function(
-  File file, {
-  required int minWidth,
-  required int minHeight,
-  required int quality,
-});
+typedef PhotoCompressor =
+    Future<Uint8List?> Function(
+      File file, {
+      required int minWidth,
+      required int minHeight,
+      required int quality,
+    });
 
 /// Abstraksi penyimpanan foto laporan agar UI tidak bergantung langsung pada
 /// detail implementasi penyimpanan (Firestore base64 / Storage).
@@ -38,6 +39,9 @@ abstract class PhotoStore {
 
   /// Mengambil byte gambar dari referensi `"photo:{photoId}"`.
   Future<Uint8List> loadPhoto(String ref);
+
+  /// Mengompres foto untuk analisis AI tanpa mengunggahnya ke Firestore.
+  Future<Uint8List> compressForAnalysis(File file);
 }
 
 /// Implementasi [PhotoStore] yang menyimpan gambar terkompresi sebagai base64
@@ -48,10 +52,10 @@ class FirestorePhotoStore implements PhotoStore {
     FirebaseAuth? auth,
     PhotoCompressor? compressor,
     int maxCacheEntries = 50,
-  })  : _dbOverride = firestore,
-        _authOverride = auth,
-        _compressorOverride = compressor,
-        _maxCacheEntries = maxCacheEntries;
+  }) : _dbOverride = firestore,
+       _authOverride = auth,
+       _compressorOverride = compressor,
+       _maxCacheEntries = maxCacheEntries;
 
   static FirestorePhotoStore? _shared;
   static FirestorePhotoStore get shared => _shared ??= FirestorePhotoStore();
@@ -125,7 +129,9 @@ class FirestorePhotoStore implements PhotoStore {
     }
     final encoded = data['data_base64'];
     if (encoded is! String || encoded.isEmpty) {
-      throw FormatException('Data base64 foto $photoId kosong atau tidak valid.');
+      throw FormatException(
+        'Data base64 foto $photoId kosong atau tidak valid.',
+      );
     }
     final bytes = base64Decode(encoded);
     _putCache(photoId, bytes);
@@ -161,6 +167,9 @@ class FirestorePhotoStore implements PhotoStore {
       'melebihi batas maksimal 200 KB.',
     );
   }
+
+  @override
+  Future<Uint8List> compressForAnalysis(File file) => _compressUnderLimit(file);
 
   Future<Uint8List?> _defaultCompressor(
     File file, {

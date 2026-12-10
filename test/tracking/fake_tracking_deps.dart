@@ -300,5 +300,8 @@ class FakeTrackingPhotoStore implements PhotoStore {
   }
 
   @override
+  Future<Uint8List> compressForAnalysis(File file) => file.readAsBytes();
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

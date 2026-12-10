@@ -1,0 +1,668 @@
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
+import 'package:provider/provider.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../../models/report_models.dart';
+import '../../services/report_repository.dart';
+import '../../theme/app_spacing.dart';
+
+class AdminMasterDataScreen extends StatelessWidget {
+  const AdminMasterDataScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final repository = context.read<ReportRepository>();
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Kelola Ruangan & Kategori'),
+          bottom: const TabBar(
+            tabs: [
+              Tab(icon: Icon(Icons.meeting_room_outlined), text: 'Ruangan'),
+              Tab(icon: Icon(Icons.category_outlined), text: 'Kategori'),
+            ],
+          ),
+        ),
+        body: TabBarView(
+          children: [
+            _LocationManagement(repository: repository),
+            _CategoryManagement(repository: repository),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LocationManagement extends StatelessWidget {
+  const _LocationManagement({required this.repository});
+
+  final ReportRepository repository;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: () => _editLocation(context, repository),
+              icon: const Icon(Icons.add),
+              label: const Text('Tambah ruangan'),
+            ),
+          ),
+        ),
+        Expanded(
+          child: StreamBuilder<List<CampusLocation>>(
+            stream: repository.watchLocations(),
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return const Center(
+                  child: Text('Daftar ruangan gagal dimuat. Periksa koneksi.'),
+                );
+              }
+              if (!snapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.data!.isEmpty) {
+                return const Center(child: Text('Belum ada data ruangan.'));
+              }
+              return ListView.builder(
+                itemCount: snapshot.data!.length,
+                itemBuilder: (context, index) {
+                  final location = snapshot.data![index];
+                  return Card(
+                    margin: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                      vertical: AppSpacing.xs,
+                    ),
+                    child: ListTile(
+                      leading: const Icon(Icons.meeting_room_outlined),
+                      title: Text(location.namaRuangan),
+                      subtitle: Text(
+                        '${location.namaGedung} · Lt. ${location.lantai} · ${location.kodeRuangan}',
+                      ),
+                      isThreeLine: true,
+                      trailing: PopupMenuButton<String>(
+                        onSelected: (action) {
+                          if (action == 'edit') {
+                            _editLocation(context, repository, location);
+                          } else {
+                            _showSticker(context, location);
+                          }
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(
+                            value: 'edit',
+                            child: Text('Edit ruangan'),
+                          ),
+                          PopupMenuItem(
+                            value: 'sticker',
+                            child: Text('Buat stiker QR'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CategoryManagement extends StatelessWidget {
+  const _CategoryManagement({required this.repository});
+
+  final ReportRepository repository;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: () => _editCategory(context, repository),
+              icon: const Icon(Icons.add),
+              label: const Text('Tambah kategori'),
+            ),
+          ),
+        ),
+        Expanded(
+          child: StreamBuilder<List<FacilityCategory>>(
+            stream: repository.watchCategories(),
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return const Center(
+                  child: Text('Daftar kategori gagal dimuat. Periksa koneksi.'),
+                );
+              }
+              if (!snapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.data!.isEmpty) {
+                return const Center(child: Text('Belum ada kategori.'));
+              }
+              return ListView.builder(
+                itemCount: snapshot.data!.length,
+                itemBuilder: (context, index) {
+                  final category = snapshot.data![index];
+                  return Card(
+                    margin: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                      vertical: AppSpacing.xs,
+                    ),
+                    child: ListTile(
+                      leading: const Icon(Icons.category_outlined),
+                      title: Text(category.namaObjek),
+                      subtitle: Text(
+                        'SLA ${category.targetSlaJam} jam · prioritas ${category.prioritasDefault}',
+                      ),
+                      trailing: IconButton(
+                        tooltip: 'Edit kategori',
+                        icon: const Icon(Icons.edit_outlined),
+                        onPressed: () =>
+                            _editCategory(context, repository, category),
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+Future<void> _editLocation(
+  BuildContext context,
+  ReportRepository repository, [
+  CampusLocation? location,
+]) async {
+  final result = await showDialog<CampusLocation>(
+    context: context,
+    builder: (_) => _LocationEditor(location: location),
+  );
+  if (result == null || !context.mounted) return;
+  try {
+    final duplicate = await repository.getLocationByQr(result.kodeRuangan);
+    if (duplicate != null && duplicate.id != location?.id) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Kode QR sudah digunakan ruangan lain.')),
+      );
+      return;
+    }
+    if (location == null) {
+      await repository.createLocation(
+        kodeRuangan: result.kodeRuangan,
+        namaGedung: result.namaGedung,
+        namaRuangan: result.namaRuangan,
+        lantai: result.lantai,
+      );
+    } else {
+      await repository.updateLocation(result);
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          location == null ? 'Ruangan ditambahkan.' : 'Ruangan diperbarui.',
+        ),
+      ),
+    );
+  } on Exception catch (error) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('Ruangan gagal disimpan: $error')));
+  }
+}
+
+Future<void> _editCategory(
+  BuildContext context,
+  ReportRepository repository, [
+  FacilityCategory? category,
+]) async {
+  final result = await showDialog<FacilityCategory>(
+    context: context,
+    builder: (_) => _CategoryEditor(category: category),
+  );
+  if (result == null || !context.mounted) return;
+  try {
+    if (category == null) {
+      await repository.createCategory(
+        namaObjek: result.namaObjek,
+        prioritasDefault: result.prioritasDefault,
+        targetSlaJam: result.targetSlaJam,
+      );
+    } else {
+      await repository.updateCategory(result);
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          category == null ? 'Kategori ditambahkan.' : 'Kategori diperbarui.',
+        ),
+      ),
+    );
+  } on Exception catch (error) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('Kategori gagal disimpan: $error')));
+  }
+}
+
+Future<void> _showSticker(BuildContext context, CampusLocation location) =>
+    showDialog<void>(
+      context: context,
+      builder: (_) => _StickerDialog(location: location),
+    );
+
+class _LocationEditor extends StatefulWidget {
+  const _LocationEditor({this.location});
+
+  final CampusLocation? location;
+
+  @override
+  State<_LocationEditor> createState() => _LocationEditorState();
+}
+
+class _LocationEditorState extends State<_LocationEditor> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _code;
+  late final TextEditingController _building;
+  late final TextEditingController _room;
+  late final TextEditingController _floor;
+
+  @override
+  void initState() {
+    super.initState();
+    final location = widget.location;
+    _code = TextEditingController(text: location?.kodeRuangan ?? '');
+    _building = TextEditingController(text: location?.namaGedung ?? '');
+    _room = TextEditingController(text: location?.namaRuangan ?? '');
+    _floor = TextEditingController(text: '${location?.lantai ?? 1}');
+  }
+
+  @override
+  void dispose() {
+    _code.dispose();
+    _building.dispose();
+    _room.dispose();
+    _floor.dispose();
+    super.dispose();
+  }
+
+  String? _required(String? value) =>
+      value == null || value.trim().isEmpty ? 'Wajib diisi.' : null;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.location == null ? 'Tambah ruangan' : 'Edit ruangan'),
+      content: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: _code,
+                decoration: const InputDecoration(labelText: 'Kode QR'),
+                validator: _required,
+                textCapitalization: TextCapitalization.characters,
+              ),
+              TextFormField(
+                controller: _building,
+                decoration: const InputDecoration(labelText: 'Nama gedung'),
+                validator: _required,
+              ),
+              TextFormField(
+                controller: _room,
+                decoration: const InputDecoration(labelText: 'Nama ruangan'),
+                validator: _required,
+              ),
+              TextFormField(
+                controller: _floor,
+                decoration: const InputDecoration(labelText: 'Lantai'),
+                keyboardType: TextInputType.number,
+                validator: (value) {
+                  final floor = int.tryParse(value ?? '');
+                  return floor == null || floor < 0
+                      ? 'Masukkan nomor lantai yang valid.'
+                      : null;
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (!_formKey.currentState!.validate()) return;
+            Navigator.pop(
+              context,
+              CampusLocation(
+                id: widget.location?.id ?? '',
+                kodeRuangan: _code.text.trim().toUpperCase(),
+                namaGedung: _building.text.trim(),
+                namaRuangan: _room.text.trim(),
+                lantai: int.parse(_floor.text.trim()),
+              ),
+            );
+          },
+          child: const Text('Simpan'),
+        ),
+      ],
+    );
+  }
+}
+
+class _CategoryEditor extends StatefulWidget {
+  const _CategoryEditor({this.category});
+
+  final FacilityCategory? category;
+
+  @override
+  State<_CategoryEditor> createState() => _CategoryEditorState();
+}
+
+class _CategoryEditorState extends State<_CategoryEditor> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _name;
+  late final TextEditingController _sla;
+  late String _priority;
+
+  @override
+  void initState() {
+    super.initState();
+    _name = TextEditingController(text: widget.category?.namaObjek ?? '');
+    _sla = TextEditingController(
+      text: '${widget.category?.targetSlaJam ?? 12}',
+    );
+    _priority = widget.category?.prioritasDefault ?? 'sedang';
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _sla.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(
+        widget.category == null ? 'Tambah kategori' : 'Edit kategori',
+      ),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              controller: _name,
+              decoration: const InputDecoration(labelText: 'Nama fasilitas'),
+              validator: (value) =>
+                  value == null || value.trim().isEmpty ? 'Wajib diisi.' : null,
+            ),
+            TextFormField(
+              controller: _sla,
+              decoration: const InputDecoration(labelText: 'Target SLA (jam)'),
+              keyboardType: TextInputType.number,
+              validator: (value) {
+                final hours = int.tryParse(value ?? '');
+                return hours == null || hours < 1 ? 'SLA minimal 1 jam.' : null;
+              },
+            ),
+            DropdownButtonFormField<String>(
+              initialValue: _priority,
+              decoration: const InputDecoration(labelText: 'Prioritas default'),
+              items: const [
+                DropdownMenuItem(value: 'rendah', child: Text('Rendah')),
+                DropdownMenuItem(value: 'sedang', child: Text('Sedang')),
+                DropdownMenuItem(value: 'tinggi', child: Text('Tinggi')),
+                DropdownMenuItem(value: 'darurat', child: Text('Darurat')),
+              ],
+              onChanged: (value) {
+                if (value != null) setState(() => _priority = value);
+              },
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (!_formKey.currentState!.validate()) return;
+            Navigator.pop(
+              context,
+              FacilityCategory(
+                id: widget.category?.id ?? '',
+                namaObjek: _name.text.trim(),
+                prioritasDefault: _priority,
+                targetSlaJam: int.parse(_sla.text.trim()),
+              ),
+            );
+          },
+          child: const Text('Simpan'),
+        ),
+      ],
+    );
+  }
+}
+
+class _StickerDialog extends StatefulWidget {
+  const _StickerDialog({required this.location});
+
+  final CampusLocation location;
+
+  @override
+  State<_StickerDialog> createState() => _StickerDialogState();
+}
+
+class _StickerDialogState extends State<_StickerDialog> {
+  final _stickerKey = GlobalKey();
+  bool _busy = false;
+
+  Future<Uint8List> _renderSticker() async {
+    await WidgetsBinding.instance.endOfFrame;
+    final renderObject =
+        _stickerKey.currentContext?.findRenderObject()
+            as RenderRepaintBoundary?;
+    if (renderObject == null) {
+      throw StateError('Pratinjau stiker belum siap.');
+    }
+    final image = await renderObject.toImage(pixelRatio: 3);
+    try {
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (data == null) throw StateError('Gambar stiker gagal dibuat.');
+      return data.buffer.asUint8List();
+    } finally {
+      image.dispose();
+    }
+  }
+
+  Future<void> _sharePng() async {
+    setState(() => _busy = true);
+    try {
+      final png = await _renderSticker();
+      final directory = await getApplicationDocumentsDirectory();
+      final safeCode = widget.location.kodeRuangan.replaceAll(
+        RegExp(r'[^A-Za-z0-9_-]'),
+        '_',
+      );
+      final file = File(
+        '${directory.path}${Platform.pathSeparator}stiker_$safeCode.png',
+      );
+      await file.writeAsBytes(png, flush: true);
+      await Share.shareXFiles([
+        XFile(file.path, mimeType: 'image/png'),
+      ], text: 'Stiker QR ${widget.location.kodeRuangan}');
+    } on Exception catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('PNG stiker gagal diekspor: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _printPdf() async {
+    setState(() => _busy = true);
+    try {
+      final png = await _renderSticker();
+      final document = pw.Document();
+      document.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a6,
+          build: (_) => pw.Center(
+            child: pw.Image(pw.MemoryImage(png), fit: pw.BoxFit.contain),
+          ),
+        ),
+      );
+      await Printing.layoutPdf(onLayout: (_) async => document.save());
+    } on Exception catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('PDF stiker gagal dibuat: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final location = widget.location;
+    return AlertDialog(
+      title: const Text('Pratinjau stiker QR'),
+      content: SingleChildScrollView(
+        child: RepaintBoundary(
+          key: _stickerKey,
+          child: Container(
+            width: 280,
+            padding: const EdgeInsets.all(18),
+            color: Colors.white,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Image.asset(
+                  'assets/images/Sifasilitas.png',
+                  height: 44,
+                  errorBuilder: (_, _, _) =>
+                      const Icon(Icons.home_repair_service, size: 40),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'SiFasilitas',
+                  style: TextStyle(
+                    color: Color(0xff173b64),
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  location.namaGedung,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.black87, fontSize: 13),
+                ),
+                Text(
+                  location.namaRuangan,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Colors.black,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                QrImageView(
+                  data: location.kodeRuangan,
+                  version: QrVersions.auto,
+                  size: 190,
+                  backgroundColor: Colors.white,
+                  eyeStyle: const QrEyeStyle(
+                    eyeShape: QrEyeShape.square,
+                    color: Colors.black,
+                  ),
+                  dataModuleStyle: const QrDataModuleStyle(
+                    dataModuleShape: QrDataModuleShape.square,
+                    color: Colors.black,
+                  ),
+                ),
+                Text(
+                  location.kodeRuangan,
+                  style: const TextStyle(
+                    color: Colors.black,
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Pindai untuk melaporkan fasilitas',
+                  style: TextStyle(color: Colors.black54, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          child: const Text('Tutup'),
+        ),
+        IconButton(
+          tooltip: 'Bagikan PNG',
+          onPressed: _busy ? null : _sharePng,
+          icon: const Icon(Icons.image_outlined),
+        ),
+        IconButton(
+          tooltip: 'Cetak / simpan PDF',
+          onPressed: _busy ? null : _printPdf,
+          icon: const Icon(Icons.picture_as_pdf_outlined),
+        ),
+      ],
+    );
+  }
+}

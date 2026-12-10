@@ -111,6 +111,9 @@ class _MemoryPhotoStore implements PhotoStore {
   }
 
   @override
+  Future<Uint8List> compressForAnalysis(File file) => file.readAsBytes();
+
+  @override
   Future<String> uploadPhoto(File file) async => 'photo:dummy';
 }
 

@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/report_models.dart';
+import '../../services/ai_classifier_service.dart';
 import '../../services/photo_store.dart';
 import '../../services/report_repository.dart';
 import '../../services/report_service.dart';
@@ -534,6 +535,7 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
       photoStore = FirestorePhotoStore.shared;
     }
     final reportService = context.read<ReportService>();
+    final ai = context.read<AiClassifierService?>();
 
     setState(() => _loading = true);
     try {
@@ -544,6 +546,27 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
       if (picked == null) {
         _notify('Foto bukti belum dipilih.');
         return;
+      }
+
+      if (ai != null) {
+        RepairPhotoAssessment? assessment;
+        try {
+          final before = await photoStore.loadPhoto(
+            widget.report.fotoSebelumUrl,
+          );
+          final after = await photoStore.compressForAnalysis(File(picked.path));
+          assessment = await ai.compareRepairPhotos(
+            before: before,
+            after: after,
+          );
+        } on Exception {
+          _notify(
+            'AI belum dapat membandingkan foto. Periksa bukti secara manual sebelum melanjutkan.',
+          );
+        }
+        if (!mounted) return;
+        final approved = await _confirmPhotoAssessment(assessment);
+        if (!approved || !mounted) return;
       }
 
       final photoRef = await photoStore.uploadPhoto(File(picked.path));
@@ -560,6 +583,47 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<bool> _confirmPhotoAssessment(
+    RepairPhotoAssessment? assessment,
+  ) async {
+    final verified =
+        assessment != null && assessment.sameFacility && assessment.repaired;
+    final title = verified
+        ? 'Bukti terlihat sesuai'
+        : assessment == null
+        ? 'Verifikasi AI tidak tersedia'
+        : 'Bukti perlu diperiksa ulang';
+    final message =
+        assessment?.summary ??
+        'Periksa sendiri apakah foto sesudah menunjukkan fasilitas yang sama dan hasil perbaikannya jelas.';
+    return await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            icon: Icon(
+              verified ? Icons.verified_outlined : Icons.warning_amber_rounded,
+            ),
+            title: Text(title),
+            content: Text(message),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: Text(
+                  assessment != null && !verified
+                      ? 'Pilih foto lain'
+                      : 'Periksa lagi',
+                ),
+              ),
+              if (verified || assessment == null)
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialogContext, true),
+                  child: const Text('Tutup tiket'),
+                ),
+            ],
+          ),
+        ) ??
+        false;
   }
 
   @override

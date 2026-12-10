@@ -19,6 +19,7 @@ class CategorySection extends StatelessWidget {
   const CategorySection({
     super.key,
     required this.fieldKey,
+    required this.hasPhoto,
     required this.kategoriList,
     required this.gagalMemuatKategori,
     required this.onMuatUlangKategori,
@@ -32,6 +33,7 @@ class CategorySection extends StatelessWidget {
 
   /// Kunci FormField dropdown, agar layar bisa memvalidasi ulang field ini.
   final GlobalKey<FormFieldState<String>> fieldKey;
+  final bool hasPhoto;
 
   /// Null = masih memuat.
   final List<FacilityCategory>? kategoriList;
@@ -85,7 +87,13 @@ class CategorySection extends StatelessWidget {
         AppButton(
           variant: AppButtonVariant.outline,
           icon: Icons.auto_awesome_outlined,
-          label: saran == null ? 'Minta saran AI' : 'Minta saran ulang',
+          label: hasPhoto
+              ? saran == null
+                    ? 'Saran foto'
+                    : 'Ulangi saran foto'
+              : saran == null
+              ? 'Minta saran AI'
+              : 'Minta saran ulang',
           onPressed: memintaSaran ? null : onMintaSaran,
         ),
         const SizedBox(height: AppSpacing.lg),

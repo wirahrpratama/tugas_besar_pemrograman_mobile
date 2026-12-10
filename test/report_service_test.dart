@@ -467,6 +467,44 @@ void main() {
       },
     );
 
+    test('addSupport menambah dukungan atomik tanpa membuat tiket baru', () async {
+      final created = await service.submitReport(
+        reporter: pelapor,
+        location: lokasi,
+        category: kategori,
+        deskripsi: 'AC mati',
+        fotoSebelumUrl: 'photo:p1',
+      );
+      final reportId = created['report_id'] as String;
+
+      final result = await service.addSupport(
+        reportId: reportId,
+        reporter: pendukung,
+      );
+
+      expect(result['merged'], isTrue);
+      expect(result['already_supported'], isFalse);
+      expect(
+        db.store.docs['reports/$reportId/supporters/${pendukung.uid}']
+            ?['user_uid'],
+        pendukung.uid,
+      );
+      expect(
+        db.store.ops.any(
+          (operation) =>
+              operation.op == 'update' &&
+              operation.path == 'reports/$reportId' &&
+              operation.data.containsKey('upvotes_count'),
+        ),
+        isTrue,
+      );
+      final repeat = await service.addSupport(
+        reportId: reportId,
+        reporter: pendukung,
+      );
+      expect(repeat['already_supported'], isTrue);
+    });
+
     test(
       'submitReport mengembalikan report_id di ketiga cabang (baru, gabung, sudah mendukung)',
       () async {

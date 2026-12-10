@@ -151,7 +151,10 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Finder pratinjau() => find.byKey(const ValueKey('foto-pratinjau'));
+  Finder pratinjau() => find.byWidgetPredicate(
+    (widget) =>
+        widget is Image && widget.semanticLabel == 'Pratinjau foto kerusakan',
+  );
 
   /// Tekan "Selesai" di keyboard: field deskripsi kehilangan fokus, sama
   /// seperti di HP, sehingga saran AI otomatis diminta.
@@ -256,6 +259,45 @@ void main() {
     expect(service.calls, hasLength(1));
     expect(find.byType(ReportSubmittedScreen), findsOneWidget);
     expect(find.byType(CreateReportScreen), findsNothing);
+  });
+
+  testWidgets('tiket duplikat bisa didukung sebelum mengambil foto', (
+    tester,
+  ) async {
+    repo.activeTicket = const Report(
+      id: 'rep-active',
+      ticketNumber: 'TKT-ACTIVE',
+      reporterUid: 'u2',
+      reporterName: 'Pelapor lain',
+      reporterSubRole: 'mahasiswa',
+      locationId: 'loc_gda_201',
+      kodeRuangan: 'QR-GDA-201',
+      namaGedung: 'Gedung A',
+      namaRuangan: 'Ruang Kelas 201',
+      categoryId: 'cat_lampu',
+      namaObjek: 'Lampu',
+      prioritas: 'darurat',
+      prioritasRank: 1,
+      targetSlaJam: 2,
+      deskripsi: 'Lampu tidak berfungsi.',
+      fotoSebelumUrl: 'photo:existing',
+      status: ReportStatus.inProgress,
+      upvotesCount: 1,
+      supporterUids: ['u2'],
+      confirmedByReporter: false,
+    );
+    await pumpForm(tester, initialCategoryId: 'cat_lampu');
+
+    expect(
+      find.text('Kerusakan ini sudah memiliki tiket aktif'),
+      findsOneWidget,
+    );
+    expect(find.text('+1 Dukung tanpa foto'), findsOneWidget);
+    await tapTombol(tester, '+1 Dukung tanpa foto');
+
+    expect(service.supportCalls, ['rep-active']);
+    expect(photos.uploads, isEmpty);
+    expect(find.byType(ReportSubmittedScreen), findsOneWidget);
   });
 
   testWidgets('back saat form kosong langsung keluar', (tester) async {
@@ -370,6 +412,20 @@ void main() {
       expect(picker.lastRequestFullMetadata, isFalse);
     });
 
+    testWidgets('ambil ulang memperbarui pratinjau pada path yang sama', (
+      tester,
+    ) async {
+      await pumpForm(tester);
+      await tapTombol(tester, 'Ambil foto');
+      final previousKey = tester.widget<Image>(pratinjau()).key;
+
+      picker.hasil = XFile(savedDraftPhotoPath());
+      await tapTombol(tester, 'Ambil ulang');
+
+      expect(tester.widget<Image>(pratinjau()).key, isNot(previousKey));
+      expect(ai.deskripsiFoto, hasLength(2));
+    });
+
     testWidgets('batal memilih tidak menghapus foto lama', (tester) async {
       await pumpForm(tester);
       await tapTombol(tester, 'Ambil foto');
@@ -422,6 +478,67 @@ void main() {
   });
 
   group('kategori & saran AI', () {
+    testWidgets('saran foto mengisi deskripsi dan memilih fasilitas', (
+      tester,
+    ) async {
+      await pumpForm(tester);
+      await tapTombol(tester, 'Ambil foto');
+      ai.photoAnalysisResult = const DamageClassificationResult(
+        categoryId: 'cat_lampu',
+        prioritas: 'darurat',
+        alasanSingkat: 'Terlihat lampu yang rusak.',
+        draftDescription: 'Lampu ruang kelas tidak menyala.',
+        photoSuitable: true,
+        photoAssessment: 'Foto menunjukkan fasilitas kampus.',
+      );
+
+      await tapTombol(tester, 'Ulangi saran foto');
+
+      expect(find.text('Lampu ruang kelas tidak menyala.'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(DropdownButtonFormField<String>),
+          matching: find.text('Lampu'),
+        ),
+        findsOneWidget,
+      );
+      expect(ai.permintaan, isEmpty);
+      expect(ai.deskripsiFoto.last, isEmpty);
+    });
+
+    testWidgets('saran foto memperbaiki deskripsi dan pilihan fasilitas', (
+      tester,
+    ) async {
+      await pumpForm(tester);
+      await tapTombol(tester, 'Ambil foto');
+      await tester.enterText(deskripsi(), 'Lampu di kelas rusak.');
+      await selesaiMengetik(tester);
+      await pilihKategori(tester, 'Toilet');
+
+      ai.photoAnalysisResult = const DamageClassificationResult(
+        categoryId: 'cat_lampu',
+        prioritas: 'darurat',
+        alasanSingkat: 'Terlihat kerusakan pada lampu.',
+        draftDescription: 'Lampu kelas tidak menyala dan perlu diperiksa.',
+        photoSuitable: true,
+        photoAssessment: 'Foto menunjukkan lampu kelas yang rusak.',
+      );
+      await tapTombol(tester, 'Ulangi saran foto');
+
+      expect(
+        find.text('Lampu kelas tidak menyala dan perlu diperiksa.'),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(DropdownButtonFormField<String>),
+          matching: find.text('Lampu'),
+        ),
+        findsOneWidget,
+      );
+      expect(ai.deskripsiFoto.last, 'Lampu di kelas rusak.');
+    });
+
     testWidgets('fokus lepas: saran terisi, chip prioritas AI + target SLA', (
       tester,
     ) async {
@@ -462,6 +579,7 @@ void main() {
 
         await tester.enterText(deskripsi(), _valid);
         await selesaiMengetik(tester);
+        await tester.ensureVisible(deskripsi());
         await tester.tap(deskripsi());
         await selesaiMengetik(tester);
         expect(ai.permintaan, hasLength(1));
@@ -593,6 +711,12 @@ void main() {
     ) async {
       final lambat = Completer<DamageClassificationResult>();
       ai.handler = (_) => lambat.future;
+      ai.photoAnalysisResult = const DamageClassificationResult(
+        categoryId: 'cat_tidak_dikenal',
+        prioritas: 'tinggi',
+        alasanSingkat: 'Kategori belum dapat ditentukan dari foto.',
+        photoSuitable: true,
+      );
       await pumpForm(tester);
       await tapTombol(tester, 'Ambil foto');
       await tester.enterText(deskripsi(), _valid);
@@ -825,14 +949,13 @@ void main() {
       final newPhoto = File(
         '${draftRoot.path}${Platform.pathSeparator}new-photo.jpg',
       );
-      await newPhoto.writeAsBytes([4, 5, 6]);
       picker.hasil = XFile(newPhoto.path);
       await tapTombol(tester, 'Ambil ulang');
       service.error = null;
       photos.ref = 'photo:uji2';
       await tapKirim(tester);
 
-      expect(photos.uploads, [savedDraftPhotoPath(), savedDraftPhotoPath()]);
+      expect(photos.uploads, [savedDraftPhotoPath(), newPhoto.path]);
       expect(service.calls.last.fotoSebelumUrl, 'photo:uji2');
     });
 

@@ -270,6 +270,7 @@ class Report {
   final bool confirmedByReporter;
   final DateTime? createdAt;
   final DateTime? slaDeadline;
+  final DateTime? resolvedAt;
   final DateTime? updatedAt;
 
   const Report({
@@ -298,6 +299,7 @@ class Report {
     required this.confirmedByReporter,
     this.createdAt,
     this.slaDeadline,
+    this.resolvedAt,
     this.updatedAt,
   });
 
@@ -359,6 +361,7 @@ class Report {
       confirmedByReporter: data['confirmed_by_reporter'] == true,
       createdAt: _parseDateTime(data['created_at']),
       slaDeadline: _parseDateTime(data['sla_deadline']),
+      resolvedAt: _parseDateTime(data['resolved_at']),
       updatedAt: _parseDateTime(data['updated_at']),
     );
   }
@@ -390,6 +393,7 @@ class Report {
     'sla_deadline': slaDeadline != null
         ? Timestamp.fromDate(slaDeadline!)
         : null,
+    'resolved_at': resolvedAt != null ? Timestamp.fromDate(resolvedAt!) : null,
     'updated_at': updatedAt != null ? Timestamp.fromDate(updatedAt!) : null,
   };
 }
@@ -513,9 +517,7 @@ class ReportFeedback {
     this.createdAt,
   });
 
-  factory ReportFeedback.fromDoc(
-    DocumentSnapshot<Map<String, dynamic>> doc,
-  ) {
+  factory ReportFeedback.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     return ReportFeedback.fromMap(_requireDocData(doc, 'umpan balik laporan'));
   }
 

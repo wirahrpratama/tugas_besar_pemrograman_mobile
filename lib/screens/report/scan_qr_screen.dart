@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../../models/report_models.dart';
 import '../../services/report_repository.dart';
+import '../../services/report_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
@@ -274,6 +275,7 @@ class _ScanQrScreenState extends State<ScanQrScreen>
               child: switch (_foundLocation) {
                 final location? => _LocationPanel(
                   location: location,
+                  user: widget.user,
                   onContinue: () => _confirmLocation(location),
                   onScanAgain: _scanAgain,
                 ),
@@ -411,11 +413,13 @@ class _ScanQrScreenState extends State<ScanQrScreen>
 class _LocationPanel extends StatelessWidget {
   const _LocationPanel({
     required this.location,
+    required this.user,
     required this.onContinue,
     required this.onScanAgain,
   });
 
   final CampusLocation location;
+  final AppUser user;
   final VoidCallback onContinue;
   final VoidCallback onScanAgain;
 
@@ -439,9 +443,87 @@ class _LocationPanel extends StatelessWidget {
         Text(
           '${location.kodeRuangan} · ${location.namaGedung} · '
           'Lantai ${location.lantai}',
-          style: textTheme.bodyMedium?.copyWith(
-            color: AppColors.muted,
-          ),
+          style: textTheme.bodyMedium?.copyWith(color: AppColors.muted),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        StreamBuilder<List<Report>>(
+          stream: context
+              .read<ReportRepository>()
+              .watchActiveReportsForLocation(location.id),
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return const Text('Status kerusakan ruangan belum dapat dimuat.');
+            }
+            final reports = snapshot.data ?? const <Report>[];
+            if (reports.isEmpty) return const SizedBox.shrink();
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Kondisi ruangan · ${reports.length} tiket aktif',
+                  style: textTheme.titleSmall,
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                SizedBox(
+                  height: reports.length > 2 ? 112 : reports.length * 56,
+                  child: ListView.builder(
+                    itemCount: reports.length,
+                    itemBuilder: (context, index) {
+                      final report = reports[index];
+                      final alreadySupported = report.supporterUids.contains(
+                        user.uid,
+                      );
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          '${report.namaObjek} · ${report.status.label}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          '${report.ticketNumber} · ${report.upvotesCount} dukungan',
+                        ),
+                        trailing: alreadySupported
+                            ? const Icon(Icons.check_circle_outline)
+                            : IconButton(
+                                tooltip: '+1 dukung',
+                                icon: const Icon(Icons.add_circle_outline),
+                                onPressed: () async {
+                                  try {
+                                    await context
+                                        .read<ReportService>()
+                                        .addSupport(
+                                          reportId: report.id,
+                                          reporter: user,
+                                        );
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Dukungan Anda berhasil ditambahkan.',
+                                        ),
+                                      ),
+                                    );
+                                  } catch (error) {
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          'Dukungan gagal ditambahkan: $error',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                },
+                              ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            );
+          },
         ),
         const SizedBox(height: AppSpacing.lg),
         AppButton(label: 'Lanjut buat laporan', onPressed: onContinue),
