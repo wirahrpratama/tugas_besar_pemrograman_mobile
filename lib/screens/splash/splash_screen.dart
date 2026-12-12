@@ -6,6 +6,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../theme/app_colors.dart';
 import '../../theme/app_icon_size.dart';
+import '../../theme/app_spacing.dart';
 import '../../utils/storage_keys.dart';
 import '../auth_gate.dart';
 import '../onboarding/onboarding_screen.dart';
@@ -20,7 +21,7 @@ class SplashScreen extends StatefulWidget {
 
   final bool autoNavigate;
   final Widget Function(BuildContext context, bool isOnboardingCompleted)?
-      destinationBuilder;
+  destinationBuilder;
   final bool animate;
 
   @override
@@ -28,21 +29,25 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> {
-  static const int _circleExpandDur = 750;  // Lingkaran hijau mengembang hingga memenuhi layar
-  static const int _circleHoldDur   = 150;  // Jeda sesaat layar hijau penuh
-  static const int _circleFadeDur   = 400;  // Layar hijau fade-out ke background putih
+  static const int _circleExpandDur =
+      750; // Lingkaran hijau mengembang hingga memenuhi layar
+  static const int _circleHoldDur = 150; // Jeda sesaat layar hijau penuh
+  static const int _circleFadeDur =
+      400; // Layar hijau fade-out ke background putih
 
-  static const int _logoDelay       = 1250; // Logo mulai turun dari atas
-  static const int _logoDur         = 600;  // Durasi logo turun
+  static const int _logoDelay = 1250; // Logo mulai turun dari atas
+  static const int _logoDur = 600; // Durasi logo turun
 
-  static const int _textDelay       = 1750; // Teks mulai masuk dari kanan
-  static const int _textDur         = 500;  // Durasi teks masuk
+  static const int _textDelay = 1750; // Teks mulai masuk dari kanan
+  static const int _textDur = 500; // Durasi teks masuk
 
-  static const int _holdDur         = 850;  // Jeda tampilan lengkap
-  static const int _fadeOutDur      = 400;  // Fade-out seluruh brand
-  static const int _totalAnim       = _textDelay + _textDur + _holdDur;
+  static const int _holdDur = 850; // Jeda tampilan lengkap
+  static const int _fadeOutDur = 400; // Fade-out seluruh brand
+  static const int _totalAnim = _textDelay + _textDur + _holdDur;
 
   bool _fadeOut = false;
+  Timer? _fadeTimer;
+  Timer? _navTimer;
 
   @override
   void initState() {
@@ -51,11 +56,11 @@ class _SplashScreenState extends State<SplashScreen> {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersive);
 
     if (widget.animate && widget.autoNavigate) {
-      Future.delayed(_totalAnim.ms, () {
+      _fadeTimer = Timer(_totalAnim.ms, () {
         if (!mounted) return;
         setState(() => _fadeOut = true);
       });
-      Future.delayed((_totalAnim + _fadeOutDur).ms, _navigate);
+      _navTimer = Timer((_totalAnim + _fadeOutDur).ms, _navigate);
     } else if (widget.autoNavigate) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _navigate();
@@ -65,6 +70,8 @@ class _SplashScreenState extends State<SplashScreen> {
 
   @override
   void dispose() {
+    _fadeTimer?.cancel();
+    _navTimer?.cancel();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
@@ -99,26 +106,27 @@ class _SplashScreenState extends State<SplashScreen> {
     // ── 1. Lingkaran Hijau Pembuka (Mengembang hingga memenuhi layar) ──
     Widget? greenCircle;
     if (widget.animate) {
-      greenCircle = Container(
-        width: 240,
-        height: 240,
-        decoration: const BoxDecoration(
-          color: AppColors.primary,
-          shape: BoxShape.circle,
-        ),
-      )
-          .animate()
-          .scale(
-            begin: const Offset(0.0, 0.0),
-            end: const Offset(7.5, 7.5), // Skala 7.5x (1800px) menutup seluruh layar
-            duration: _circleExpandDur.ms,
-            curve: Curves.easeInOutCubic,
-          )
-          .then(delay: _circleHoldDur.ms)
-          .fadeOut(
-            duration: _circleFadeDur.ms,
-            curve: Curves.easeOut,
-          );
+      greenCircle =
+          Container(
+                width: 240,
+                height: 240,
+                decoration: const BoxDecoration(
+                  color: AppColors.primary,
+                  shape: BoxShape.circle,
+                ),
+              )
+              .animate()
+              .scale(
+                begin: const Offset(0.0, 0.0),
+                end: const Offset(
+                  7.5,
+                  7.5,
+                ), // Skala 7.5x (1800px) menutup seluruh layar
+                duration: _circleExpandDur.ms,
+                curve: Curves.easeInOutCubic,
+              )
+              .then(delay: _circleHoldDur.ms)
+              .fadeOut(duration: _circleFadeDur.ms, curve: Curves.easeOut);
     }
 
     // ── 2. Logo dari Assets (Masuk dari ATAS, warna asli di background putih) ──
@@ -158,10 +166,10 @@ class _SplashScreenState extends State<SplashScreen> {
     Widget brandText = Text(
       'SiFasilitas',
       style: Theme.of(context).textTheme.displayLarge?.copyWith(
-            color: AppColors.primary, // Warna hijau dari desain sistem
-            fontWeight: FontWeight.bold,
-            letterSpacing: 1.2,
-          ),
+        color: AppColors.primary, // Warna hijau dari desain sistem
+        fontWeight: FontWeight.bold,
+        letterSpacing: 1.2,
+      ),
     );
 
     if (widget.animate) {
@@ -180,12 +188,8 @@ class _SplashScreenState extends State<SplashScreen> {
     Widget brand = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Align(
-          alignment: Alignment.center,
-          heightFactor: 0.48,
-          child: logoImg,
-        ),
-        const SizedBox(height: 8),
+        Align(alignment: Alignment.center, heightFactor: 0.48, child: logoImg),
+        const SizedBox(height: AppSpacing.sm),
         brandText,
       ],
     );
@@ -200,7 +204,8 @@ class _SplashScreenState extends State<SplashScreen> {
     }
 
     return Scaffold(
-      backgroundColor: AppColors.surface, // Background putih sesuai desain sistem
+      backgroundColor:
+          AppColors.surface, // Background putih sesuai desain sistem
       body: AnnotatedRegion<SystemUiOverlayStyle>(
         value: const SystemUiOverlayStyle(
           statusBarColor: Colors.transparent,

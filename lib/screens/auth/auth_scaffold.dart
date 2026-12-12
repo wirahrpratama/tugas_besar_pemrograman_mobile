@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_colors.dart';
-import '../../theme/app_icon_size.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_top_bar.dart';
 
@@ -35,47 +34,6 @@ class AuthScaffold extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// Header halaman auth: ikon brand, judul, dan subtitle opsional.
-class AuthHeader extends StatelessWidget {
-  const AuthHeader({
-    super.key,
-    required this.icon,
-    required this.title,
-    this.subtitle,
-  });
-
-  final IconData icon;
-  final String title;
-  final String? subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      children: [
-        Icon(icon, size: AppIconSize.large, color: AppColors.primary),
-        const SizedBox(height: AppSpacing.md),
-        Text(
-          title,
-          textAlign: TextAlign.center,
-          style: theme.textTheme.headlineMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: AppColors.ink,
-          ),
-        ),
-        if (subtitle != null) ...[
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            subtitle!,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium?.copyWith(color: AppColors.muted),
-          ),
-        ],
-      ],
     );
   }
 }

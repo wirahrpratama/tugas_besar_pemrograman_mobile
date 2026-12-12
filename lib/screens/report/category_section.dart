@@ -106,9 +106,7 @@ class CategorySection extends StatelessWidget {
           // Bawaan DropdownButton memakai titleMedium (w600) sehingga nilai
           // terpilih tampak lebih tebal dari teks input; samakan ke bodyLarge
           // seperti TextFormField.
-          style: theme.textTheme.bodyLarge?.copyWith(
-            color: AppColors.ink,
-          ),
+          style: theme.textTheme.bodyLarge?.copyWith(color: AppColors.ink),
           decoration: const InputDecoration(labelText: 'Fasilitas yang rusak'),
           hint: const Text('Pilih fasilitas'),
           disabledHint: Text(
@@ -218,9 +216,7 @@ class _SaranCard extends StatelessWidget {
                   ? 'Fasilitas saran tidak ada di daftar. Pilih fasilitas '
                         'secara manual.'
                   : saran.alasanSingkat,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: AppColors.ink,
-              ),
+              style: theme.textTheme.bodySmall?.copyWith(color: AppColors.ink),
             ),
           ],
         ),
@@ -247,9 +243,7 @@ class _PrioritasRow extends StatelessWidget {
           child: Text(
             'Target penanganan ${kategori.targetSlaJam} jam · '
             '${hasil.dariAi ? 'disarankan AI' : 'bawaan fasilitas'}',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: AppColors.muted,
-            ),
+            style: theme.textTheme.bodySmall?.copyWith(color: AppColors.muted),
           ),
         ),
       ],
@@ -270,18 +264,18 @@ class PriorityChip extends StatelessWidget {
     final (background, foreground, icon) = switch (prioritas.toLowerCase()) {
       'darurat' => (
         AppColors.dangerContainer,
-        AppColors.danger,
+        AppColors.dangerOnContainer,
         Icons.priority_high,
       ),
       'tinggi' => (
         AppColors.warningContainer,
-        AppColors.warning,
+        AppColors.warningOnContainer,
         Icons.keyboard_double_arrow_up,
       ),
       'sedang' => (AppColors.infoContainer, AppColors.info, Icons.drag_handle),
       _ => (
         AppColors.successContainer,
-        AppColors.success,
+        AppColors.primaryOnContainer,
         Icons.keyboard_arrow_down,
       ),
     };

@@ -86,5 +86,9 @@ class FakeReportRepository implements ReportRepository {
       Stream.value(const <Report>[]);
 
   @override
+  Stream<List<Report>> watchReportsForReporter(String uid) =>
+      Stream.value(const <Report>[]);
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

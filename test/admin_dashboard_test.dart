@@ -1,9 +1,16 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:sifasilitas/models/report_models.dart';
 import 'package:sifasilitas/screens/home/admin_dashboard.dart';
+import 'package:sifasilitas/screens/tracking/photo_preview_dialog.dart';
+import 'package:sifasilitas/services/photo_store.dart';
 import 'package:sifasilitas/services/report_repository.dart';
+import 'package:sifasilitas/services/report_service.dart';
+import 'package:sifasilitas/widgets/report_photo.dart';
 
 void main() {
   testWidgets('admin dashboard shows ticket summary and queue filters', (
@@ -94,6 +101,250 @@ void main() {
     expect(find.text('4/5'), findsOneWidget);
     expect(find.text('Perbaikan dilakukan dengan baik.'), findsOneWidget);
   });
+
+  testWidgets(
+    'admin dashboard tidak overflow pada layar sempit dengan kategori panjang',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final repository = _FakeReportRepository([
+        _report(
+          'TKT-LONG-CAT',
+          'rendah',
+          categoryId: 'cat_ruang_kelas',
+          namaObjek: 'Ruang Kelas (Kursi, Meja, Pintu, Papan Tulis)',
+        ),
+      ]);
+
+      await tester.pumpWidget(
+        Provider<ReportRepository>.value(
+          value: repository,
+          child: MaterialApp(home: AdminDashboard(user: _admin)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+
+      await tester.scrollUntilVisible(find.text('Semua kategori'), 200);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Semua kategori'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.text('Ruang Kelas (Kursi, Meja, Pintu, Papan Tulis)').last,
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Atur ulang'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Atur ulang'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Atur ulang'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Semua kategori'), findsOneWidget);
+    },
+  );
+
+  testWidgets('admin dapat menolak tiket melalui dialog alasan tanpa error', (
+    tester,
+  ) async {
+    final repository = _FakeReportRepository([_report('TKT-REJECT', 'sedang')]);
+    final reportService = _FakeReportService();
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          Provider<ReportRepository>.value(value: repository),
+          Provider<ReportService>.value(value: reportService),
+        ],
+        child: MaterialApp(home: AdminDashboard(user: _admin)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(find.text('TKT-REJECT'), 200);
+    await tester.tap(find.text('TKT-REJECT'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Tolak'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tolak'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tolak laporan'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Laporan duplikat palsu.');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Tolak'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(reportService.calls, [
+      (
+        reportId: 'TKT-REJECT',
+        actorUid: 'admin-1',
+        newStatus: ReportStatus.rejected,
+        catatan: 'Laporan duplikat palsu.',
+        assignedTeknisiUid: null,
+      ),
+    ]);
+  });
+
+  testWidgets(
+    'ubah peran pengguna meminta konfirmasi sebelum memanggil updateUserRole',
+    (tester) async {
+      final repository = _FakeReportRepository(
+        const [],
+        users: const [
+          AppUser(
+            uid: 'user-target',
+            nama: 'Dewi Lestari',
+            identityNumber: '241402088',
+            email: 'dewi@usu.ac.id',
+            subRole: 'mahasiswa',
+            role: UserRole.pelapor,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        Provider<ReportRepository>.value(
+          value: repository,
+          child: const MaterialApp(home: AdminDashboard(user: _admin)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Kelola peran pengguna'));
+      await tester.pumpAndSettle();
+      expect(find.text('Dewi Lestari'), findsOneWidget);
+
+      await tester.tap(find.text('Pelapor'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Teknisi').last);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Konfirmasi ubah peran'), findsOneWidget);
+      await tester.tap(find.text('Batal'));
+      await tester.pumpAndSettle();
+      expect(repository.roleUpdates, isEmpty);
+
+      await tester.tap(find.text('Pelapor'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Admin').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Konfirmasi ubah peran'), findsOneWidget);
+      await tester.tap(find.text('Ya, Ubah'));
+      await tester.pumpAndSettle();
+
+      expect(repository.roleUpdates, [
+        (uid: 'user-target', role: UserRole.admin, subRole: 'admin'),
+      ]);
+    },
+  );
+
+  testWidgets(
+    'admin dashboard menampilkan pesan error ramah saat stream gagal',
+    (tester) async {
+      final repository = _FakeReportRepository(
+        const [],
+        reportsError: StateError('secret-raw-stack-error'),
+      );
+
+      await tester.pumpWidget(
+        Provider<ReportRepository>.value(
+          value: repository,
+          child: const MaterialApp(home: AdminDashboard(user: _admin)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Antrean gagal dimuat'), findsOneWidget);
+      expect(
+        find.text('Periksa koneksi internet lalu coba lagi nanti.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('secret-raw-stack-error'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'admin melihat foto kerusakan utuh (contain) dan membuka dialog pratinjau zoom untuk foto sebelum/sesudah',
+    (tester) async {
+      final report = _report(
+        'TKT-PHOTO',
+        'tinggi',
+        status: ReportStatus.resolved,
+        fotoSebelumUrl: 'photo:before-1',
+        fotoSesudahUrl: 'photo:after-1',
+      );
+      final repository = _FakeReportRepository([report]);
+      final photoStore = _FakePhotoStore();
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            Provider<ReportRepository>.value(value: repository),
+            Provider<PhotoStore>.value(value: photoStore),
+          ],
+          child: const MaterialApp(home: AdminDashboard(user: _admin)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(find.text('TKT-PHOTO'), 200);
+      await tester.tap(find.text('TKT-PHOTO'));
+      await tester.pumpAndSettle();
+
+      final photos = tester.widgetList<ReportPhoto>(find.byType(ReportPhoto));
+      expect(photos, hasLength(2));
+      for (final photo in photos) {
+        expect(photo.fit, BoxFit.contain);
+      }
+      expect(find.text('Lihat utuh'), findsNWidgets(2));
+
+      // Ketuk foto sebelum untuk membuka pratinjau penuh & zoom.
+      final beforeCard = find.byType(ExpandableReportPhoto).first;
+      await tester.ensureVisible(beforeCard);
+      await tester.pumpAndSettle();
+      await tester.tap(beforeCard);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TrackingPhotoPreviewDialog), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(TrackingPhotoPreviewDialog),
+          matching: find.text('Foto kerusakan awal'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('Perbesar'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Tutup pratinjau'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TrackingPhotoPreviewDialog), findsNothing);
+
+      // Ketuk foto sesudah untuk membuka pratinjau hasil perbaikan.
+      final afterCard = find.byType(ExpandableReportPhoto).last;
+      await tester.ensureVisible(afterCard);
+      await tester.pumpAndSettle();
+      await tester.tap(afterCard);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TrackingPhotoPreviewDialog), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(TrackingPhotoPreviewDialog),
+          matching: find.text('Foto hasil perbaikan'),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 }
 
 const _admin = AppUser(
@@ -110,6 +361,10 @@ Report _report(
   String priority, {
   ReportStatus status = ReportStatus.reported,
   bool confirmed = false,
+  String categoryId = 'cat-ac',
+  String namaObjek = 'AC',
+  String fotoSebelumUrl = '',
+  String? fotoSesudahUrl,
 }) => Report(
   id: ticketNumber,
   ticketNumber: ticketNumber,
@@ -120,31 +375,135 @@ Report _report(
   kodeRuangan: 'QR-101',
   namaGedung: 'Gedung A',
   namaRuangan: 'Ruang 101',
-  categoryId: 'cat-ac',
-  namaObjek: 'AC',
+  categoryId: categoryId,
+  namaObjek: namaObjek,
   prioritas: priority,
   prioritasRank: Report.priorityRankFor(priority),
   targetSlaJam: 6,
   deskripsi: 'AC tidak dingin.',
-  fotoSebelumUrl: '',
+  fotoSebelumUrl: fotoSebelumUrl,
+  fotoSesudahUrl: fotoSesudahUrl,
   status: status,
   upvotesCount: 1,
   supporterUids: const ['reporter-1'],
   confirmedByReporter: confirmed,
 );
 
+class _FakePhotoStore extends PhotoStore {
+  static final _png = Uint8List.fromList(<int>[
+    0x89,
+    0x50,
+    0x4E,
+    0x47,
+    0x0D,
+    0x0A,
+    0x1A,
+    0x0A,
+    0x00,
+    0x00,
+    0x00,
+    0x0D,
+    0x49,
+    0x48,
+    0x44,
+    0x52,
+    0x00,
+    0x00,
+    0x00,
+    0x01,
+    0x00,
+    0x00,
+    0x00,
+    0x01,
+    0x08,
+    0x06,
+    0x00,
+    0x00,
+    0x00,
+    0x1F,
+    0x15,
+    0xC4,
+    0x89,
+    0x00,
+    0x00,
+    0x00,
+    0x0A,
+    0x49,
+    0x44,
+    0x41,
+    0x54,
+    0x78,
+    0x9C,
+    0x63,
+    0x00,
+    0x01,
+    0x00,
+    0x00,
+    0x05,
+    0x00,
+    0x01,
+    0x0D,
+    0x0A,
+    0x2D,
+    0xB4,
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+    0x49,
+    0x45,
+    0x4E,
+    0x44,
+    0xAE,
+    0x42,
+    0x60,
+    0x82,
+  ]);
+
+  @override
+  Future<Uint8List> loadPhoto(String ref) async => _png;
+
+  @override
+  Future<Uint8List> compressForAnalysis(File file) async => _png;
+
+  @override
+  Future<String> uploadPhoto(
+    File file, {
+    String scope = 'report',
+    String? reportId,
+  }) async => 'photo:uploaded';
+
+  @override
+  Future<String> uploadCompressedBytes(
+    Uint8List bytes, {
+    String scope = 'report',
+    String? reportId,
+  }) async => 'photo:uploaded';
+
+  @override
+  void clearCache() {}
+}
+
 class _FakeReportRepository implements ReportRepository {
-  _FakeReportRepository(this.reports);
+  _FakeReportRepository(
+    this.reports, {
+    this.users = const [],
+    this.reportsError,
+  });
 
   final List<Report> reports;
+  final List<AppUser> users;
+  final Object? reportsError;
   final List<String> sentMessages = [];
   final Map<String, ReportFeedback> feedbacks = {};
+  final List<({String uid, UserRole role, String subRole})> roleUpdates = [];
 
   @override
   Stream<List<Report>> watchReportsForAdmin({
     ReportStatus? status,
     String? prioritas,
   }) {
+    if (reportsError != null) return Stream.error(reportsError!);
     return Stream.value(
       reports
           .where(
@@ -154,6 +513,18 @@ class _FakeReportRepository implements ReportRepository {
           )
           .toList(),
     );
+  }
+
+  @override
+  Stream<List<AppUser>> watchAllUsers() => Stream.value(users);
+
+  @override
+  Future<void> updateUserRole({
+    required String uid,
+    required UserRole role,
+    required String subRole,
+  }) async {
+    roleUpdates.add((uid: uid, role: role, subRole: subRole));
   }
 
   @override
@@ -180,6 +551,40 @@ class _FakeReportRepository implements ReportRepository {
     String? photoRef,
   }) async {
     sentMessages.add(text);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeReportService implements ReportService {
+  final List<
+    ({
+      String reportId,
+      String actorUid,
+      ReportStatus newStatus,
+      String catatan,
+      String? assignedTeknisiUid,
+    })
+  >
+  calls = [];
+
+  @override
+  Future<void> updateReportStatus({
+    required String reportId,
+    required String actorUid,
+    required ReportStatus newStatus,
+    required String catatan,
+    String? assignedTeknisiUid,
+    String? fotoSesudahUrl,
+  }) async {
+    calls.add((
+      reportId: reportId,
+      actorUid: actorUid,
+      newStatus: newStatus,
+      catatan: catatan,
+      assignedTeknisiUid: assignedTeknisiUid,
+    ));
   }
 
   @override

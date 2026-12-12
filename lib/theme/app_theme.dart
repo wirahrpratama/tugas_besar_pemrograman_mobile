@@ -6,7 +6,7 @@ import 'app_text_theme.dart';
 
 /// Tema global SiFasilitas yang bersih, konsisten, dan profesional.
 abstract final class AppTheme {
-  static ThemeData get light => ThemeData(
+  static final ThemeData light = ThemeData(
     useMaterial3: true,
     colorScheme: ColorScheme.fromSeed(
       seedColor: AppColors.primary,

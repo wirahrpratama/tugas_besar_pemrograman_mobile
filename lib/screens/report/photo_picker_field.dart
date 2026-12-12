@@ -151,7 +151,10 @@ class _Preview extends StatelessWidget {
         // seukuran tampilan saja supaya hemat memori; file aslinya TIDAK
         // diubah (kompresi tetap tugas PhotoStore saat upload).
         final dpr = MediaQuery.devicePixelRatioOf(context);
-        final cacheWidth = (constraints.maxWidth * dpr).round();
+        final effectiveCacheWidth =
+            constraints.maxWidth.isFinite && constraints.maxWidth > 0
+            ? (constraints.maxWidth * dpr).round()
+            : null;
         Widget gagal(BuildContext context, Object _, StackTrace? _) =>
             ColoredBox(
               color: AppColors.surfaceVariant,
@@ -159,9 +162,9 @@ class _Preview extends StatelessWidget {
                 child: Text(
                   'Pratinjau tidak dapat ditampilkan. Coba ambil ulang.',
                   textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: AppColors.muted,
-                  ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodyMedium?.copyWith(color: AppColors.muted),
                 ),
               ),
             );
@@ -175,21 +178,44 @@ class _Preview extends StatelessWidget {
                 width: double.infinity,
                 height: constraints.maxHeight,
                 fit: BoxFit.cover,
-                cacheWidth: cacheWidth,
+                cacheWidth: effectiveCacheWidth,
                 semanticLabel: 'Pratinjau foto kerusakan',
                 errorBuilder: gagal,
               )
-            : Image.file(
-                File(path),
+            : Image(
+                image: ResizeImage.resizeIfNeeded(
+                  effectiveCacheWidth,
+                  null,
+                  _RevisionFileImage(File(path), revision: revision),
+                ),
                 key: ValueKey('foto-pratinjau-$revision'),
                 width: double.infinity,
                 height: constraints.maxHeight,
                 fit: BoxFit.cover,
-                cacheWidth: cacheWidth,
                 semanticLabel: 'Pratinjau foto kerusakan',
                 errorBuilder: gagal,
               );
       },
     );
   }
+}
+
+/// Membawa nomor revisi dalam key cache agar penggantian foto di path yang sama
+/// tetap memicu pemuatan ulang meski dibungkus [ResizeImage].
+class _RevisionFileImage extends FileImage {
+  const _RevisionFileImage(super.file, {required this.revision});
+
+  final int revision;
+
+  @override
+  bool operator ==(Object other) {
+    if (other.runtimeType != runtimeType) return false;
+    return other is _RevisionFileImage &&
+        other.file.path == file.path &&
+        other.scale == scale &&
+        other.revision == revision;
+  }
+
+  @override
+  int get hashCode => Object.hash(file.path, scale, revision);
 }

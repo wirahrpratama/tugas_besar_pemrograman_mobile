@@ -114,7 +114,21 @@ class _MemoryPhotoStore implements PhotoStore {
   Future<Uint8List> compressForAnalysis(File file) => file.readAsBytes();
 
   @override
-  Future<String> uploadPhoto(File file) async => 'photo:dummy';
+  Future<String> uploadPhoto(
+    File file, {
+    String scope = 'report',
+    String? reportId,
+  }) async => 'photo:dummy';
+
+  @override
+  Future<String> uploadCompressedBytes(
+    Uint8List bytes, {
+    String scope = 'report',
+    String? reportId,
+  }) async => 'photo:dummy';
+
+  @override
+  void clearCache() {}
 }
 
 // PNG 1x1 transparan valid untuk menguji widget Image.memory.

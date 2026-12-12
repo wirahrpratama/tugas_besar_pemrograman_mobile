@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
-import '../theme/app_text_theme.dart';
 
 /// Varian visual [AppButton].
 enum AppButtonVariant { primary, secondary, outline, danger, text }
@@ -59,6 +58,7 @@ class AppButton extends StatelessWidget {
   }
 
   ButtonStyle _style(BuildContext context) {
+    final labelStyle = Theme.of(context).textTheme.labelLarge;
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppRadius.md),
     );
@@ -68,27 +68,25 @@ class AppButton extends StatelessWidget {
         foregroundColor: AppColors.surface,
         minimumSize: const Size.fromHeight(48),
         shape: shape,
-        textStyle: AppTextTheme.theme.labelLarge,
+        textStyle: labelStyle,
       ),
       AppButtonVariant.secondary => FilledButton.styleFrom(
         backgroundColor: AppColors.primaryContainer,
-        foregroundColor: AppColors.primary,
+        foregroundColor: AppColors.primaryOnContainer,
         minimumSize: const Size.fromHeight(48),
         shape: shape,
-        textStyle: AppTextTheme.theme.labelLarge,
+        textStyle: labelStyle,
       ),
       AppButtonVariant.outline => OutlinedButton.styleFrom(
         minimumSize: const Size.fromHeight(48),
         shape: shape,
-        textStyle: AppTextTheme.theme.labelLarge,
+        textStyle: labelStyle,
       ),
-      AppButtonVariant.text => TextButton.styleFrom(
-        textStyle: AppTextTheme.theme.labelLarge,
-      ),
+      AppButtonVariant.text => TextButton.styleFrom(textStyle: labelStyle),
       AppButtonVariant.primary => FilledButton.styleFrom(
         minimumSize: const Size.fromHeight(48),
         shape: shape,
-        textStyle: AppTextTheme.theme.labelLarge,
+        textStyle: labelStyle,
       ),
     };
   }

@@ -25,7 +25,9 @@ dependencies:
   url_launcher: ^6.3.2
   path_provider: ^2.1.5
   qr_flutter: ^4.1.0
+  # Dipin agar kompatibel dengan Android SDK/Java 17 & API SharePlus v10 pada proyek ini.
   share_plus: 10.1.4
+  # Dipin dalam minor 3.11.x / 5.13.x untuk stabilitas API tabel & raster/font PDF.
   pdf: ">=3.11.3 <3.12.0"
   printing: ">=5.13.4 <5.14.0"
 
@@ -48,4 +50,5 @@ flutter:
 
   assets:
     - assets/images/
+    - assets/fonts/
 

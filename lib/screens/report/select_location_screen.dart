@@ -89,9 +89,7 @@ class _SelectLocationScreenState extends State<SelectLocationScreen> {
     } on Exception {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Lokasi terakhir tidak dapat dimuat.'),
-          ),
+          const SnackBar(content: Text('Lokasi terakhir tidak dapat dimuat.')),
         );
       }
     }
@@ -107,7 +105,8 @@ class _SelectLocationScreenState extends State<SelectLocationScreen> {
     CampusLocation? terpilih, {
     bool skipValidation = false,
   }) async {
-    final valid = skipValidation || (_formKey.currentState?.validate() ?? false);
+    final valid =
+        skipValidation || (_formKey.currentState?.validate() ?? false);
     if (!valid || terpilih == null) {
       setState(() => _autovalidateMode = AutovalidateMode.onUserInteraction);
       return;

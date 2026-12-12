@@ -99,9 +99,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (widget.onCompleted != null) {
       widget.onCompleted!();
     } else {
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const AuthGate()),
-      );
+      Navigator.of(
+        context,
+      ).pushReplacement(MaterialPageRoute(builder: (_) => const AuthGate()));
     }
   }
 
@@ -322,11 +322,7 @@ class _OnboardingIllustration extends StatelessWidget {
           ),
         ],
       ),
-      child: Icon(
-        icon,
-        size: AppIconSize.large,
-        color: AppColors.surface,
-      ),
+      child: Icon(icon, size: AppIconSize.large, color: AppColors.surface),
     );
   }
 }

@@ -27,7 +27,7 @@ class ReportStatusBadgeStyle {
         return const ReportStatusBadgeStyle(
           label: 'Menunggu Verifikasi',
           icon: Icons.hourglass_top_rounded,
-          color: AppColors.warning,
+          color: AppColors.warningOnContainer,
           bgColor: AppColors.warningContainer,
         );
       case ReportStatus.verified:
@@ -48,21 +48,21 @@ class ReportStatusBadgeStyle {
         return const ReportStatusBadgeStyle(
           label: 'Sedang Dikerjakan',
           icon: Icons.sync_rounded,
-          color: AppColors.primary,
+          color: AppColors.primaryOnContainer,
           bgColor: AppColors.primaryContainer,
         );
       case ReportStatus.resolved:
         return const ReportStatusBadgeStyle(
           label: 'Selesai',
           icon: Icons.check_circle_outline_rounded,
-          color: AppColors.success,
+          color: AppColors.primaryOnContainer,
           bgColor: AppColors.successContainer,
         );
       case ReportStatus.rejected:
         return const ReportStatusBadgeStyle(
           label: 'Ditolak',
           icon: Icons.cancel_outlined,
-          color: AppColors.danger,
+          color: AppColors.dangerOnContainer,
           bgColor: AppColors.dangerContainer,
         );
       case ReportStatus.cancelled:
@@ -157,11 +157,15 @@ class PelaporActiveReportsSection extends StatelessWidget {
 
     if (activeReports.isNotEmpty) {
       final extraCount = activeReports.length - 1;
+      final textScale = MediaQuery.textScalerOf(
+        context,
+      ).scale(1.0).clamp(1.0, 1.35);
+      final carouselHeight = 238 + (textScale - 1.0) * 56;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(
-            height: 238,
+            height: carouselHeight,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: activeReports.length,
@@ -278,7 +282,7 @@ class PelaporActiveReportsSection extends StatelessWidget {
           FilledButton(
             onPressed: onScanQr,
             style: FilledButton.styleFrom(
-              minimumSize: const Size(0, 36),
+              minimumSize: const Size(0, 44),
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(AppRadius.md),

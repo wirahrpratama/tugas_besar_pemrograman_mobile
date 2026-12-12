@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -12,33 +13,75 @@ import '../../services/report_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
+import '../../utils/error_messages.dart';
 import '../../widgets/app_top_bar.dart';
-import '../../widgets/report_photo.dart';
+import '../tracking/photo_preview_dialog.dart';
 import 'widgets/role_dashboard_cards.dart';
 
-class TeknisiDashboard extends StatelessWidget {
+class TeknisiDashboard extends StatefulWidget {
   const TeknisiDashboard({super.key, required this.user});
 
   final AppUser user;
 
   @override
-  Widget build(BuildContext context) {
-    ReportRepository? repository;
+  State<TeknisiDashboard> createState() => _TeknisiDashboardState();
+}
+
+class _TeknisiDashboardState extends State<TeknisiDashboard> {
+  ReportRepository? _repository;
+  Stream<List<Report>>? _reportsStream;
+  String? _trackedUid;
+  bool _missingRepository = false;
+
+  void _syncStream({bool force = false}) {
+    ReportRepository? repo;
+    var missing = false;
     try {
-      repository = context.read<ReportRepository>();
+      repo = context.read<ReportRepository>();
     } on ProviderNotFoundException {
+      repo = null;
+      missing = true;
+    }
+
+    if (!force &&
+        _missingRepository == missing &&
+        identical(repo, _repository) &&
+        _trackedUid == widget.user.uid) {
+      return;
+    }
+
+    _repository = repo;
+    _missingRepository = missing;
+    _trackedUid = widget.user.uid;
+    _reportsStream = repo?.watchReportsForTeknisi(widget.user.uid);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncStream();
+  }
+
+  @override
+  void didUpdateWidget(covariant TeknisiDashboard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.user.uid != widget.user.uid) {
+      _syncStream(force: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_missingRepository || _reportsStream == null) {
       return _TechnicianScaffold(
-        user: user,
+        user: widget.user,
         body: const _TechnicianUnavailable(),
       );
     }
 
     return _TechnicianScaffold(
-      user: user,
-      body: _TechnicianTaskList(
-        user: user,
-        reports: repository.watchReportsForTeknisi(user.uid),
-      ),
+      user: widget.user,
+      body: _TechnicianTaskList(user: widget.user, reports: _reportsStream!),
     );
   }
 }
@@ -96,134 +139,149 @@ class _TechnicianTaskListState extends State<_TechnicianTaskList> {
                   .toList();
 
         return SafeArea(
-          child: Column(
-            children: [
-              Padding(
+          child: CustomScrollView(
+            slivers: [
+              SliverPadding(
                 padding: const EdgeInsets.fromLTRB(
                   AppSpacing.lg,
                   AppSpacing.lg,
                   AppSpacing.lg,
-                  0,
+                  AppSpacing.sm,
                 ),
-                child: Column(
-                  children: [
-                    RoleWelcomeBanner(
-                      user: widget.user,
-                      roleBadge: 'Teknisi Lapangan',
-                      fallbackName: 'Teknisi',
-                      subtitle: 'Siap membantu fasilitas kampus tetap nyaman.',
-                      icon: Icons.engineering_outlined,
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: RoleMetricCard(
-                            icon: Icons.assignment_outlined,
-                            label: 'Ditugaskan',
-                            count: assignedCount,
-                            color: AppColors.warning,
-                            background: AppColors.warningContainer,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Expanded(
-                          child: RoleMetricCard(
-                            icon: Icons.handyman_outlined,
-                            label: 'Dikerjakan',
-                            count: inProgressCount,
-                            color: AppColors.info,
-                            background: AppColors.infoContainer,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Daftar tugas',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                        ),
-                        if (snapshot.hasData)
-                          Text(
-                            '${visibleReports.length} tiket',
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(color: AppColors.muted),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      RoleWelcomeBanner(
+                        user: widget.user,
+                        roleBadge: 'Teknisi Lapangan',
+                        fallbackName: 'Teknisi',
+                        subtitle:
+                            'Siap membantu fasilitas kampus tetap nyaman.',
+                        icon: Icons.engineering_outlined,
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      Row(
                         children: [
-                          _StatusFilterChip(
-                            label: 'Semua',
-                            selected: _statusFilter == null,
-                            onSelected: () =>
-                                setState(() => _statusFilter = null),
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          _StatusFilterChip(
-                            label: 'Ditugaskan',
-                            selected: _statusFilter == ReportStatus.assigned,
-                            onSelected: () => setState(
-                              () => _statusFilter = ReportStatus.assigned,
+                          Expanded(
+                            child: RoleMetricCard(
+                              icon: Icons.assignment_outlined,
+                              label: 'Ditugaskan',
+                              count: assignedCount,
+                              color: AppColors.warning,
+                              background: AppColors.warningContainer,
                             ),
                           ),
                           const SizedBox(width: AppSpacing.sm),
-                          _StatusFilterChip(
-                            label: 'Dikerjakan',
-                            selected: _statusFilter == ReportStatus.inProgress,
-                            onSelected: () => setState(
-                              () => _statusFilter = ReportStatus.inProgress,
+                          Expanded(
+                            child: RoleMetricCard(
+                              icon: Icons.handyman_outlined,
+                              label: 'Dikerjakan',
+                              count: inProgressCount,
+                              color: AppColors.info,
+                              background: AppColors.infoContainer,
                             ),
                           ),
                         ],
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: snapshot.hasError
-                    ? const _TechnicianEmptyState(
-                        icon: Icons.cloud_off_outlined,
-                        title: 'Tugas gagal dimuat',
-                        message:
-                            'Periksa koneksi internet lalu coba lagi nanti.',
-                      )
-                    : !snapshot.hasData
-                    ? const Center(child: CircularProgressIndicator())
-                    : visibleReports.isEmpty
-                    ? _TechnicianEmptyState(
-                        icon: Icons.inbox_outlined,
-                        title: _statusFilter == null
-                            ? 'Belum ada tugas'
-                            : 'Tidak ada tugas pada status ini',
-                        message: _statusFilter == null
-                            ? 'Tugas baru akan muncul di sini setelah admin menugaskan tiket kepada Anda.'
-                            : 'Tiket dengan status ini akan muncul di sini.',
-                      )
-                    : ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(
-                          AppSpacing.lg,
-                          AppSpacing.xs,
-                          AppSpacing.lg,
-                          AppSpacing.xl,
-                        ),
-                        itemCount: visibleReports.length,
-                        separatorBuilder: (_, __) =>
-                            const SizedBox(height: AppSpacing.sm),
-                        itemBuilder: (_, index) => _TechnicianReportCard(
-                          report: visibleReports[index],
-                          actorUid: widget.user.uid,
+                      const SizedBox(height: AppSpacing.lg),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Daftar tugas',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                          ),
+                          if (snapshot.hasData)
+                            Text(
+                              '${visibleReports.length} tiket',
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(color: AppColors.muted),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            _StatusFilterChip(
+                              label: 'Semua',
+                              selected: _statusFilter == null,
+                              onSelected: () =>
+                                  setState(() => _statusFilter = null),
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            _StatusFilterChip(
+                              label: 'Ditugaskan',
+                              selected: _statusFilter == ReportStatus.assigned,
+                              onSelected: () => setState(
+                                () => _statusFilter = ReportStatus.assigned,
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            _StatusFilterChip(
+                              label: 'Dikerjakan',
+                              selected:
+                                  _statusFilter == ReportStatus.inProgress,
+                              onSelected: () => setState(
+                                () => _statusFilter = ReportStatus.inProgress,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
+                    ],
+                  ),
+                ),
               ),
+              if (snapshot.hasError)
+                const SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: _TechnicianEmptyState(
+                    icon: Icons.cloud_off_outlined,
+                    title: 'Tugas gagal dimuat',
+                    message: 'Periksa koneksi internet lalu coba lagi nanti.',
+                  ),
+                )
+              else if (!snapshot.hasData)
+                const SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (visibleReports.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: _TechnicianEmptyState(
+                    icon: Icons.inbox_outlined,
+                    title: _statusFilter == null
+                        ? 'Belum ada tugas'
+                        : 'Tidak ada tugas pada status ini',
+                    message: _statusFilter == null
+                        ? 'Tugas baru akan muncul di sini setelah admin menugaskan tiket kepada Anda.'
+                        : 'Tiket dengan status ini akan muncul di sini.',
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    AppSpacing.xs,
+                    AppSpacing.lg,
+                    AppSpacing.xl,
+                  ),
+                  sliver: SliverList.separated(
+                    itemCount: visibleReports.length,
+                    separatorBuilder: (_, __) =>
+                        const SizedBox(height: AppSpacing.sm),
+                    itemBuilder: (_, index) => _TechnicianReportCard(
+                      key: ValueKey(visibleReports[index].id),
+                      report: visibleReports[index],
+                      actorUid: widget.user.uid,
+                    ),
+                  ),
+                ),
             ],
           ),
         );
@@ -337,7 +395,11 @@ class _TechnicianUnavailable extends StatelessWidget {
 }
 
 class _TechnicianReportCard extends StatefulWidget {
-  const _TechnicianReportCard({required this.report, required this.actorUid});
+  const _TechnicianReportCard({
+    super.key,
+    required this.report,
+    required this.actorUid,
+  });
 
   final Report report;
   final String actorUid;
@@ -367,7 +429,9 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
       );
       _notify('Pengerjaan dimulai.');
     } catch (error) {
-      _notify(error.toString());
+      _notify(
+        friendlyErrorMessage(error, fallback: 'Gagal memulai pengerjaan.'),
+      );
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -415,20 +479,28 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
         return;
       }
 
+      final file = File(picked.path);
+      final Uint8List afterBytes = await photoStore.compressForAnalysis(file);
+
       if (ai != null) {
         RepairPhotoAssessment? assessment;
-        try {
-          final before = await photoStore.loadPhoto(
-            widget.report.fotoSebelumUrl,
-          );
-          final after = await photoStore.compressForAnalysis(File(picked.path));
-          assessment = await ai.compareRepairPhotos(
-            before: before,
-            after: after,
-          );
-        } on Exception {
+        if (PhotoStore.isPhotoRef(widget.report.fotoSebelumUrl)) {
+          try {
+            final before = await photoStore.loadPhoto(
+              widget.report.fotoSebelumUrl,
+            );
+            assessment = await ai.compareRepairPhotos(
+              before: before,
+              after: afterBytes,
+            );
+          } catch (_) {
+            _notify(
+              'AI belum dapat membandingkan foto. Periksa bukti secara manual sebelum melanjutkan.',
+            );
+          }
+        } else {
           _notify(
-            'AI belum dapat membandingkan foto. Periksa bukti secara manual sebelum melanjutkan.',
+            'Foto awal berbentuk tautan eksternal; periksa bukti perbaikan secara manual sebelum menutup tiket.',
           );
         }
         if (!mounted) return;
@@ -436,7 +508,11 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
         if (!approved || !mounted) return;
       }
 
-      final photoRef = await photoStore.uploadPhoto(File(picked.path));
+      final photoRef = await photoStore.uploadCompressedBytes(
+        afterBytes,
+        scope: 'report',
+        reportId: widget.report.id,
+      );
       await reportService.updateReportStatus(
         reportId: widget.report.id,
         actorUid: widget.actorUid,
@@ -446,7 +522,9 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
       );
       _notify('Tiket berhasil diselesaikan.');
     } catch (error) {
-      _notify(error.toString());
+      _notify(
+        friendlyErrorMessage(error, fallback: 'Gagal menyelesaikan tiket.'),
+      );
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -529,33 +607,35 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
             ),
           ),
           const SizedBox(height: AppSpacing.sm),
-          if (report.fotoSebelumUrl.isNotEmpty)
-            ReportPhoto(
-              ref: report.fotoSebelumUrl,
-              width: double.infinity,
-              height: 160,
-              borderRadius: BorderRadius.circular(AppRadius.md),
+          if (report.fotoSebelumUrl.trim().isNotEmpty) ...[
+            Text(
+              'Foto kerusakan awal',
+              style: Theme.of(context).textTheme.titleSmall,
             ),
+            const SizedBox(height: AppSpacing.xs),
+            ExpandableReportPhoto(
+              ref: report.fotoSebelumUrl.trim(),
+              title: 'Foto kerusakan awal',
+            ),
+          ],
           const SizedBox(height: AppSpacing.sm),
           Text(report.deskripsi),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Pelapor: ${report.reporterName}',
+            'Pelapor (${report.reporterSubRole.isEmpty ? 'pelapor' : report.reporterSubRole})',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           if (report.fotoSesudahUrl != null &&
-              report.fotoSesudahUrl!.isNotEmpty) ...[
+              report.fotoSesudahUrl!.trim().isNotEmpty) ...[
             const SizedBox(height: AppSpacing.md),
             Text(
               'Foto hasil perbaikan',
               style: Theme.of(context).textTheme.titleSmall,
             ),
-            const SizedBox(height: AppSpacing.sm),
-            ReportPhoto(
-              ref: report.fotoSesudahUrl!,
-              width: double.infinity,
-              height: 160,
-              borderRadius: BorderRadius.circular(AppRadius.md),
+            const SizedBox(height: AppSpacing.xs),
+            ExpandableReportPhoto(
+              ref: report.fotoSesudahUrl!.trim(),
+              title: 'Foto hasil perbaikan',
             ),
           ],
           const SizedBox(height: AppSpacing.md),
@@ -586,7 +666,11 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
               ),
             )
           else
-            const Text('Menunggu konfirmasi pelapor.'),
+            Text(
+              report.confirmedByReporter
+                  ? 'Sudah dikonfirmasi selesai oleh pelapor.'
+                  : 'Menunggu konfirmasi pelapor.',
+            ),
         ],
       ),
     );

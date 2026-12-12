@@ -35,8 +35,16 @@ class FacilityCategoryData {
     final matchedStyle = style.isEmpty ? null : style.first;
     final priority = category.prioritasDefault.trim().toLowerCase();
     final (priorityLabel, priorityBg, priorityColor) = switch (priority) {
-      'darurat' => ('Darurat', AppColors.dangerContainer, AppColors.danger),
-      'tinggi' => ('Tinggi', AppColors.warningContainer, AppColors.warning),
+      'darurat' => (
+        'Darurat',
+        AppColors.dangerContainer,
+        AppColors.dangerOnContainer,
+      ),
+      'tinggi' => (
+        'Tinggi',
+        AppColors.warningContainer,
+        AppColors.warningOnContainer,
+      ),
       'sedang' => ('Sedang', AppColors.infoContainer, AppColors.info),
       'rendah' => ('Rendah', AppColors.surfaceVariant, AppColors.muted),
       _ => (
@@ -80,7 +88,7 @@ const List<FacilityCategoryData> facilityCategories = [
     iconBg: AppColors.warningContainer,
     iconColor: AppColors.primary,
     priorityBg: AppColors.dangerContainer,
-    priorityColor: AppColors.danger,
+    priorityColor: AppColors.dangerOnContainer,
     fullLabel: 'Lampu & Kelistrikan Ruangan',
   ),
   FacilityCategoryData(
@@ -92,7 +100,7 @@ const List<FacilityCategoryData> facilityCategories = [
     iconBg: AppColors.secondaryContainer,
     iconColor: AppColors.primary,
     priorityBg: AppColors.warningContainer,
-    priorityColor: AppColors.warning,
+    priorityColor: AppColors.warningOnContainer,
     fullLabel: 'AC & Pendingin Ruangan',
   ),
   FacilityCategoryData(
@@ -104,7 +112,7 @@ const List<FacilityCategoryData> facilityCategories = [
     iconBg: AppColors.infoContainer,
     iconColor: AppColors.primary,
     priorityBg: AppColors.warningContainer,
-    priorityColor: AppColors.warning,
+    priorityColor: AppColors.warningOnContainer,
     fullLabel: 'Proyektor & Layar Presentasi',
   ),
   FacilityCategoryData(
@@ -116,7 +124,7 @@ const List<FacilityCategoryData> facilityCategories = [
     iconBg: AppColors.primaryContainer,
     iconColor: AppColors.primary,
     priorityBg: AppColors.warningContainer,
-    priorityColor: AppColors.warning,
+    priorityColor: AppColors.warningOnContainer,
     fullLabel: 'Jaringan Wi-Fi & Kabel LAN',
   ),
   FacilityCategoryData(
@@ -270,7 +278,7 @@ class _ServiceTile extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppRadius.xl),
         child: Container(
-          height: 86,
+          constraints: const BoxConstraints(minHeight: 86),
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.xs,
             vertical: AppSpacing.sm,

@@ -1,17 +1,21 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/report_models.dart';
+import '../../services/auth_service.dart';
 import '../../services/photo_store.dart';
 import '../../services/report_repository.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
+import '../../utils/date_formatting.dart';
+import '../../utils/error_messages.dart';
 import '../../widgets/app_top_bar.dart';
 import '../../widgets/report_photo.dart';
 import 'photo_preview_dialog.dart';
@@ -40,9 +44,13 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
   final _messageController = TextEditingController();
   final _picker = ImagePicker();
   ReportRepository? _repository;
+  AuthService? _authService;
+  StreamSubscription<AppUser?>? _userSub;
+  AppUser? _liveUser;
   Stream<List<ReportChatMessage>>? _messages;
   String? _reportId;
   XFile? _pendingPhoto;
+  String? _uploadedPhotoRef;
   bool _sending = false;
   String? _lastReadMessageId;
 
@@ -57,10 +65,35 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
   @override
   void didUpdateWidget(covariant ReportChatScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.user.uid != widget.user.uid) {
+      _liveUser = null;
+      _subscribeLiveUser(force: true);
+    }
     _syncConversation();
   }
 
+  void _subscribeLiveUser({bool force = false}) {
+    AuthService? auth;
+    try {
+      auth = context.read<AuthService?>();
+    } catch (_) {
+      auth = null;
+    }
+    if (!force && identical(auth, _authService)) return;
+    _authService = auth;
+    _userSub?.cancel();
+    _userSub = null;
+    if (auth == null) return;
+    try {
+      _userSub = auth.watchAppUser(widget.user.uid).listen((user) {
+        if (!mounted || user == null) return;
+        setState(() => _liveUser = user);
+      }, onError: (_) {});
+    } catch (_) {}
+  }
+
   void _syncConversation() {
+    _subscribeLiveUser();
     final repo = context.read<ReportRepository>();
     final id = _resolvedReportId;
     if (!identical(repo, _repository) || id != _reportId) {
@@ -76,6 +109,7 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
 
   @override
   void dispose() {
+    _userSub?.cancel();
     _messageController.dispose();
     super.dispose();
   }
@@ -94,27 +128,36 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
 
     setState(() => _sending = true);
     try {
-      String? photoRef;
-      if (photo != null) {
-        photoRef = await context.read<PhotoStore>().uploadPhoto(
-          File(photo.path),
-        );
+      String? photoRef = _uploadedPhotoRef;
+      if (photo != null && (photoRef == null || photoRef.isEmpty)) {
+        photoRef = await context
+            .read<PhotoStore>()
+            .uploadPhoto(File(photo.path), scope: 'chat', reportId: reportId)
+            .timeout(const Duration(seconds: 30));
+        _uploadedPhotoRef = photoRef;
       }
-      await repo.sendChatMessage(
-        reportId: reportId,
-        sender: widget.user,
-        text: text,
-        photoRef: photoRef,
-      );
+      await repo
+          .sendChatMessage(
+            reportId: reportId,
+            sender: _liveUser ?? widget.user,
+            text: text,
+            photoRef: photoRef,
+          )
+          .timeout(const Duration(seconds: 30));
       if (mounted) {
         _messageController.clear();
-        setState(() => _pendingPhoto = null);
+        setState(() {
+          _pendingPhoto = null;
+          _uploadedPhotoRef = null;
+        });
       }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Pesan gagal dikirim: ${_friendlyError(error)}'),
+            content: Text(
+              'Pesan gagal dikirim: ${friendlyErrorMessage(error)}',
+            ),
           ),
         );
       }
@@ -128,16 +171,13 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
     final reportId = _reportId;
     if (repo == null || reportId == null) return;
     try {
-      await repo.markChatRead(
-        reportId: reportId,
-        readerUid: widget.user.uid,
-      );
+      await repo.markChatRead(reportId: reportId, readerUid: widget.user.uid);
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Status baca chat gagal diperbarui: ${_friendlyError(error)}',
+              'Status baca chat gagal diperbarui: ${friendlyErrorMessage(error)}',
             ),
           ),
         );
@@ -155,7 +195,10 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
             )
           : await widget.pickPhoto!();
       if (photo != null && mounted) {
-        setState(() => _pendingPhoto = photo);
+        setState(() {
+          _pendingPhoto = photo;
+          _uploadedPhotoRef = null;
+        });
       }
     } on PlatformException {
       if (mounted) {
@@ -163,7 +206,7 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
           const SnackBar(content: Text('Galeri foto tidak dapat dibuka.')),
         );
       }
-    } on Exception {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Foto gagal dipilih. Coba lagi.')),
@@ -232,7 +275,17 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
                     return const Center(child: CircularProgressIndicator());
                   }
 
-                  final messages = snapshot.data ?? const <ReportChatMessage>[];
+                  final messages =
+                      List<ReportChatMessage>.of(
+                        snapshot.data ?? const <ReportChatMessage>[],
+                      )..sort((a, b) {
+                        final ta = a.createdAt;
+                        final tb = b.createdAt;
+                        if (ta == null && tb == null) return 0;
+                        if (ta == null) return 1;
+                        if (tb == null) return -1;
+                        return ta.compareTo(tb);
+                      });
                   if (messages.isNotEmpty &&
                       messages.last.senderUid != widget.user.uid &&
                       messages.last.id != _lastReadMessageId) {
@@ -293,22 +346,42 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
                           children: [
                             ClipRRect(
                               borderRadius: BorderRadius.circular(AppRadius.sm),
-                              child: Image.file(
-                                File(photo.path),
-                                width: 56,
-                                height: 56,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => Container(
-                                  width: 56,
-                                  height: 56,
-                                  color: AppColors.surfaceVariant,
-                                  alignment: Alignment.center,
-                                  child: const Icon(
-                                    Icons.image_outlined,
-                                    color: AppColors.muted,
-                                  ),
-                                ),
-                              ),
+                              child: kIsWeb
+                                  ? Image.network(
+                                      photo.path,
+                                      width: 56,
+                                      height: 56,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => Container(
+                                        width: 56,
+                                        height: 56,
+                                        color: AppColors.surfaceVariant,
+                                        alignment: Alignment.center,
+                                        child: const Icon(
+                                          Icons.image_outlined,
+                                          color: AppColors.muted,
+                                        ),
+                                      ),
+                                    )
+                                  : Image(
+                                      image: ResizeImage(
+                                        FileImage(File(photo.path)),
+                                        width: 168,
+                                      ),
+                                      width: 56,
+                                      height: 56,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => Container(
+                                        width: 56,
+                                        height: 56,
+                                        color: AppColors.surfaceVariant,
+                                        alignment: Alignment.center,
+                                        child: const Icon(
+                                          Icons.image_outlined,
+                                          color: AppColors.muted,
+                                        ),
+                                      ),
+                                    ),
                             ),
                             const SizedBox(width: AppSpacing.sm),
                             const Expanded(child: Text('Foto siap dikirim')),
@@ -316,7 +389,10 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
                               tooltip: 'Hapus lampiran',
                               onPressed: _sending
                                   ? null
-                                  : () => setState(() => _pendingPhoto = null),
+                                  : () => setState(() {
+                                      _pendingPhoto = null;
+                                      _uploadedPhotoRef = null;
+                                    }),
                               icon: const Icon(Icons.close_rounded),
                             ),
                           ],
@@ -447,7 +523,7 @@ class _ChatMessageBubble extends StatelessWidget {
                 Align(
                   alignment: Alignment.centerRight,
                   child: Text(
-                    _formatTime(message.createdAt!),
+                    formatDateTimeShort(message.createdAt),
                     style: Theme.of(
                       context,
                     ).textTheme.labelSmall?.copyWith(color: AppColors.muted),
@@ -460,27 +536,4 @@ class _ChatMessageBubble extends StatelessWidget {
       ),
     );
   }
-
-  String _formatTime(DateTime date) {
-    final local = date.toLocal();
-    final day = local.day.toString().padLeft(2, '0');
-    final month = local.month.toString().padLeft(2, '0');
-    final hour = local.hour.toString().padLeft(2, '0');
-    final minute = local.minute.toString().padLeft(2, '0');
-    return '$day/$month/${local.year} $hour:$minute';
-  }
-}
-
-String _friendlyError(Object error) {
-  final raw = error.toString().trim();
-  for (final prefix in const [
-    'Exception: ',
-    'Bad state: ',
-    'Invalid argument(s): ',
-  ]) {
-    if (raw.startsWith(prefix)) {
-      return raw.substring(prefix.length).trim();
-    }
-  }
-  return raw;
 }

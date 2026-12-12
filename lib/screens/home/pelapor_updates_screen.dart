@@ -7,19 +7,52 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_icon_size.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
+import '../../utils/date_formatting.dart';
 import '../../widgets/app_top_bar.dart';
 import 'widgets/pelapor_active_reports.dart';
 import '../tracking/report_chat_screen.dart';
 import '../tracking/report_tracking_screen.dart';
 
-class PelaporUpdatesScreen extends StatelessWidget {
+class PelaporUpdatesScreen extends StatefulWidget {
   const PelaporUpdatesScreen({super.key, required this.user});
 
   final AppUser user;
 
   @override
+  State<PelaporUpdatesScreen> createState() => _PelaporUpdatesScreenState();
+}
+
+class _PelaporUpdatesScreenState extends State<PelaporUpdatesScreen> {
+  ReportRepository? _repository;
+  Stream<List<Report>>? _reportsStream;
+
+  void _syncStream({bool force = false}) {
+    final repo = context.read<ReportRepository>();
+    if (!force && identical(repo, _repository) && _reportsStream != null) {
+      return;
+    }
+    _repository = repo;
+    _reportsStream = repo.watchReportsForReporter(widget.user.uid);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncStream();
+  }
+
+  @override
+  void didUpdateWidget(covariant PelaporUpdatesScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.user.uid != widget.user.uid) {
+      _syncStream(force: true);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final repository = context.read<ReportRepository>();
+    final repository = _repository!;
+    final user = widget.user;
     return Scaffold(
       backgroundColor: AppColors.surfaceVariant,
       appBar: AppTopBar(
@@ -34,7 +67,7 @@ class PelaporUpdatesScreen extends StatelessWidget {
             const AppBackHeader(),
             Expanded(
               child: StreamBuilder<List<Report>>(
-                stream: repository.watchReportsForReporter(user.uid),
+                stream: _reportsStream,
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
                     return const _UpdatesState(
@@ -72,6 +105,7 @@ class PelaporUpdatesScreen extends StatelessWidget {
                     separatorBuilder: (_, __) =>
                         const SizedBox(height: AppSpacing.sm),
                     itemBuilder: (context, index) => _UpdateCard(
+                      key: ValueKey(reports[index].id),
                       report: reports[index],
                       user: user,
                       repository: repository,
@@ -87,8 +121,9 @@ class PelaporUpdatesScreen extends StatelessWidget {
   }
 }
 
-class _UpdateCard extends StatelessWidget {
+class _UpdateCard extends StatefulWidget {
   const _UpdateCard({
+    super.key,
     required this.report,
     required this.user,
     required this.repository,
@@ -99,7 +134,41 @@ class _UpdateCard extends StatelessWidget {
   final ReportRepository repository;
 
   @override
+  State<_UpdateCard> createState() => _UpdateCardState();
+}
+
+class _UpdateCardState extends State<_UpdateCard> {
+  late Stream<ReportLog?> _latestLogStream;
+  late Stream<int> _unreadStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _initStreams();
+  }
+
+  void _initStreams() {
+    _latestLogStream = widget.repository.watchLatestLog(widget.report.id);
+    _unreadStream = widget.repository.watchUnreadChatCount(
+      widget.report.id,
+      widget.user.uid,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _UpdateCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.report.id != widget.report.id ||
+        oldWidget.user.uid != widget.user.uid ||
+        !identical(oldWidget.repository, widget.repository)) {
+      _initStreams();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final report = widget.report;
+    final user = widget.user;
     final theme = Theme.of(context);
     final status = ReportStatusBadgeStyle.fromStatus(report.status);
     final ticketNumber = report.ticketNumber.isEmpty
@@ -155,7 +224,7 @@ class _UpdateCard extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: AppSpacing.xs),
                 child: Text(
-                  'Diperbarui ${_formatUpdateDate(updatedAt)}',
+                  'Diperbarui ${formatDateTimeShort(updatedAt)}',
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: AppColors.muted,
                   ),
@@ -163,7 +232,7 @@ class _UpdateCard extends StatelessWidget {
               ),
             const SizedBox(height: AppSpacing.sm),
             StreamBuilder<ReportLog?>(
-              stream: repository.watchLatestLog(report.id),
+              stream: _latestLogStream,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
                   return Text(
@@ -226,7 +295,7 @@ class _UpdateCard extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.sm),
             StreamBuilder<int>(
-              stream: repository.watchUnreadChatCount(report.id, user.uid),
+              stream: _unreadStream,
               initialData: 0,
               builder: (context, snapshot) {
                 final unreadCount = snapshot.data ?? 0;
@@ -302,13 +371,4 @@ class _UpdatesState extends StatelessWidget {
       ),
     );
   }
-}
-
-String _formatUpdateDate(DateTime dateTime) {
-  final local = dateTime.toLocal();
-  final day = local.day.toString().padLeft(2, '0');
-  final month = local.month.toString().padLeft(2, '0');
-  final hour = local.hour.toString().padLeft(2, '0');
-  final minute = local.minute.toString().padLeft(2, '0');
-  return '$day/$month/${local.year} $hour:$minute';
 }

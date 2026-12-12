@@ -133,11 +133,7 @@ void main() {
           ],
         );
 
-        await pumpChat(
-          tester,
-          report: makeTrackingReport(),
-          repo: repo,
-        );
+        await pumpChat(tester, report: makeTrackingReport(), repo: repo);
         await tester.pumpAndSettle();
 
         expect(find.text('Admin'), findsOneWidget);
@@ -225,7 +221,10 @@ void main() {
         await tester.pump();
         expect(repo.sentMessages, isEmpty);
 
-        await tester.enterText(find.byType(TextField), '  Mohon dicek kembali.  ');
+        await tester.enterText(
+          find.byType(TextField),
+          '  Mohon dicek kembali.  ',
+        );
         await tester.tap(find.byTooltip('Kirim pesan'));
         await tester.pumpAndSettle();
 
@@ -338,21 +337,17 @@ void main() {
         tester,
         reportId: 'rep-1',
         repo: repo,
-        pickPhoto: () async => throw PlatformException(code: 'photo_access_denied'),
+        pickPhoto: () async =>
+            throw PlatformException(code: 'photo_access_denied'),
       );
       await tester.pumpAndSettle();
 
       await tester.tap(find.byTooltip('Lampirkan foto'));
       await tester.pumpAndSettle();
-      expect(
-        find.text('Galeri foto tidak dapat dibuka.'),
-        findsOneWidget,
-      );
+      expect(find.text('Galeri foto tidak dapat dibuka.'), findsOneWidget);
     });
 
-    testWidgets('menangani Exception umum saat memilih foto', (
-      tester,
-    ) async {
+    testWidgets('menangani Exception umum saat memilih foto', (tester) async {
       final repo = FakeTrackingRepository();
 
       await pumpChat(
@@ -365,10 +360,7 @@ void main() {
 
       await tester.tap(find.byTooltip('Lampirkan foto'));
       await tester.pumpAndSettle();
-      expect(
-        find.text('Foto gagal dipilih. Coba lagi.'),
-        findsOneWidget,
-      );
+      expect(find.text('Foto gagal dipilih. Coba lagi.'), findsOneWidget);
     });
 
     testWidgets('tata letak bebas overflow pada layar HP 360 dp', (

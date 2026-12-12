@@ -5,11 +5,33 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/report_models.dart';
 import 'photo_store.dart';
 
-/// Lapisan baca data Firestore untuk seluruh modul UI tanpa akses query langsung.
+/// Lapisan akses data Firestore untuk seluruh modul UI (query real-time dan
+/// operasi CRUD pendukung di luar state machine tiket).
 class ReportRepository {
-  ReportRepository({FirebaseFirestore? firestore}) : _dbOverride = firestore;
+  ReportRepository({
+    FirebaseFirestore? firestore,
+    int reportsLimit = 200,
+    int logsLimit = 100,
+    int messagesLimit = 200,
+    int usersLimit = 300,
+  }) : _dbOverride = firestore,
+       _reportsLimit = reportsLimit,
+       _logsLimit = logsLimit,
+       _messagesLimit = messagesLimit,
+       _usersLimit = usersLimit;
 
   final FirebaseFirestore? _dbOverride;
+  final int _reportsLimit;
+  final int _logsLimit;
+  final int _messagesLimit;
+  final int _usersLimit;
+
+  static const Set<String> _validPriorities = {
+    'rendah',
+    'sedang',
+    'tinggi',
+    'darurat',
+  };
 
   FirebaseFirestore get _db => _dbOverride ?? FirebaseFirestore.instance;
 
@@ -60,6 +82,11 @@ class ReportRepository {
     return _db
         .collection('reports')
         .where('location_id', isEqualTo: locationId)
+        .where(
+          'status',
+          whereIn: activeStatuses.map((status) => status.value).toList(),
+        )
+        .limit(_reportsLimit)
         .snapshots()
         .map(
           (snap) => snap.docs
@@ -93,12 +120,82 @@ class ReportRepository {
     });
   }
 
+  static void _validateLocationArgs({
+    required String kodeRuangan,
+    required String namaGedung,
+    required String namaRuangan,
+    required int lantai,
+  }) {
+    if (kodeRuangan.trim().isEmpty || kodeRuangan.trim().length > 150) {
+      throw ArgumentError.value(
+        kodeRuangan,
+        'kodeRuangan',
+        'Kode ruangan harus 1 sampai 150 karakter.',
+      );
+    }
+    if (namaGedung.trim().isEmpty || namaGedung.trim().length > 150) {
+      throw ArgumentError.value(
+        namaGedung,
+        'namaGedung',
+        'Nama gedung harus 1 sampai 150 karakter.',
+      );
+    }
+    if (namaRuangan.trim().isEmpty || namaRuangan.trim().length > 150) {
+      throw ArgumentError.value(
+        namaRuangan,
+        'namaRuangan',
+        'Nama ruangan harus 1 sampai 150 karakter.',
+      );
+    }
+    if (lantai < 0 || lantai > 200) {
+      throw ArgumentError.value(
+        lantai,
+        'lantai',
+        'Lantai harus antara 0 sampai 200.',
+      );
+    }
+  }
+
+  static void _validateCategoryArgs({
+    required String namaObjek,
+    required String prioritasDefault,
+    required int targetSlaJam,
+  }) {
+    if (namaObjek.trim().isEmpty || namaObjek.trim().length > 150) {
+      throw ArgumentError.value(
+        namaObjek,
+        'namaObjek',
+        'Nama objek kategori harus 1 sampai 150 karakter.',
+      );
+    }
+    if (!_validPriorities.contains(prioritasDefault.trim().toLowerCase())) {
+      throw ArgumentError.value(
+        prioritasDefault,
+        'prioritasDefault',
+        'Prioritas tidak valid.',
+      );
+    }
+    if (targetSlaJam < 1 || targetSlaJam > 720) {
+      throw ArgumentError.value(
+        targetSlaJam,
+        'targetSlaJam',
+        'Target SLA harus antara 1 sampai 720 jam.',
+      );
+    }
+  }
+
   Future<String> createLocation({
     required String kodeRuangan,
     required String namaGedung,
     required String namaRuangan,
     required int lantai,
   }) async {
+    _validateLocationArgs(
+      kodeRuangan: kodeRuangan,
+      namaGedung: namaGedung,
+      namaRuangan: namaRuangan,
+      lantai: lantai,
+    );
     final ref = _db.collection('locations').doc();
     final location = CampusLocation(
       id: ref.id,
@@ -112,7 +209,26 @@ class ReportRepository {
   }
 
   Future<void> updateLocation(CampusLocation location) async {
-    await _db.collection('locations').doc(location.id).update(location.toMap());
+    if (location.id.trim().isEmpty) {
+      throw ArgumentError.value(location.id, 'id', 'ID lokasi wajib diisi.');
+    }
+    _validateLocationArgs(
+      kodeRuangan: location.kodeRuangan,
+      namaGedung: location.namaGedung,
+      namaRuangan: location.namaRuangan,
+      lantai: location.lantai,
+    );
+    final normalized = CampusLocation(
+      id: location.id.trim(),
+      kodeRuangan: location.kodeRuangan.trim(),
+      namaGedung: location.namaGedung.trim(),
+      namaRuangan: location.namaRuangan.trim(),
+      lantai: location.lantai,
+    );
+    await _db
+        .collection('locations')
+        .doc(normalized.id)
+        .update(normalized.toMap());
   }
 
   Future<String> createCategory({
@@ -120,11 +236,16 @@ class ReportRepository {
     required String prioritasDefault,
     required int targetSlaJam,
   }) async {
+    _validateCategoryArgs(
+      namaObjek: namaObjek,
+      prioritasDefault: prioritasDefault,
+      targetSlaJam: targetSlaJam,
+    );
     final ref = _db.collection('categories').doc();
     final category = FacilityCategory(
       id: ref.id,
       namaObjek: namaObjek.trim(),
-      prioritasDefault: prioritasDefault,
+      prioritasDefault: prioritasDefault.trim().toLowerCase(),
       targetSlaJam: targetSlaJam,
     );
     await ref.set(category.toMap());
@@ -132,10 +253,24 @@ class ReportRepository {
   }
 
   Future<void> updateCategory(FacilityCategory category) async {
+    if (category.id.trim().isEmpty) {
+      throw ArgumentError.value(category.id, 'id', 'ID kategori wajib diisi.');
+    }
+    _validateCategoryArgs(
+      namaObjek: category.namaObjek,
+      prioritasDefault: category.prioritasDefault,
+      targetSlaJam: category.targetSlaJam,
+    );
+    final normalized = FacilityCategory(
+      id: category.id.trim(),
+      namaObjek: category.namaObjek.trim(),
+      prioritasDefault: category.prioritasDefault.trim().toLowerCase(),
+      targetSlaJam: category.targetSlaJam,
+    );
     await _db
         .collection('categories')
-        .doc(category.id)
-        .update(category.toMap());
+        .doc(normalized.id)
+        .update(normalized.toMap());
   }
 
   Future<Map<String, double>> getTechnicianAverageRatings(
@@ -197,6 +332,7 @@ class ReportRepository {
         )
         .orderBy('prioritas_rank')
         .orderBy('created_at')
+        .limit(_reportsLimit)
         .snapshots()
         .map((snap) => snap.docs.map(Report.fromDoc).toList());
   }
@@ -218,6 +354,7 @@ class ReportRepository {
     return query
         .orderBy('prioritas_rank')
         .orderBy('created_at')
+        .limit(_reportsLimit)
         .snapshots()
         .map((snap) => snap.docs.map(Report.fromDoc).toList());
   }
@@ -230,6 +367,7 @@ class ReportRepository {
         .where('assigned_teknisi_uid', isEqualTo: uid)
         .orderBy('prioritas_rank')
         .orderBy('created_at')
+        .limit(_reportsLimit)
         .snapshots()
         .map((snap) => snap.docs.map(Report.fromDoc).toList());
   }
@@ -249,6 +387,7 @@ class ReportRepository {
         .doc(reportId)
         .collection('logs')
         .orderBy('created_at')
+        .limit(_logsLimit)
         .snapshots()
         .map((snap) => snap.docs.map(ReportLog.fromDoc).toList());
   }
@@ -334,13 +473,20 @@ class ReportRepository {
         .collection('reports')
         .doc(reportId)
         .collection('messages')
-        .orderBy('created_at')
+        .orderBy('created_at', descending: true)
+        .limit(_messagesLimit)
         .snapshots()
-        .map((snap) => snap.docs.map(ReportChatMessage.fromDoc).toList());
+        .map(
+          (snap) => snap.docs
+              .map(ReportChatMessage.fromDoc)
+              .toList()
+              .reversed
+              .toList(),
+        );
   }
 
   /// Jumlah pesan dari lawan bicara yang dikirim setelah pengguna terakhir
-  /// membuka percakapan laporan tersebut.
+  /// membuka percakapan laporan tersebut (dibatasi 50 pesan terbaru).
   Stream<int> watchUnreadChatCount(String reportId, String readerUid) {
     return Stream<int>.multi((controller) {
       List<ReportChatMessage>? messages;
@@ -360,10 +506,17 @@ class ReportRepository {
         );
       }
 
-      final messageSubscription = watchChatMessages(reportId).listen((value) {
-        messages = value;
-        emitCount();
-      }, onError: controller.addError);
+      final messageSubscription = _db
+          .collection('reports')
+          .doc(reportId)
+          .collection('messages')
+          .orderBy('created_at', descending: true)
+          .limit(50)
+          .snapshots()
+          .listen((snapshot) {
+            messages = snapshot.docs.map(ReportChatMessage.fromDoc).toList();
+            emitCount();
+          }, onError: controller.addError);
       final readSubscription = _db
           .collection('reports')
           .doc(reportId)
@@ -452,8 +605,10 @@ class ReportRepository {
     final snap = await _db
         .collection('users')
         .where('role', isEqualTo: UserRole.teknisi.name)
+        .limit(_usersLimit)
         .get();
     final users = snap.docs
+        .where((doc) => doc.data()['deleted'] != true)
         .map((doc) => AppUser.fromMap(doc.id, doc.data()))
         .toList();
     users.sort((a, b) => a.nama.compareTo(b.nama));
@@ -462,8 +617,9 @@ class ReportRepository {
 
   /// Stream seluruh pengguna terdaftar untuk manajemen peran oleh Admin.
   Stream<List<AppUser>> watchAllUsers() {
-    return _db.collection('users').snapshots().map((snap) {
+    return _db.collection('users').limit(_usersLimit).snapshots().map((snap) {
       final users = snap.docs
+          .where((doc) => doc.data()['deleted'] != true)
           .map((doc) => AppUser.fromMap(doc.id, doc.data()))
           .toList();
       users.sort((a, b) => a.nama.compareTo(b.nama));
@@ -477,9 +633,26 @@ class ReportRepository {
     required UserRole role,
     required String subRole,
   }) async {
-    await _db.collection('users').doc(uid).update({
+    final normalizedUid = uid.trim();
+    final normalizedSubRole = subRole.trim().toLowerCase();
+    if (normalizedUid.isEmpty) {
+      throw ArgumentError.value(uid, 'uid', 'UID pengguna wajib diisi.');
+    }
+    final validPair =
+        (role == UserRole.admin && normalizedSubRole == 'admin') ||
+        (role == UserRole.teknisi && normalizedSubRole == 'teknisi') ||
+        (role == UserRole.pelapor &&
+            const {'mahasiswa', 'dosen', 'staf'}.contains(normalizedSubRole));
+    if (!validPair) {
+      throw ArgumentError.value(
+        subRole,
+        'subRole',
+        'Pasangan peran ${role.name} dan sub-peran $subRole tidak valid.',
+      );
+    }
+    await _db.collection('users').doc(normalizedUid).update({
       'role': role.name,
-      'sub_role': subRole,
+      'sub_role': normalizedSubRole,
     });
   }
 }

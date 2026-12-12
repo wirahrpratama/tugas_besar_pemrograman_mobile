@@ -7,6 +7,7 @@ import '../../services/auth_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_icon_size.dart';
 import '../../theme/app_spacing.dart';
+import '../../utils/error_messages.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_top_bar.dart';
 import '../../widgets/loading_button.dart';
@@ -21,19 +22,22 @@ class VerifyEmailScreen extends StatefulWidget {
   State<VerifyEmailScreen> createState() => _VerifyEmailScreenState();
 }
 
-class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
-  static const _pollInterval = Duration(seconds: 5);
+class _VerifyEmailScreenState extends State<VerifyEmailScreen>
+    with WidgetsBindingObserver {
+  static const _pollInterval = Duration(seconds: 30);
   static const _resendCooldownSeconds = 60;
 
   Timer? _pollTimer;
   Timer? _cooldownTimer;
   int _cooldownLeft = 0;
   bool _checking = false;
+  bool _checkingInFlight = false;
   bool _sending = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _pollTimer = Timer.periodic(
       _pollInterval,
       (_) => _checkVerified(showFeedback: false),
@@ -41,21 +45,32 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _checkVerified(showFeedback: false);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
     _cooldownTimer?.cancel();
     super.dispose();
   }
 
   Future<void> _checkVerified({required bool showFeedback}) async {
-    if (_checking) return;
-    setState(() => _checking = true);
+    if (_checkingInFlight) return;
+    _checkingInFlight = true;
+    if (showFeedback && mounted) {
+      setState(() => _checking = true);
+    }
     final messenger = ScaffoldMessenger.of(context);
     try {
       final verified = await context.read<AuthService>().refreshEmailVerified();
       if (verified) {
         _pollTimer?.cancel();
-      } else if (showFeedback) {
+      } else if (showFeedback && mounted) {
         messenger.showSnackBar(
           const SnackBar(
             content: Text(
@@ -65,11 +80,27 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
         );
       }
     } on AuthException catch (e) {
-      if (showFeedback) {
+      if (showFeedback && mounted) {
         messenger.showSnackBar(SnackBar(content: Text(e.message)));
       }
+    } catch (e) {
+      if (showFeedback && mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              friendlyErrorMessage(
+                e,
+                fallback: 'Gagal memeriksa status verifikasi email.',
+              ),
+            ),
+          ),
+        );
+      }
     } finally {
-      if (mounted) setState(() => _checking = false);
+      _checkingInFlight = false;
+      if (mounted && _checking) {
+        setState(() => _checking = false);
+      }
     }
   }
 
@@ -78,12 +109,26 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       await context.read<AuthService>().resendEmailVerification();
+      if (!mounted) return;
       messenger.showSnackBar(
         const SnackBar(content: Text('Email verifikasi sudah dikirim ulang.')),
       );
-      if (mounted) _startCooldown();
+      _startCooldown();
     } on AuthException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      if (mounted) messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              friendlyErrorMessage(
+                e,
+                fallback: 'Gagal mengirim ulang email verifikasi.',
+              ),
+            ),
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _sending = false);
     }

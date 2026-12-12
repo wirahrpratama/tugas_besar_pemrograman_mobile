@@ -6,6 +6,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_icon_size.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
+import '../../utils/error_messages.dart';
 import '../../utils/validators.dart';
 import '../../widgets/loading_button.dart';
 import '../../widgets/app_top_bar.dart';
@@ -42,6 +43,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       await context.read<AuthService>().sendPasswordReset(
         _emailController.text,
       );
+      if (!mounted) return;
       navigator.pop();
       messenger.showSnackBar(
         const SnackBar(
@@ -51,7 +53,20 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         ),
       );
     } on AuthException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      if (mounted) messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              friendlyErrorMessage(
+                e,
+                fallback: 'Gagal mengirim email reset password. Coba lagi.',
+              ),
+            ),
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }

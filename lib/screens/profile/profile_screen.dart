@@ -14,10 +14,12 @@ import '../../services/report_repository.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
-import '../../utils/validators.dart';
+import '../../utils/error_messages.dart';
 import '../../widgets/app_top_bar.dart';
-import '../../widgets/report_photo.dart';
+import '../../widgets/section_header.dart';
 import 'reporter_privacy_screen.dart';
+import 'widgets/profile_dialogs.dart';
+import 'widgets/profile_widgets.dart';
 
 enum _PhotoAction { camera, gallery, remove }
 
@@ -45,11 +47,86 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _uploadingPhoto = false;
   bool _syncingEmail = false;
 
+  AuthService? _auth;
+  Stream<AppUser?>? _userStream;
+  String? _userUid;
+
+  ReportRepository? _reportRepo;
+  Stream<List<Report>>? _reportsStream;
+  String? _reportsUid;
+  UserRole? _reportsRole;
+
   static const _roleLabels = {
     UserRole.pelapor: 'Pelapor Fasilitas',
     UserRole.admin: 'Admin Fasilitas',
     UserRole.teknisi: 'Teknisi Lapangan',
   };
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncUserStream();
+    _syncReportRepo();
+  }
+
+  @override
+  void didUpdateWidget(covariant ProfileScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.uid != widget.uid) {
+      _syncUserStream(force: true);
+      _reportsStream = null;
+    }
+  }
+
+  void _syncUserStream({bool force = false}) {
+    final auth = context.read<AuthService>();
+    if (!force &&
+        identical(auth, _auth) &&
+        _userUid == widget.uid &&
+        _userStream != null) {
+      return;
+    }
+    _auth = auth;
+    _userUid = widget.uid;
+    _userStream = auth.watchAppUser(widget.uid);
+  }
+
+  void _syncReportRepo() {
+    ReportRepository? repo;
+    try {
+      repo = context.read<ReportRepository?>();
+    } catch (_) {
+      repo = null;
+    }
+    if (!identical(repo, _reportRepo)) {
+      _reportRepo = repo;
+      _reportsStream = null;
+    }
+  }
+
+  Stream<List<Report>> _ensureReportsStream(AppUser user) {
+    if (_reportsStream != null &&
+        _reportsUid == user.uid &&
+        _reportsRole == user.role) {
+      return _reportsStream!;
+    }
+    _reportsUid = user.uid;
+    _reportsRole = user.role;
+    final repo = _reportRepo;
+    if (repo == null) {
+      _reportsStream = const Stream.empty();
+      return _reportsStream!;
+    }
+    switch (user.role) {
+      case UserRole.admin:
+        _reportsStream = repo.watchReportsForAdmin();
+      case UserRole.teknisi:
+        _reportsStream = repo.watchReportsForTeknisi(user.uid);
+      case UserRole.pelapor:
+        _reportsStream = repo.watchReportsForReporter(user.uid);
+    }
+    return _reportsStream!;
+  }
 
   static String _capitalize(String s) =>
       s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
@@ -78,23 +155,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         return (total: 'Total Tugas', active: 'Dikerjakan', done: 'Selesai');
       case UserRole.pelapor:
         return (total: 'Total Aduan', active: 'Diproses', done: 'Selesai');
-    }
-  }
-
-  Stream<List<Report>> _watchUserReports(BuildContext context, AppUser user) {
-    try {
-      final repo = context.read<ReportRepository?>();
-      if (repo == null) return const Stream.empty();
-      switch (user.role) {
-        case UserRole.admin:
-          return repo.watchReportsForAdmin();
-        case UserRole.teknisi:
-          return repo.watchReportsForTeknisi(user.uid);
-        case UserRole.pelapor:
-          return repo.watchReportsForReporter(user.uid);
-      }
-    } catch (_) {
-      return const Stream.empty();
     }
   }
 
@@ -180,15 +240,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final file = await _pickImageFile(source);
       if (file == null || !mounted) return;
 
-      final photoRef = await photoStore.uploadPhoto(file);
+      final photoRef = await photoStore.uploadPhoto(file, scope: 'avatar');
       await auth.updatePhotoUrl(widget.uid, photoRef);
       _showSnack(messenger, 'Foto profil berhasil diperbarui.');
     } on AuthException catch (e) {
       _showSnack(messenger, e.message);
-    } catch (_) {
+    } catch (e) {
       _showSnack(
         messenger,
-        'Gagal memperbarui foto profil. Silakan coba lagi.',
+        friendlyErrorMessage(
+          e,
+          fallback: 'Gagal memperbarui foto profil. Silakan coba lagi.',
+        ),
       );
     } finally {
       if (mounted) setState(() => _uploadingPhoto = false);
@@ -200,14 +263,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final newNama = await showDialog<String>(
       context: context,
-      builder: (_) => _EditNamaDialog(initialNama: user.nama),
+      builder: (_) => EditNamaDialog(initialNama: user.nama),
     );
-    if (newNama == null || newNama.trim() == user.nama) return;
+    if (!mounted || newNama == null || newNama.trim() == user.nama) return;
     try {
       await auth.updateNama(widget.uid, newNama);
       _showSnack(messenger, 'Nama berhasil diperbarui.');
     } on AuthException catch (e) {
       _showSnack(messenger, e.message);
+    } catch (e) {
+      _showSnack(
+        messenger,
+        friendlyErrorMessage(e, fallback: 'Gagal memperbarui nama.'),
+      );
     }
   }
 
@@ -216,9 +284,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final result = await showDialog<({String email, String password})>(
       context: context,
-      builder: (_) => _EditEmailDialog(currentEmail: user.email),
+      builder: (_) => EditEmailDialog(currentEmail: user.email),
     );
-    if (result == null) return;
+    if (!mounted || result == null) return;
     try {
       await auth.requestEmailChange(
         uid: widget.uid,
@@ -232,6 +300,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
     } on AuthException catch (e) {
       _showSnack(messenger, e.message);
+    } catch (e) {
+      _showSnack(
+        messenger,
+        friendlyErrorMessage(e, fallback: 'Gagal memproses perubahan email.'),
+      );
     }
   }
 
@@ -251,6 +324,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
     } on AuthException catch (e) {
       _showSnack(messenger, e.message);
+    } catch (e) {
+      _showSnack(
+        messenger,
+        friendlyErrorMessage(e, fallback: 'Gagal memeriksa status email baru.'),
+      );
     } finally {
       if (mounted) setState(() => _syncingEmail = false);
     }
@@ -260,114 +338,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final auth = context.read<AuthService>();
     Navigator.of(context).popUntil((route) => route.isFirst);
     await auth.signOut();
-  }
-
-  void _showPanduanDialog(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Panduan Pelaporan'),
-        content: const SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _PanduanStep(
-                nomor: '1',
-                judul: 'Pindai Kode QR',
-                deskripsi:
-                    'Pindai stiker QR Code yang tertera pada pintu ruangan fasilitas.',
-              ),
-              _PanduanStep(
-                nomor: '2',
-                judul: 'Foto Bukti Kerusakan',
-                deskripsi:
-                    'Ambil foto kerusakan fisik fasilitas yang bermasalah secara jelas.',
-              ),
-              _PanduanStep(
-                nomor: '3',
-                judul: 'Analisis Otomatis AI',
-                deskripsi:
-                    'Sistem AI Gemini otomatis mendeteksi kategori dan tingkat urgensi penanganan.',
-              ),
-              _PanduanStep(
-                nomor: '4',
-                judul: 'Penugasan Teknisi',
-                deskripsi:
-                    'Admin memverifikasi laporan dan mendisposisikan ke teknisi bertugas.',
-              ),
-              _PanduanStep(
-                nomor: '5',
-                judul: 'Konfirmasi Penyelesaian',
-                deskripsi:
-                    'Teknisi mengunggah foto bukti perbaikan dan pelapor mengonfirmasi hasilnya.',
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Mengerti'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showHelpdeskDialog(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Layanan Fasilitas Kampus'),
-        content: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'Biro Pengelolaan Fasilitas & Prasarana',
-              style: Theme.of(
-                ctx,
-              ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            const Text('Gedung Pusat Administrasi Lt. 2'),
-            const SizedBox(height: AppSpacing.sm),
-            const Text('Jam Operasional:'),
-            const Text('Senin – Jumat : 08.00 – 16.00 WIB'),
-            const SizedBox(height: AppSpacing.sm),
-            const Text('Email Resmi:'),
-            Text(
-              'sarpras@usu.ac.id',
-              style: Theme.of(
-                ctx,
-              ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton.icon(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              unawaited(_openHelpdeskEmail());
-            },
-            icon: const Icon(Icons.email_outlined),
-            label: const Text('Kirim email'),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              unawaited(_copyHelpdeskEmail());
-            },
-            child: const Text('Salin email'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Tutup'),
-          ),
-        ],
-      ),
-    );
   }
 
   Future<void> _openHelpdeskEmail() async {
@@ -391,11 +361,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
           'Aplikasi email gagal dibuka.',
         );
       }
-    } on Exception {
+    } catch (e) {
       if (mounted) {
         _showSnack(
           ScaffoldMessenger.of(context),
-          'Email bantuan tidak dapat dibuka. Silakan salin alamat email.',
+          friendlyErrorMessage(
+            e,
+            fallback:
+                'Email bantuan tidak dapat dibuka. Silakan salin alamat email.',
+          ),
         );
       }
     }
@@ -411,56 +385,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  void _showTentangDialog(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Tentang SiFasilitas'),
-        content: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'SiFasilitas Kampus',
-              style: Theme.of(ctx).textTheme.titleMedium,
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            const Text('Versi 1.0.0 (Production Build)'),
-            const SizedBox(height: AppSpacing.md),
-            const Text(
-              'Sistem terpadu pelaporan sarana prasarana kampus berbasis AI Gemini dan pemindai QR ruangan.',
-            ),
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              'Dikembangkan untuk Tugas Besar Pemrograman Mobile.',
-              style: Theme.of(
-                ctx,
-              ).textTheme.bodySmall?.copyWith(color: AppColors.muted),
-            ),
-          ],
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Tutup'),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final auth = context.read<AuthService>();
     return StreamBuilder<AppUser?>(
-      stream: auth.watchAppUser(widget.uid),
+      stream: _userStream,
       builder: (context, snap) {
         final user = snap.data;
         final resolvedName = user?.nama ?? widget.userName;
 
         Widget body;
         if (snap.hasError) {
-          body = _ProfileStatusState(
+          body = ProfileStatusState(
             icon: Icons.cloud_off_rounded,
             iconColor: AppColors.danger,
             title: 'Gagal memuat profil',
@@ -471,7 +406,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           if (snap.connectionState == ConnectionState.waiting) {
             body = const Center(child: CircularProgressIndicator());
           } else {
-            body = _ProfileStatusState(
+            body = ProfileStatusState(
               icon: Icons.person_off_outlined,
               iconColor: AppColors.muted,
               title: 'Profil tidak ditemukan',
@@ -480,8 +415,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             );
           }
         } else {
+          final reportsStream = _ensureReportsStream(user);
           body = StreamBuilder<List<Report>>(
-            stream: _watchUserReports(context, user),
+            stream: reportsStream,
             builder: (context, reportSnap) {
               final theme = Theme.of(context);
               final identityLabel = user.role == UserRole.pelapor
@@ -516,7 +452,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         child: Text('Statistik laporan gagal dimuat.'),
                       ),
                       TextButton(
-                        onPressed: () => setState(() {}),
+                        onPressed: () => setState(() => _reportsStream = null),
                         child: const Text('Coba lagi'),
                       ),
                     ],
@@ -543,7 +479,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: Row(
                     children: [
                       Expanded(
-                        child: _MetricColumn(
+                        child: ProfileMetricColumn(
                           icon: Icons.receipt_long_rounded,
                           iconColor: AppColors.primary,
                           nilai: '$totalReports',
@@ -552,18 +488,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                       Container(width: 1, height: 44, color: AppColors.border),
                       Expanded(
-                        child: _MetricColumn(
+                        child: ProfileMetricColumn(
                           icon: Icons.pending_actions_rounded,
-                          iconColor: AppColors.warning,
+                          iconColor: AppColors.warningOnContainer,
                           nilai: '$inProgressCount',
                           label: metrics.active,
                         ),
                       ),
                       Container(width: 1, height: 44, color: AppColors.border),
                       Expanded(
-                        child: _MetricColumn(
+                        child: ProfileMetricColumn(
                           icon: Icons.task_alt_rounded,
-                          iconColor: AppColors.success,
+                          iconColor: AppColors.primaryOnContainer,
                           nilai: '$resolvedCount',
                           label: metrics.done,
                         ),
@@ -579,7 +515,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   vertical: AppSpacing.lg,
                 ),
                 children: [
-                  // 1. Header Card Profil
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: AppSpacing.lg,
@@ -599,7 +534,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     child: Column(
                       children: [
-                        _ProfileAvatar(
+                        ProfileAvatar(
                           user: user,
                           initials: _getInitials(user.nama),
                           uploading: _uploadingPhoto,
@@ -638,7 +573,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           child: Text(
                             _chipLabel(user),
                             style: theme.textTheme.labelSmall?.copyWith(
-                              color: AppColors.primaryDark,
+                              color: AppColors.primaryOnContainer,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -649,7 +584,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
                   const SizedBox(height: AppSpacing.lg),
 
-                  // 2. Kartu Ringkasan Aktivitas (Sesuai Peran)
                   Container(
                     decoration: BoxDecoration(
                       color: AppColors.surface,
@@ -661,10 +595,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
                   const SizedBox(height: AppSpacing.xl),
 
-                  // 3. Section INFORMASI AKUN
-                  const _ProfileSectionHeader(
-                    icon: Icons.person_outline_rounded,
-                    title: 'INFORMASI AKUN',
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: AppSpacing.sm),
+                    child: SectionHeader(
+                      icon: Icons.person_outline_rounded,
+                      title: 'INFORMASI AKUN',
+                    ),
                   ),
                   Container(
                     decoration: BoxDecoration(
@@ -674,7 +610,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     child: Column(
                       children: [
-                        _ProfileInfoRow(
+                        ProfileInfoRow(
                           icon: Icons.badge_outlined,
                           label: 'Nama Lengkap',
                           value: user.nama,
@@ -691,7 +627,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                         ),
                         const Divider(height: 1),
-                        _ProfileInfoRow(
+                        ProfileInfoRow(
                           icon: Icons.credit_card_rounded,
                           label: identityLabel,
                           value: user.identityNumber.isEmpty
@@ -699,7 +635,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               : user.identityNumber,
                         ),
                         const Divider(height: 1),
-                        _ProfileInfoRow(
+                        ProfileInfoRow(
                           icon: Icons.alternate_email_rounded,
                           label: 'Email',
                           value: user.email,
@@ -718,13 +654,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         if (user.pendingEmail != null &&
                             user.pendingEmail!.toLowerCase() !=
                                 user.email.toLowerCase())
-                          _PendingEmailNotice(
+                          PendingEmailNotice(
                             pendingEmail: user.pendingEmail!,
                             syncing: _syncingEmail,
                             onCheckStatus: _syncEmailVerification,
                           ),
                         const Divider(height: 1),
-                        _ProfileInfoRow(
+                        ProfileInfoRow(
                           icon: Icons.shield_outlined,
                           label: 'Peran Sistem',
                           value: user.role == UserRole.pelapor
@@ -737,10 +673,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
                   const SizedBox(height: AppSpacing.xl),
 
-                  // 4. Section BANTUAN & INFORMASI
-                  const _ProfileSectionHeader(
-                    icon: Icons.help_outline_rounded,
-                    title: 'BANTUAN & INFORMASI',
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: AppSpacing.sm),
+                    child: SectionHeader(
+                      icon: Icons.help_outline_rounded,
+                      title: 'BANTUAN & INFORMASI',
+                    ),
                   ),
                   Container(
                     decoration: BoxDecoration(
@@ -751,7 +689,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: Column(
                       children: [
                         if (user.role == UserRole.pelapor) ...[
-                          _ProfileNavRow(
+                          ProfileNavRow(
                             icon: Icons.privacy_tip_outlined,
                             label: 'Privasi & Data',
                             onTap: () => Navigator.of(context).push(
@@ -763,22 +701,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                           const Divider(height: 1),
                         ],
-                        _ProfileNavRow(
+                        ProfileNavRow(
                           icon: Icons.menu_book_rounded,
                           label: 'Panduan Pelaporan Fasilitas',
-                          onTap: () => _showPanduanDialog(context),
+                          onTap: () => showProfilePanduanDialog(context),
                         ),
                         const Divider(height: 1),
-                        _ProfileNavRow(
+                        ProfileNavRow(
                           icon: Icons.headset_mic_rounded,
                           label: 'Layanan Pengaduan Sarana Prasarana',
-                          onTap: () => _showHelpdeskDialog(context),
+                          onTap: () => showProfileHelpdeskDialog(
+                            context,
+                            onOpenEmail: _openHelpdeskEmail,
+                            onCopyEmail: _copyHelpdeskEmail,
+                          ),
                         ),
                         const Divider(height: 1),
-                        _ProfileNavRow(
+                        ProfileNavRow(
                           icon: Icons.info_outline_rounded,
                           label: 'Tentang Aplikasi SiFasilitas',
-                          onTap: () => _showTentangDialog(context),
+                          onTap: () => showProfileTentangDialog(context),
                         ),
                       ],
                     ),
@@ -786,7 +728,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
                   const SizedBox(height: AppSpacing.xl),
 
-                  // 5. Tombol Keluar dari Akun
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
@@ -799,7 +740,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                       ),
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.danger,
+                        foregroundColor: AppColors.dangerOnContainer,
                         side: BorderSide(
                           color: AppColors.danger.withValues(alpha: 0.35),
                         ),
@@ -845,634 +786,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
               : body,
         );
       },
-    );
-  }
-}
-
-class _ProfileStatusState extends StatelessWidget {
-  const _ProfileStatusState({
-    required this.icon,
-    required this.iconColor,
-    required this.title,
-    required this.subtitle,
-    required this.onLogout,
-  });
-
-  final IconData icon;
-  final Color iconColor;
-  final String title;
-  final String subtitle;
-  final VoidCallback onLogout;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Center(
-      child: Padding(
-        padding: AppSpacing.paddingAllXl,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 48, color: iconColor),
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              title,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: AppColors.ink,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              subtitle,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: AppColors.muted,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            OutlinedButton.icon(
-              onPressed: onLogout,
-              icon: const Icon(Icons.logout_rounded, size: 18),
-              label: const Text('Keluar dari Akun'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ProfileSectionHeader extends StatelessWidget {
-  const _ProfileSectionHeader({required this.icon, required this.title});
-
-  final IconData icon;
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(
-        left: AppSpacing.xs,
-        bottom: AppSpacing.sm,
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: AppColors.muted),
-          const SizedBox(width: AppSpacing.xs),
-          Text(
-            title,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: AppColors.muted,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.8,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Kolom metrik statistik dengan ikon pendukung indikatif.
-class _MetricColumn extends StatelessWidget {
-  const _MetricColumn({
-    required this.icon,
-    required this.iconColor,
-    required this.nilai,
-    required this.label,
-  });
-
-  final IconData icon;
-  final Color iconColor;
-  final String nilai;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      children: [
-        Icon(icon, size: 22, color: iconColor),
-        const SizedBox(height: AppSpacing.xs),
-        Text(
-          nilai,
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: AppColors.ink,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        Text(
-          label,
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: AppColors.muted,
-            fontWeight: FontWeight.w500,
-          ),
-          textAlign: TextAlign.center,
-        ),
-      ],
-    );
-  }
-}
-
-/// Baris informasi profil dengan ikon penunjuk kategori.
-class _ProfileInfoRow extends StatelessWidget {
-  const _ProfileInfoRow({
-    required this.icon,
-    required this.label,
-    required this.value,
-    this.action,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-  final Widget? action;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.lg,
-        vertical: AppSpacing.md,
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: AppColors.primaryContainer.withValues(alpha: 0.5),
-              borderRadius: BorderRadius.circular(AppRadius.md),
-            ),
-            child: Icon(icon, size: 20, color: AppColors.primary),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: AppColors.muted,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  value,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (action != null) action!,
-        ],
-      ),
-    );
-  }
-}
-
-/// Baris navigasi menu bantuan dengan ikon representatif.
-class _ProfileNavRow extends StatelessWidget {
-  const _ProfileNavRow({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.xxl),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.lg,
-          vertical: AppSpacing.md,
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: AppColors.surfaceVariant,
-                borderRadius: BorderRadius.circular(AppRadius.md),
-              ),
-              child: Icon(icon, size: 20, color: AppColors.primary),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Text(
-                label,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.ink,
-                ),
-              ),
-            ),
-            const Icon(
-              Icons.chevron_right_rounded,
-              size: 20,
-              color: AppColors.muted,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Langkah-langkah dalam dialog panduan.
-class _PanduanStep extends StatelessWidget {
-  const _PanduanStep({
-    required this.nomor,
-    required this.judul,
-    required this.deskripsi,
-  });
-
-  final String nomor;
-  final String judul;
-  final String deskripsi;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.md),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 24,
-            height: 24,
-            decoration: const BoxDecoration(
-              color: AppColors.primaryContainer,
-              shape: BoxShape.circle,
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              nomor,
-              style: theme.textTheme.labelMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: AppColors.primary,
-              ),
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  judul,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  deskripsi,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppColors.muted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _EditNamaDialog extends StatefulWidget {
-  const _EditNamaDialog({required this.initialNama});
-
-  final String initialNama;
-
-  @override
-  State<_EditNamaDialog> createState() => _EditNamaDialogState();
-}
-
-class _EditNamaDialogState extends State<_EditNamaDialog> {
-  final _formKey = GlobalKey<FormState>();
-  late final _controller = TextEditingController(text: widget.initialNama);
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _save() {
-    if (_formKey.currentState!.validate()) {
-      Navigator.of(context).pop(_controller.text.trim());
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Ubah Nama'),
-      content: Form(
-        key: _formKey,
-        child: TextFormField(
-          controller: _controller,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(labelText: 'Nama Lengkap'),
-          validator: Validators.nama,
-          onFieldSubmitted: (_) => _save(),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Batal'),
-        ),
-        FilledButton(onPressed: _save, child: const Text('Simpan')),
-      ],
-    );
-  }
-}
-
-class _ProfileAvatar extends StatelessWidget {
-  const _ProfileAvatar({
-    required this.user,
-    required this.initials,
-    required this.uploading,
-    required this.onTap,
-  });
-
-  final AppUser user;
-  final String initials;
-  final bool uploading;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final trimmedPhoto = user.photoUrl?.trim();
-    final hasPhoto = trimmedPhoto != null && trimmedPhoto.isNotEmpty;
-
-    final initialsWidget = Text(
-      initials,
-      style: theme.textTheme.headlineSmall?.copyWith(
-        color: AppColors.primaryDark,
-        fontWeight: FontWeight.w700,
-      ),
-    );
-
-    return Tooltip(
-      message: 'Ubah foto profil',
-      child: Semantics(
-        button: true,
-        label: 'Ubah foto profil',
-        child: GestureDetector(
-          onTap: uploading ? null : onTap,
-          child: Container(
-            width: 76,
-            height: 76,
-            decoration: BoxDecoration(
-              color: AppColors.primaryContainer,
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: AppColors.highlightBorder,
-                width: 2,
-              ),
-            ),
-            child: ClipOval(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (hasPhoto)
-                    ReportPhoto(
-                      ref: trimmedPhoto,
-                      width: 76,
-                      height: 76,
-                      fit: BoxFit.cover,
-                      errorWidget: Center(child: initialsWidget),
-                    )
-                  else
-                    Center(child: initialsWidget),
-                  if (uploading)
-                    ColoredBox(
-                      color: AppColors.ink.withValues(alpha: 0.4),
-                      child: const Center(
-                        child: SizedBox.square(
-                          dimension: 24,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.5,
-                            color: AppColors.surface,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PendingEmailNotice extends StatelessWidget {
-  const _PendingEmailNotice({
-    required this.pendingEmail,
-    required this.syncing,
-    required this.onCheckStatus,
-  });
-
-  final String pendingEmail;
-  final bool syncing;
-  final VoidCallback onCheckStatus;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      margin: const EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        0,
-        AppSpacing.lg,
-        AppSpacing.md,
-      ),
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
-      decoration: BoxDecoration(
-        color: AppColors.warningContainer,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(color: AppColors.warning.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.mark_email_unread_outlined,
-            size: 18,
-            color: AppColors.warning,
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              'Menunggu verifikasi ke $pendingEmail',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: AppColors.ink,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-          TextButton(
-            onPressed: syncing ? null : onCheckStatus,
-            style: TextButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.sm,
-                vertical: AppSpacing.xs,
-              ),
-            ),
-            child: syncing
-                ? const SizedBox.square(
-                    dimension: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text('Cek Status'),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _EditEmailDialog extends StatefulWidget {
-  const _EditEmailDialog({required this.currentEmail});
-
-  final String currentEmail;
-
-  @override
-  State<_EditEmailDialog> createState() => _EditEmailDialogState();
-}
-
-class _EditEmailDialogState extends State<_EditEmailDialog> {
-  final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController();
-  final _passwordController = TextEditingController();
-  bool _obscurePassword = true;
-
-  @override
-  void dispose() {
-    _emailController.dispose();
-    _passwordController.dispose();
-    super.dispose();
-  }
-
-  void _save() {
-    if (_formKey.currentState!.validate()) {
-      Navigator.of(context).pop((
-        email: _emailController.text.trim().toLowerCase(),
-        password: _passwordController.text,
-      ));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return AlertDialog(
-      title: const Text('Ubah Email'),
-      content: Form(
-        key: _formKey,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Email saat ini: ${widget.currentEmail}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: AppColors.muted,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              TextFormField(
-                controller: _emailController,
-                autofocus: true,
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(
-                  labelText: 'Email Baru',
-                  hintText: 'nama@email.com',
-                ),
-                validator: (value) {
-                  final formatError = Validators.email(value);
-                  if (formatError != null) return formatError;
-                  if (value!.trim().toLowerCase() ==
-                      widget.currentEmail.trim().toLowerCase()) {
-                    return 'Email baru harus berbeda dari email saat ini.';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: AppSpacing.md),
-              TextFormField(
-                controller: _passwordController,
-                obscureText: _obscurePassword,
-                textInputAction: TextInputAction.done,
-                onFieldSubmitted: (_) => _save(),
-                decoration: InputDecoration(
-                  labelText: 'Password Saat Ini',
-                  suffixIcon: IconButton(
-                    tooltip: _obscurePassword
-                        ? 'Tampilkan password'
-                        : 'Sembunyikan password',
-                    icon: Icon(
-                      _obscurePassword
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                    ),
-                    onPressed: () =>
-                        setState(() => _obscurePassword = !_obscurePassword),
-                  ),
-                ),
-                validator: (v) => Validators.required(v, 'Password saat ini'),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                'Tautan verifikasi akan dikirim ke email baru untuk konfirmasi.',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: AppColors.muted,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Batal'),
-        ),
-        FilledButton(onPressed: _save, child: const Text('Simpan')),
-      ],
     );
   }
 }

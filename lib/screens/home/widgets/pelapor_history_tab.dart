@@ -7,6 +7,7 @@ import '../../../theme/app_colors.dart';
 import '../../../theme/app_icon_size.dart';
 import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
+import '../../../utils/date_formatting.dart';
 import 'pelapor_active_reports.dart';
 import 'pelapor_header_strip.dart';
 
@@ -124,25 +125,12 @@ class PelaporHistoryTab extends StatelessWidget {
                           const SizedBox(height: AppSpacing.sm),
                       itemBuilder: (context, index) {
                         final report = filteredReports[index];
-                        Stream<int>? unreadStream;
-                        try {
-                          unreadStream = context
-                              .read<ReportRepository?>()
-                              ?.watchUnreadChatCount(report.id, userUid);
-                        } catch (_) {
-                          unreadStream = null;
-                        }
-                        return StreamBuilder<int>(
-                          stream: unreadStream,
-                          initialData: 0,
-                          builder: (context, unreadSnapshot) =>
-                              PelaporHistoryCard(
-                                report: report,
-                                unreadCount: unreadSnapshot.data ?? 0,
-                                unreadError: unreadSnapshot.hasError,
-                                onTap: () => onInspectReport(report),
-                                onChat: () => onOpenChat(report),
-                              ),
+                        return _PelaporHistoryListItem(
+                          key: ValueKey(report.id),
+                          report: report,
+                          userUid: userUid,
+                          onInspectReport: onInspectReport,
+                          onOpenChat: onOpenChat,
                         );
                       },
                     ),
@@ -150,6 +138,75 @@ class PelaporHistoryTab extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class _PelaporHistoryListItem extends StatefulWidget {
+  const _PelaporHistoryListItem({
+    super.key,
+    required this.report,
+    required this.userUid,
+    required this.onInspectReport,
+    required this.onOpenChat,
+  });
+
+  final Report report;
+  final String userUid;
+  final ValueChanged<Report> onInspectReport;
+  final ValueChanged<Report> onOpenChat;
+
+  @override
+  State<_PelaporHistoryListItem> createState() =>
+      _PelaporHistoryListItemState();
+}
+
+class _PelaporHistoryListItemState extends State<_PelaporHistoryListItem> {
+  ReportRepository? _repo;
+  Stream<int>? _unreadStream;
+
+  void _syncStream({bool force = false}) {
+    ReportRepository? repo;
+    try {
+      repo = context.read<ReportRepository?>();
+    } catch (_) {
+      repo = null;
+    }
+    if (!force && identical(repo, _repo)) return;
+    _repo = repo;
+    _unreadStream = repo?.watchUnreadChatCount(
+      widget.report.id,
+      widget.userUid,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncStream();
+  }
+
+  @override
+  void didUpdateWidget(covariant _PelaporHistoryListItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.report.id != widget.report.id ||
+        oldWidget.userUid != widget.userUid) {
+      _syncStream(force: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<int>(
+      stream: _unreadStream,
+      initialData: 0,
+      builder: (context, unreadSnapshot) => PelaporHistoryCard(
+        report: widget.report,
+        unreadCount: unreadSnapshot.data ?? 0,
+        unreadError: unreadSnapshot.hasError,
+        onTap: () => widget.onInspectReport(widget.report),
+        onChat: () => widget.onOpenChat(widget.report),
+      ),
     );
   }
 }
@@ -201,30 +258,39 @@ class _HistoryFiltersHeader extends StatelessWidget {
             onFilterTap: onOpenPriorityFilter,
           ),
         ),
-        SizedBox(
-          height: 44,
-          child: ListView(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-            scrollDirection: Axis.horizontal,
-            children: [
-              ChoiceChip(
-                key: const ValueKey('history-filter-all'),
-                label: const Text('Semua status'),
-                selected: statusFilter == null,
-                onSelected: (_) => onStatusFilterChanged(null),
+        Builder(
+          builder: (context) {
+            final scale = MediaQuery.textScalerOf(
+              context,
+            ).scale(1.0).clamp(1.0, 2.0);
+            return SizedBox(
+              height: 48 * scale,
+              child: ListView(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                scrollDirection: Axis.horizontal,
+                children: [
+                  ChoiceChip(
+                    key: const ValueKey('history-filter-all'),
+                    label: const Text('Semua status'),
+                    selected: statusFilter == null,
+                    onSelected: (_) => onStatusFilterChanged(null),
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  for (final status in ReportStatus.values) ...[
+                    ChoiceChip(
+                      key: ValueKey('history-filter-${status.name}'),
+                      label: Text(
+                        ReportStatusBadgeStyle.fromStatus(status).label,
+                      ),
+                      selected: statusFilter == status,
+                      onSelected: (_) => onStatusFilterChanged(status),
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                  ],
+                ],
               ),
-              const SizedBox(width: AppSpacing.xs),
-              for (final status in ReportStatus.values) ...[
-                ChoiceChip(
-                  key: ValueKey('history-filter-${status.name}'),
-                  label: Text(ReportStatusBadgeStyle.fromStatus(status).label),
-                  selected: statusFilter == status,
-                  onSelected: (_) => onStatusFilterChanged(status),
-                ),
-                const SizedBox(width: AppSpacing.xs),
-              ],
-            ],
-          ),
+            );
+          },
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(
@@ -245,9 +311,9 @@ class _HistoryFiltersHeader extends StatelessWidget {
                   label: Text(
                     dateRange == null
                         ? 'Rentang tanggal'
-                        : '${_formatHistoryDate(dateRange!.start)}'
+                        : '${formatDateMedium(dateRange!.start)}'
                               ' - '
-                              '${_formatHistoryDate(dateRange!.end)}',
+                              '${formatDateMedium(dateRange!.end)}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -484,23 +550,4 @@ class _HistoryCardBody extends StatelessWidget {
       ],
     );
   }
-}
-
-String _formatHistoryDate(DateTime dateTime) {
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'Mei',
-    'Jun',
-    'Jul',
-    'Agu',
-    'Sep',
-    'Okt',
-    'Nov',
-    'Des',
-  ];
-  final local = dateTime.toLocal();
-  return '${local.day} ${months[local.month - 1]} ${local.year}';
 }

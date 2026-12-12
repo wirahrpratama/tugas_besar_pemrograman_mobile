@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 abstract final class AppColors {
-  /// Hijau utama brand (seed color tema).
-  static const Color primary = Color(0xFF108A43);
+  /// Hijau utama brand (kontras AA >= 4.5:1 dengan teks putih).
+  static const Color primary = Color(0xFF0E7A3B);
 
   /// Varian hijau gelap untuk header, tombol aktif, dan kontras tinggi.
   static const Color primaryDark = Color(0xFF0B6330);
@@ -12,6 +12,7 @@ abstract final class AppColors {
 
   /// Varian hijau lembut untuk permukaan chip, badge, dan highlight aktif.
   static const Color primaryContainer = Color(0xFFDCFCE7);
+  static const Color primaryOnContainer = primaryDark;
 
   /// Warna aksen sekunder (Teal) untuk elemen AI & QR.
   static const Color secondary = Color(0xFF0F766E);
@@ -37,10 +38,12 @@ abstract final class AppColors {
   /// Warna untuk status peringatan / prioritas tinggi.
   static const Color warning = Color(0xFFD97706);
   static const Color warningContainer = Color(0xFFFEF3C7);
+  static const Color warningOnContainer = Color(0xFF92400E);
 
   /// Warna untuk status bahaya / tiket rejected / darurat.
   static const Color danger = Color(0xFFDC2626);
   static const Color dangerContainer = Color(0xFFFEE2E2);
+  static const Color dangerOnContainer = Color(0xFFB91C1C);
 
   /// Warna untuk status info / dalam proses.
   static const Color info = Color(0xFF1D4ED8);

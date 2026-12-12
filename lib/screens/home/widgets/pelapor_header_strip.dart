@@ -1,183 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../../../models/report_models.dart';
 import '../../../theme/app_colors.dart';
-import '../../../theme/app_icon_size.dart';
 import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
-
-/// Baris header identitas pelapor yang ringkas dengan badge statistik di kanan,
-/// mengikuti tata letak bar lokasi pada referensi.
-class PelaporHeaderStrip extends StatelessWidget {
-  const PelaporHeaderStrip({
-    super.key,
-    required this.user,
-    required this.isLoading,
-    required this.activeCount,
-    required this.resolvedCount,
-    required this.totalCount,
-  });
-
-  final AppUser user;
-  final bool isLoading;
-  final int activeCount;
-  final int resolvedCount;
-  final int totalCount;
-
-  static String _capitalize(String s) =>
-      s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
-
-  static IconData _subRoleIcon(String subRole) {
-    switch (subRole) {
-      case 'dosen':
-        return Icons.cast_for_education_outlined;
-      case 'staf':
-        return Icons.badge_outlined;
-      default:
-        return Icons.school_outlined;
-    }
-  }
-
-  String _subtitleText() {
-    if (user.identityNumber.isEmpty) {
-      return 'Layanan Pelaporan Kampus';
-    }
-    final prefix = user.subRole == 'mahasiswa' ? 'NIM' : 'NIP';
-    return '$prefix ${user.identityNumber}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Row(
-      children: [
-        Icon(
-          _subRoleIcon(user.subRole),
-          size: AppIconSize.md,
-          color: AppColors.primary,
-        ),
-        const SizedBox(width: AppSpacing.sm),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Halo, ${user.nama}',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.ink,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              Wrap(
-                spacing: 6,
-                runSpacing: 2,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    _subtitleText(),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: AppColors.muted,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.sm,
-                      vertical: AppSpacing.xs,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.highlight,
-                      borderRadius: BorderRadius.circular(AppRadius.md),
-                      border: Border.all(color: AppColors.highlightBorder),
-                    ),
-                    child: Text(
-                      _capitalize(user.subRole),
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: AppColors.primaryDark,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: AppSpacing.sm),
-        _CompactStatBadge(
-          label: 'Aktif',
-          value: isLoading ? '-' : '$activeCount',
-          valueColor: activeCount > 0 ? AppColors.warning : AppColors.primary,
-        ),
-        const SizedBox(width: AppSpacing.xs),
-        _CompactStatBadge(
-          label: 'Selesai',
-          value: isLoading ? '-' : '$resolvedCount',
-          valueColor: AppColors.success,
-        ),
-        const SizedBox(width: AppSpacing.xs),
-        _CompactStatBadge(
-          label: 'Total',
-          value: isLoading ? '-' : '$totalCount',
-          valueColor: AppColors.ink,
-        ),
-      ],
-    );
-  }
-}
-
-class _CompactStatBadge extends StatelessWidget {
-  const _CompactStatBadge({
-    required this.label,
-    required this.value,
-    required this.valueColor,
-  });
-
-  final String label;
-  final String value;
-  final Color valueColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      constraints: const BoxConstraints(minWidth: 38),
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.sm,
-        vertical: AppSpacing.xs,
-      ),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceVariant,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            value,
-            style: theme.textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: valueColor,
-              height: 1.1,
-            ),
-          ),
-          Text(
-            label,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: AppColors.muted,
-              fontWeight: FontWeight.w500,
-              height: 1.1,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 /// Bilah pencarian fasilitas, ruangan, atau aduan lengkap dengan tombol filter.
 class PelaporSearchBar extends StatelessWidget {
@@ -202,7 +27,7 @@ class PelaporSearchBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Container(
-      height: 44,
+      constraints: const BoxConstraints(minHeight: 48),
       decoration: BoxDecoration(
         color: AppColors.surfaceVariant,
         borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -346,7 +171,7 @@ class PelaporSectionHeader extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: AppSpacing.xs,
-                vertical: AppSpacing.xs,
+                vertical: AppSpacing.sm,
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,

@@ -4,36 +4,37 @@ import 'package:sifasilitas/widgets/app_top_bar.dart';
 
 void main() {
   group('AppTopBar', () {
-    testWidgets('menampilkan logo di kiri, judul di tengah, dan profil di kanan', (
-      tester,
-    ) async {
-      var tapped = false;
+    testWidgets(
+      'menampilkan logo di kiri, judul di tengah, dan profil di kanan',
+      (tester) async {
+        var tapped = false;
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            appBar: AppTopBar(
-              title: 'Beranda Pelapor',
-              userName: 'Adi Utama',
-              onProfileTap: () => tapped = true,
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              appBar: AppTopBar(
+                title: 'Beranda Pelapor',
+                userName: 'Adi Utama',
+                onProfileTap: () => tapped = true,
+              ),
+              body: const SizedBox.shrink(),
             ),
-            body: const SizedBox.shrink(),
           ),
-        ),
-      );
+        );
 
-      final logoCenter = tester.getCenter(find.byType(Image));
-      final titleCenter = tester.getCenter(find.text('Beranda Pelapor'));
-      final profileCenter = tester.getCenter(find.text('AU'));
+        final logoCenter = tester.getCenter(find.byType(Image));
+        final titleCenter = tester.getCenter(find.text('Beranda Pelapor'));
+        final profileCenter = tester.getCenter(find.text('AU'));
 
-      expect(logoCenter.dx, lessThan(titleCenter.dx));
-      expect(profileCenter.dx, greaterThan(titleCenter.dx));
-      expect((titleCenter.dx - 400).abs(), lessThan(20));
+        expect(logoCenter.dx, lessThan(titleCenter.dx));
+        expect(profileCenter.dx, greaterThan(titleCenter.dx));
+        expect((titleCenter.dx - 400).abs(), lessThan(20));
 
-      await tester.tap(find.text('AU'));
-      await tester.pump();
-      expect(tapped, isTrue);
-    });
+        await tester.tap(find.text('AU'));
+        await tester.pump();
+        expect(tapped, isTrue);
+      },
+    );
 
     testWidgets(
       'AppBackButton berada di bawah logo luar TopBar dan berfungsi pop',

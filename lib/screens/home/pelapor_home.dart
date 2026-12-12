@@ -46,7 +46,11 @@ class _PelaporHomeState extends State<PelaporHome> {
   late PelaporTab _currentTab;
   late final TextEditingController _searchController;
   late final PageController _heroController;
-  Stream<List<FacilityCategory>>? _categoriesStream;
+  _ReplayStreamHolder<List<FacilityCategory>>? _categoriesHolder;
+  _ReplayStreamHolder<List<Report>>? _reportsHolder;
+  ReportRepository? _reportRepo;
+  String? _trackedUid;
+  bool _syncedOnce = false;
   String _searchQuery = '';
   String? _priorityFilter;
   ReportStatus? _historyStatusFilter;
@@ -65,11 +69,12 @@ class _PelaporHomeState extends State<PelaporHome> {
   }
 
   Future<void> _refreshAndFlushQueue({bool notifyOnFailure = false}) async {
+    if (_flushingQueue) return;
     const queue = OfflineReportQueue();
     final items = await queue.loadQueue(widget.user.uid);
     if (!mounted) return;
     setState(() => _queuedReportsCount = items.length);
-    if (items.isEmpty || _flushingQueue) return;
+    if (items.isEmpty) return;
 
     PhotoStore? photoStore;
     ReportService? reportService;
@@ -83,62 +88,121 @@ class _PelaporHomeState extends State<PelaporHome> {
     if (photoStore == null || reportService == null) return;
 
     setState(() => _flushingQueue = true);
-    final result = await queue.flushQueue(
-      reporter: widget.user,
-      photoStore: photoStore,
-      reportService: reportService,
-    );
+    late final ({
+      int sent,
+      int remaining,
+      int droppedMissingPhoto,
+      String? lastError,
+    })
+    result;
+    try {
+      result = await queue.flushQueue(
+        reporter: widget.user,
+        photoStore: photoStore,
+        reportService: reportService,
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _flushingQueue = false);
+      }
+    }
     if (!mounted) return;
-    setState(() {
-      _flushingQueue = false;
-      _queuedReportsCount = result.remaining;
-    });
+    setState(() => _queuedReportsCount = result.remaining);
+
     final messenger = ScaffoldMessenger.of(context);
     if (result.sent > 0) {
+      final dropNote = result.droppedMissingPhoto > 0
+          ? ' (${result.droppedMissingPhoto} draf tanpa foto dilewati.)'
+          : '';
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            '${result.sent} laporan dari antrean offline berhasil dikirim.',
+            '${result.sent} laporan dari antrean offline berhasil dikirim.$dropNote',
+          ),
+        ),
+      );
+    } else if (result.droppedMissingPhoto > 0) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            '${result.droppedMissingPhoto} draf offline dilewati karena file foto sudah hilang.',
           ),
         ),
       );
     } else if (notifyOnFailure && result.remaining > 0) {
       messenger.showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'Koneksi belum stabil. Laporan tetap tersimpan di antrean offline.',
+            result.lastError ??
+                'Koneksi belum stabil. Laporan tetap tersimpan di antrean offline.',
           ),
         ),
       );
     }
   }
 
+  void _syncDependencies({bool force = false}) {
+    ReportRepository? repo;
+    try {
+      repo = context.read<ReportRepository?>();
+    } catch (_) {
+      repo = null;
+    }
+    if (!force &&
+        _syncedOnce &&
+        identical(repo, _reportRepo) &&
+        _trackedUid == widget.user.uid) {
+      return;
+    }
+    _syncedOnce = true;
+    _reportRepo = repo;
+    _trackedUid = widget.user.uid;
+
+    Stream<List<FacilityCategory>>? categoriesStream;
+    try {
+      categoriesStream = repo?.watchCategories();
+    } catch (_) {
+      categoriesStream = null;
+    }
+
+    Stream<List<Report>>? reportsStream;
+    try {
+      reportsStream = repo?.watchReportsForReporter(widget.user.uid);
+    } catch (_) {
+      reportsStream = null;
+    }
+
+    _categoriesHolder?.dispose();
+    _reportsHolder?.dispose();
+    _categoriesHolder = categoriesStream == null
+        ? null
+        : _ReplayStreamHolder<List<FacilityCategory>>(categoriesStream);
+    _reportsHolder = reportsStream == null
+        ? null
+        : _ReplayStreamHolder<List<Report>>(reportsStream);
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_categoriesStream != null) return;
-    try {
-      _categoriesStream = context.read<ReportRepository?>()?.watchCategories();
-    } catch (_) {
-      _categoriesStream = null;
+    _syncDependencies();
+  }
+
+  @override
+  void didUpdateWidget(covariant PelaporHome oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.user.uid != widget.user.uid) {
+      _syncDependencies(force: true);
     }
   }
 
   @override
   void dispose() {
+    _categoriesHolder?.dispose();
+    _reportsHolder?.dispose();
     _searchController.dispose();
     _heroController.dispose();
     super.dispose();
-  }
-
-  Stream<List<Report>> _watchUserReports(BuildContext context, String uid) {
-    try {
-      final repo = context.read<ReportRepository?>();
-      if (repo == null) return const Stream.empty();
-      return repo.watchReportsForReporter(uid);
-    } catch (_) {
-      return const Stream.empty();
-    }
   }
 
   void _onTabTapped(int index) {
@@ -345,8 +409,8 @@ class _PelaporHomeState extends State<PelaporHome> {
       ),
       body: switch (_currentTab) {
         PelaporTab.beranda || PelaporTab.pindai => PelaporBerandaTab(
-          categoriesStream: _categoriesStream,
-          reportsStream: _watchUserReports(context, widget.user.uid),
+          categoriesStream: _categoriesHolder?.stream,
+          reportsStream: _reportsHolder?.stream ?? const Stream.empty(),
           searchController: _searchController,
           heroController: _heroController,
           heroPage: _heroPage,
@@ -363,8 +427,7 @@ class _PelaporHomeState extends State<PelaporHome> {
           onHeroPageChanged: (index) => setState(() => _heroPage = index),
           onScanQr: _openScanQr,
           onSelectRoom: _openManualLocation,
-          onViewHistory: () =>
-              setState(() => _currentTab = PelaporTab.riwayat),
+          onViewHistory: () => setState(() => _currentTab = PelaporTab.riwayat),
           onShowAllCategories: (categories) =>
               _showAllCategoriesSheet(context, categories),
           onCategoryTap: (cat) => _handleCategoryTap(context, cat),
@@ -373,7 +436,7 @@ class _PelaporHomeState extends State<PelaporHome> {
         ),
         PelaporTab.riwayat => PelaporHistoryTab(
           userUid: widget.user.uid,
-          reportsStream: _watchUserReports(context, widget.user.uid),
+          reportsStream: _reportsHolder?.stream ?? const Stream.empty(),
           searchController: _searchController,
           searchQuery: _searchQuery,
           hasPriorityFilter: _priorityFilter != null,
@@ -637,30 +700,64 @@ class _UpdatesBellButton extends StatefulWidget {
 }
 
 class _UpdatesBellButtonState extends State<_UpdatesBellButton> {
+  static const int _maxTrackedHistoryUnread = 20;
+  static const Set<ReportStatus> _activeStatuses = {
+    ReportStatus.reported,
+    ReportStatus.verified,
+    ReportStatus.assigned,
+    ReportStatus.inProgress,
+  };
+
+  ReportRepository? _repo;
   StreamSubscription<List<Report>>? _reportsSub;
   final Map<String, StreamSubscription<int>> _unreadSubs = {};
   final Map<String, int> _unreadCounts = {};
   final Map<String, ReportStatus> _knownStatuses = {};
   bool _initializedStatuses = false;
 
+  void _subscribeReports(ReportRepository? repo) {
+    _reportsSub?.cancel();
+    _reportsSub = null;
+    for (final sub in _unreadSubs.values) {
+      sub.cancel();
+    }
+    _unreadSubs.clear();
+    _unreadCounts.clear();
+    _knownStatuses.clear();
+    _initializedStatuses = false;
+
+    if (repo == null) return;
+    try {
+      _reportsSub = repo
+          .watchReportsForReporter(widget.uid)
+          .listen(
+            (reports) => _syncUnreadListeners(repo, reports),
+            onError: (_) {},
+          );
+    } catch (_) {
+      _reportsSub = null;
+    }
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_reportsSub != null) return;
     ReportRepository? repo;
     try {
       repo = context.read<ReportRepository?>();
     } catch (_) {
       repo = null;
     }
-    if (repo == null) return;
-    try {
-      _reportsSub = repo.watchReportsForReporter(widget.uid).listen(
-        (reports) => _syncUnreadListeners(repo!, reports),
-        onError: (_) {},
-      );
-    } catch (_) {
-      _reportsSub = null;
+    if (identical(repo, _repo) && _reportsSub != null) return;
+    _repo = repo;
+    _subscribeReports(repo);
+  }
+
+  @override
+  void didUpdateWidget(covariant _UpdatesBellButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.uid != widget.uid) {
+      _subscribeReports(_repo);
     }
   }
 
@@ -678,7 +775,19 @@ class _UpdatesBellButtonState extends State<_UpdatesBellButton> {
       ..addEntries(reports.map((r) => MapEntry(r.id, r.status)));
     _initializedStatuses = true;
 
-    final activeIds = reports.map((r) => r.id).toSet();
+    final sorted = List<Report>.of(reports)
+      ..sort((a, b) {
+        final dateA = a.updatedAt ?? a.createdAt;
+        final dateB = b.updatedAt ?? b.createdAt;
+        if (dateA == null) return dateB == null ? 0 : 1;
+        if (dateB == null) return -1;
+        return dateB.compareTo(dateA);
+      });
+    final activeIds = <String>{
+      for (final report in sorted)
+        if (_activeStatuses.contains(report.status)) report.id,
+      for (final report in sorted.take(_maxTrackedHistoryUnread)) report.id,
+    };
     final removedIds = _unreadSubs.keys
         .where((id) => !activeIds.contains(id))
         .toList();
@@ -689,13 +798,12 @@ class _UpdatesBellButtonState extends State<_UpdatesBellButton> {
     for (final id in activeIds) {
       if (_unreadSubs.containsKey(id)) continue;
       try {
-        _unreadSubs[id] = repo.watchUnreadChatCount(id, widget.uid).listen(
-          (count) {
-            if (!mounted || _unreadCounts[id] == count) return;
-            setState(() => _unreadCounts[id] = count);
-          },
-          onError: (_) {},
-        );
+        _unreadSubs[id] = repo.watchUnreadChatCount(id, widget.uid).listen((
+          count,
+        ) {
+          if (!mounted || _unreadCounts[id] == count) return;
+          setState(() => _unreadCounts[id] = count);
+        }, onError: (_) {});
       } catch (_) {}
     }
     if (removedIds.isNotEmpty && mounted) {
@@ -725,5 +833,82 @@ class _UpdatesBellButtonState extends State<_UpdatesBellButton> {
         child: const Icon(Icons.notifications_outlined),
       ),
     );
+  }
+}
+
+class _ReplayStreamHolder<T> {
+  _ReplayStreamHolder(Stream<T> source) {
+    _sub = source.listen(
+      (event) {
+        _hasValue = true;
+        _hasError = false;
+        _lastValue = event;
+        for (final controller in List.of(_controllers)) {
+          if (!controller.isClosed) {
+            controller.add(event);
+          }
+        }
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        _hasError = true;
+        _lastError = error;
+        _lastStack = stackTrace;
+        for (final controller in List.of(_controllers)) {
+          if (!controller.isClosed) {
+            controller.addError(error, stackTrace);
+          }
+        }
+      },
+      onDone: () {
+        _done = true;
+        for (final controller in List.of(_controllers)) {
+          if (!controller.isClosed) {
+            controller.close();
+          }
+        }
+      },
+    );
+  }
+
+  late final StreamSubscription<T> _sub;
+  final Set<MultiStreamController<T>> _controllers = {};
+  bool _hasValue = false;
+  late T _lastValue;
+  bool _hasError = false;
+  Object? _lastError;
+  StackTrace? _lastStack;
+  bool _done = false;
+  bool _disposed = false;
+
+  late final Stream<T> stream = Stream<T>.multi((controller) {
+    if (_disposed) {
+      controller.close();
+      return;
+    }
+    if (_hasError && _lastError != null) {
+      controller.addError(_lastError!, _lastStack ?? StackTrace.empty);
+    } else if (_hasValue) {
+      controller.add(_lastValue);
+    }
+    if (_done) {
+      controller.close();
+      return;
+    }
+    _controllers.add(controller);
+    controller.onCancel = () {
+      _controllers.remove(controller);
+    };
+  });
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _sub.cancel();
+    for (final controller in List.of(_controllers)) {
+      if (!controller.isClosed) {
+        controller.close();
+      }
+    }
+    _controllers.clear();
   }
 }

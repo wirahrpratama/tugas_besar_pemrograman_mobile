@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:sifasilitas/models/report_models.dart';
 import 'package:sifasilitas/services/ai_classifier_service.dart';
 
 /// Pengganti [AiClassifierService] untuk widget test (tanpa Gemini/HTTP).
@@ -25,7 +26,10 @@ class FakeAiClassifier implements AiClassifierService {
   final List<String?> deskripsiFoto = [];
 
   @override
-  Future<DamageClassificationResult> classifyComplaint(String deskripsi) {
+  Future<DamageClassificationResult> classifyComplaint(
+    String deskripsi, {
+    List<FacilityCategory>? availableCategories,
+  }) {
     permintaan.add(deskripsi);
     final h = handler;
     if (h != null) return h(deskripsi);
@@ -36,6 +40,7 @@ class FakeAiClassifier implements AiClassifierService {
   Future<DamageClassificationResult> analyzePhoto(
     Uint8List imageBytes, {
     String? currentDescription,
+    List<FacilityCategory>? availableCategories,
   }) async {
     deskripsiFoto.add(currentDescription);
     return photoAnalysisResult ??

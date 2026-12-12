@@ -1,13 +1,10 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/report_models.dart';
 import '../../services/ai_classifier_service.dart';
@@ -17,28 +14,19 @@ import '../../services/report_repository.dart';
 import '../../services/report_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
+import '../../utils/error_messages.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_top_bar.dart';
 import '../../widgets/loading_button.dart';
 import 'category_section.dart';
+import 'create_report_widgets.dart';
 import 'photo_picker_field.dart';
+import 'report_draft_storage.dart';
 import 'report_form_logic.dart';
 import 'report_section_header.dart';
 import 'report_submitted_screen.dart';
 
-class DraftPhotoFileSystem {
-  const DraftPhotoFileSystem({
-    this.documentsDirectory,
-    required this.copy,
-    required this.exists,
-    required this.delete,
-  });
-
-  final Future<Directory> Function()? documentsDirectory;
-  final Future<File> Function(File source, File destination) copy;
-  final Future<bool> Function(String path) exists;
-  final Future<void> Function(File photo) delete;
-}
+export 'report_draft_storage.dart' show DraftPhotoFileSystem;
 
 /// Layar form laporan: lokasi, foto, deskripsi, fasilitas + saran AI, lalu
 /// kirim (upload foto → `submitReport`).
@@ -139,6 +127,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   /// menerapkan saran karena itu permintaan eksplisit.
   bool _kategoriDipilihManual = false;
   int _kategoriChangeNumber = 0;
+  bool _initialDuplicateChecked = false;
   Report? _activeDuplicate;
   bool _checkingDuplicate = false;
   bool _supportingDuplicate = false;
@@ -155,10 +144,18 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   /// diabaikan supaya tidak menimpa hasil yang lebih baru.
   int _nomorPermintaan = 0;
 
+  late final ReportDraftStorage _draftStorage;
+
   @override
   void initState() {
     super.initState();
     _picker = context.read<ImagePicker?>() ?? ImagePicker();
+    _draftStorage = ReportDraftStorage(
+      userUid: widget.user.uid,
+      locationId: widget.location.id,
+      draftDirectoryProvider: widget.draftDirectoryProvider,
+      fileSystem: widget.draftPhotoFileSystem,
+    );
     _kategoriId = widget.initialCategoryId;
     _kategoriDipilihManual = widget.initialCategoryId != null;
     _deskripsiFocus.addListener(_onFokusDeskripsiBerubah);
@@ -178,30 +175,41 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
 
   void _muatKategori() {
     _kategoriSub?.cancel();
-    _kategoriSub = context.read<ReportRepository>().watchCategories().listen((
-      list,
-    ) {
-      setState(() {
-        _kategoriList = list;
-        _gagalMemuatKategori = false;
-      });
-      final initialCategoryId = widget.initialCategoryId;
-      if (initialCategoryId == null ||
-          !list.any((category) => category.id == initialCategoryId)) {
-        return;
-      }
-      unawaited(_checkActiveDuplicate(initialCategoryId));
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final fieldState = _kategoriFieldKey.currentState;
-        if (!mounted ||
-            _kategoriId != initialCategoryId ||
-            fieldState == null ||
-            fieldState.value == initialCategoryId) {
+    _kategoriSub = context.read<ReportRepository>().watchCategories().listen(
+      (list) {
+        if (!mounted) return;
+        setState(() {
+          _kategoriList = list;
+          _gagalMemuatKategori = false;
+        });
+        final initialCategoryId = widget.initialCategoryId;
+        if (!_initialDuplicateChecked &&
+            initialCategoryId != null &&
+            _kategoriId == initialCategoryId &&
+            list.any((category) => category.id == initialCategoryId)) {
+          _initialDuplicateChecked = true;
+          unawaited(_checkActiveDuplicate(initialCategoryId));
+        }
+        if (initialCategoryId == null ||
+            !list.any((category) => category.id == initialCategoryId)) {
           return;
         }
-        fieldState.didChange(initialCategoryId);
-      });
-    }, onError: (Object _) => setState(() => _gagalMemuatKategori = true));
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final fieldState = _kategoriFieldKey.currentState;
+          if (!mounted ||
+              _kategoriId != initialCategoryId ||
+              fieldState == null ||
+              fieldState.value == initialCategoryId) {
+            return;
+          }
+          fieldState.didChange(initialCategoryId);
+        });
+      },
+      onError: (Object _) {
+        if (!mounted) return;
+        setState(() => _gagalMemuatKategori = true);
+      },
+    );
   }
 
   void _muatUlangKategori() {
@@ -253,8 +261,11 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     try {
       // Service sudah jatuh ke heuristik offline bila Gemini gagal, jadi
       // exception di sini seharusnya jarang; tetap ditangani.
-      hasil = await ai.classifyComplaint(teks);
-    } on Exception {
+      hasil = await ai.classifyComplaint(
+        teks,
+        availableCategories: _kategoriList,
+      );
+    } catch (_) {
       hasil = null;
     }
     if (!mounted || nomor != _nomorPermintaan) return;
@@ -288,6 +299,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     setState(() {
       _kategoriId = id;
       _kategoriDipilihManual = true;
+      _kirimGagal = false;
     });
     unawaited(_checkActiveDuplicate(id));
     _scheduleDraftSave();
@@ -366,66 +378,16 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
       if (!mounted) return;
       setState(() => _supportingDuplicate = false);
       messenger.showSnackBar(
-        SnackBar(content: Text('Dukungan gagal ditambahkan: $error')),
+        SnackBar(
+          content: Text(
+            friendlyErrorMessage(
+              error,
+              fallback: 'Dukungan gagal ditambahkan.',
+            ),
+          ),
+        ),
       );
     }
-  }
-
-  String get _draftKey =>
-      'report_draft_${widget.user.uid}_${widget.location.id}';
-
-  Future<Directory> _draftPhotoDirectory() async {
-    final provider =
-        widget.draftDirectoryProvider ??
-        widget.draftPhotoFileSystem?.documentsDirectory;
-    final documentsDirectory = provider == null
-        ? await getApplicationDocumentsDirectory()
-        : await provider();
-    return Directory(
-      '${documentsDirectory.path}${Platform.pathSeparator}report_drafts',
-    );
-  }
-
-  Future<File> _persistDraftPhoto(XFile photo) async {
-    final directory = await _draftPhotoDirectory();
-    final safeName = '${widget.user.uid}_${widget.location.id}'.replaceAll(
-      RegExp(r'[^A-Za-z0-9_-]'),
-      '_',
-    );
-    final destination = File(
-      '${directory.path}${Platform.pathSeparator}$safeName.jpg',
-    );
-    final source = File(photo.path);
-    final fileSystem = widget.draftPhotoFileSystem;
-    if (fileSystem != null) return fileSystem.copy(source, destination);
-    await directory.create(recursive: true);
-    if (!await source.exists()) {
-      throw FileSystemException(
-        'File foto tidak ditemukan untuk disimpan sebagai draf.',
-        photo.path,
-      );
-    }
-    if (source.absolute.path != destination.absolute.path) {
-      await source.copy(destination.path);
-    }
-    return destination;
-  }
-
-  Future<void> _deleteDraftPhoto() async {
-    final directory = await _draftPhotoDirectory();
-    final safeName = '${widget.user.uid}_${widget.location.id}'.replaceAll(
-      RegExp(r'[^A-Za-z0-9_-]'),
-      '_',
-    );
-    final photo = File(
-      '${directory.path}${Platform.pathSeparator}$safeName.jpg',
-    );
-    final fileSystem = widget.draftPhotoFileSystem;
-    if (fileSystem != null) {
-      await fileSystem.delete(photo);
-      return;
-    }
-    if (await photo.exists()) await photo.delete();
   }
 
   bool get _adaIsian =>
@@ -435,59 +397,33 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
 
   Future<void> _restoreDraft() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final rawDraft = prefs.getString(_draftKey);
-      if (rawDraft == null) {
+      final restored = await _draftStorage.restoreDraft();
+      if (restored == null) {
         _draftReady = true;
         return;
-      }
-
-      final decoded = jsonDecode(rawDraft);
-      if (decoded is! Map<String, dynamic>) {
-        throw const FormatException('Format draf tidak valid.');
-      }
-      final description = decoded['description'];
-      final categoryId = decoded['category_id'];
-      final photoPath = decoded['photo_path'];
-      if (description is! String ||
-          (categoryId != null && categoryId is! String) ||
-          (photoPath != null && photoPath is! String)) {
-        throw const FormatException('Data draf tidak valid.');
-      }
-
-      XFile? savedPhoto;
-      var missingPhoto = false;
-      if (photoPath is String && photoPath.isNotEmpty) {
-        final exists =
-            await (widget.draftPhotoFileSystem?.exists(photoPath) ??
-                File(photoPath).exists());
-        if (exists) {
-          savedPhoto = XFile(photoPath);
-        } else {
-          missingPhoto = true;
-        }
       }
       if (!mounted) return;
 
       setState(() {
-        _deskripsi.text = description;
-        _foto = savedPhoto;
-        _kategoriId =
-            widget.initialCategoryId ??
-            (categoryId is String ? categoryId : null);
+        _deskripsi.text = restored.description;
+        _foto = restored.photo;
+        if (restored.photo != null) _photoRevision++;
+        _kategoriId = widget.initialCategoryId ?? restored.categoryId;
       });
       _draftReady = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        if (savedPhoto != null) {
-          _fotoFieldKey.currentState?.didChange(savedPhoto);
+        if (restored.photo != null) {
+          _fotoFieldKey.currentState?.didChange(restored.photo);
         }
         if (_kategoriId != null) {
           _kategoriFieldKey.currentState?.didChange(_kategoriId);
         }
       });
-      if (description.isNotEmpty || savedPhoto != null || categoryId != null) {
-        final message = missingPhoto
+      if (restored.description.isNotEmpty ||
+          restored.photo != null ||
+          restored.categoryId != null) {
+        final message = restored.missingPhoto
             ? 'Draf dipulihkan. Tambahkan kembali foto yang tersimpan di draf.'
             : 'Draf laporan sebelumnya berhasil dipulihkan.';
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -498,17 +434,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
           }
         });
       }
-      if (missingPhoto) {
-        await prefs.setString(
-          _draftKey,
-          jsonEncode({
-            'description': description,
-            'category_id': categoryId,
-            'photo_path': null,
-          }),
-        );
-      }
-    } on Exception {
+    } catch (_) {
       _draftReady = true;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -534,26 +460,26 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   Future<bool> _saveDraftNow() async {
     if (!_draftReady || _mengirim) return false;
     try {
-      final prefs = await SharedPreferences.getInstance();
       if (!_adaIsian) {
-        await prefs.remove(_draftKey);
-        await _deleteDraftPhoto();
+        await _draftStorage.clearDraftPrefs();
+        await _draftStorage.deleteDraftPhoto(currentPhotoPath: _foto?.path);
         return true;
       }
       final photoPath = _foto == null
           ? null
-          : (await _persistDraftPhoto(_foto!)).path;
-      await prefs.setString(
-        _draftKey,
-        jsonEncode({
-          'description': _deskripsi.text,
-          'category_id': _kategoriId,
-          'photo_path': photoPath,
-        }),
+          : (await _draftStorage.persistDraftPhoto(
+              _foto!,
+              previousPhotoPath: _foto?.path,
+              photoRevision: _photoRevision,
+            )).path;
+      await _draftStorage.saveDraftJson(
+        description: _deskripsi.text,
+        categoryId: _kategoriId,
+        photoPath: photoPath,
       );
       _draftSaveErrorShown = false;
       return true;
-    } on Exception {
+    } catch (_) {
       if (mounted && !_draftSaveErrorShown) {
         _draftSaveErrorShown = true;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -582,15 +508,21 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
       );
     } on PlatformException catch (e) {
       pesanError = pesanGagalAmbilFoto(e.code, source);
-    } on Exception {
+    } catch (_) {
       pesanError = pesanGagalAmbilFoto('', source);
     }
     if (!mounted) return;
     if (hasil != null) {
       try {
-        hasil = XFile((await _persistDraftPhoto(hasil)).path);
+        final persisted = await _draftStorage.persistDraftPhoto(
+          hasil,
+          forceNewFile: true,
+          previousPhotoPath: _foto?.path,
+          photoRevision: _photoRevision,
+        );
+        hasil = XFile(persisted.path);
         await FileImage(File(hasil.path)).evict();
-      } on Exception {
+      } catch (_) {
         pesanError =
             'Foto dipilih, tetapi salinan draf tidak dapat disimpan. '
             'Foto tetap bisa dikirim selama form ini terbuka.';
@@ -605,6 +537,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
         _foto = hasil;
         _photoRevision++;
         _fotoRef = null; // foto baru harus diunggah ulang
+        _kirimGagal = false;
       }
     });
     if (hasil != null) {
@@ -645,8 +578,9 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
       result = await ai.analyzePhoto(
         bytes,
         currentDescription: descriptionAtRequest,
+        availableCategories: _kategoriList,
       );
-    } on Exception {
+    } catch (_) {
       analysisError =
           'Foto belum tervalidasi AI. Pastikan gambar jelas dan menunjukkan fasilitas kampus.';
     }
@@ -798,10 +732,9 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
 
       _draftSaveTimer?.cancel();
       try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.remove(_draftKey);
-        await _deleteDraftPhoto();
-      } on Exception {
+        await _draftStorage.clearDraftPrefs();
+        await _draftStorage.deleteDraftPhoto(currentPhotoPath: _foto?.path);
+      } catch (_) {
         messenger.showSnackBar(
           const SnackBar(
             content: Text(
@@ -855,9 +788,27 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   }
 
   Future<void> _simpanKeAntreanOffline() async {
+    if (_mengirim) return;
+    FocusScope.of(context).unfocus();
     final foto = _foto;
     final kategori = _kategoriTerpilih;
-    if (foto == null || kategori == null) return;
+    if (!_formKey.currentState!.validate() ||
+        foto == null ||
+        kategori == null) {
+      setState(() => _autovalidateMode = AutovalidateMode.onUserInteraction);
+      return;
+    }
+    if (_fotoSesuai == false) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _catatanAnalisisFoto ??
+                'Foto tidak terlihat relevan atau cukup jelas. Ambil ulang foto fasilitas yang rusak.',
+          ),
+        ),
+      );
+      return;
+    }
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     await _saveDraftNow();
@@ -868,13 +819,13 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
       deskripsi: _deskripsi.text.trim(),
       fotoPath: foto.path,
       aiSuggestedPriority: prioritasUntukDikirim(_saran, kategori.id),
+      uploadedPhotoRef: _fotoRef,
       createdAt: DateTime.now(),
     );
     await const OfflineReportQueue().enqueue(widget.user.uid, item);
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_draftKey);
-    } on Exception {
+      await _draftStorage.clearDraftPrefs();
+    } catch (_) {
       // Draf tetap aman jika gagal dihapus.
     }
     if (!mounted) return;
@@ -972,7 +923,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                             icon: Icons.place_outlined,
                             title: 'Lokasi',
                           ),
-                          _LocationCard(
+                          CreateReportLocationCard(
                             location: widget.location,
                             // maybePop agar tetap lewat konfirmasi di _onPop.
                             onChange: () => Navigator.of(context).maybePop(),
@@ -1000,7 +951,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                               _catatanAnalisisFoto != null ||
                               _fotoSesuai == false) ...[
                             const SizedBox(height: AppSpacing.sm),
-                            _PhotoAnalysisNotice(
+                            PhotoAnalysisNotice(
                               analyzing: _menganalisisFoto,
                               photoSuitable: _fotoSesuai,
                               note: _catatanAnalisisFoto,
@@ -1016,6 +967,11 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                             controller: _deskripsi,
                             focusNode: _deskripsiFocus,
                             readOnly: _mengirim,
+                            onChanged: (_) {
+                              if (_kirimGagal) {
+                                setState(() => _kirimGagal = false);
+                              }
+                            },
                             validator: validasiDeskripsi,
                             keyboardType: TextInputType.multiline,
                             textInputAction: TextInputAction.done,
@@ -1064,7 +1020,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                             ),
                           if (_activeDuplicate case final duplicate?) ...[
                             const SizedBox(height: AppSpacing.md),
-                            _ActiveDuplicateCard(
+                            ActiveDuplicateCard(
                               duplicate: duplicate,
                               currentUserUid: widget.user.uid,
                               supporting: _supportingDuplicate,
@@ -1108,125 +1064,6 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Kartu ringkas ruangan yang dilaporkan + tombol "Ubah".
-class _LocationCard extends StatelessWidget {
-  const _LocationCard({required this.location, required this.onChange});
-
-  final CampusLocation location;
-  final VoidCallback onChange;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: ListTile(
-        leading: const Icon(
-          Icons.meeting_room_outlined,
-          color: AppColors.primary,
-        ),
-        title: Text(location.namaRuangan),
-        subtitle: Text(
-          '${location.namaGedung} · ${location.kodeRuangan} · '
-          'Lantai ${location.lantai}',
-        ),
-        trailing: TextButton(onPressed: onChange, child: const Text('Ubah')),
-      ),
-    );
-  }
-}
-
-class _PhotoAnalysisNotice extends StatelessWidget {
-  const _PhotoAnalysisNotice({
-    required this.analyzing,
-    required this.photoSuitable,
-    required this.note,
-  });
-
-  final bool analyzing;
-  final bool? photoSuitable;
-  final String? note;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (analyzing)
-          const SizedBox.square(
-            dimension: 16,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          )
-        else
-          Icon(
-            photoSuitable == false
-                ? Icons.warning_amber_rounded
-                : Icons.auto_awesome_outlined,
-            size: 18,
-          ),
-        const SizedBox(width: AppSpacing.sm),
-        Expanded(
-          child: Text(
-            analyzing
-                ? 'AI sedang menyusun draf dan memeriksa foto…'
-                : note ??
-                      'Foto belum dapat divalidasi AI. Pastikan gambar jelas dan menunjukkan fasilitas kampus.',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _ActiveDuplicateCard extends StatelessWidget {
-  const _ActiveDuplicateCard({
-    required this.duplicate,
-    required this.currentUserUid,
-    required this.supporting,
-    required this.onSupport,
-  });
-
-  final Report duplicate;
-  final String currentUserUid;
-  final bool supporting;
-  final VoidCallback onSupport;
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    return Card(
-      color: AppColors.secondaryContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Kerusakan ini sudah memiliki tiket aktif',
-              style: textTheme.titleSmall,
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              '${duplicate.ticketNumber} · ${duplicate.status.label}',
-              style: textTheme.bodySmall,
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            if (duplicate.supporterUids.contains(currentUserUid))
-              const Text('Anda sudah tercatat sebagai pendukung.')
-            else
-              FilledButton.icon(
-                onPressed: supporting ? null : onSupport,
-                icon: const Icon(Icons.add),
-                label: Text(
-                  supporting ? 'Menambahkan dukungan…' : '+1 Dukung tanpa foto',
-                ),
-              ),
-          ],
         ),
       ),
     );

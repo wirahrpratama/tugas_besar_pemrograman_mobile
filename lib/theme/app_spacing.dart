@@ -19,14 +19,18 @@ abstract final class AppSpacing {
   static const EdgeInsets paddingAllXl = EdgeInsets.all(xl);
 
   /// Padding horizontal standar konten layar.
-  static const EdgeInsets paddingHorizontalLg =
-      EdgeInsets.symmetric(horizontal: lg);
-  static const EdgeInsets paddingHorizontalXl =
-      EdgeInsets.symmetric(horizontal: xl);
+  static const EdgeInsets paddingHorizontalLg = EdgeInsets.symmetric(
+    horizontal: lg,
+  );
+  static const EdgeInsets paddingHorizontalXl = EdgeInsets.symmetric(
+    horizontal: xl,
+  );
 
   /// Padding vertikal standar.
-  static const EdgeInsets paddingVerticalLg =
-      EdgeInsets.symmetric(vertical: lg);
-  static const EdgeInsets paddingVerticalXl =
-      EdgeInsets.symmetric(vertical: xl);
+  static const EdgeInsets paddingVerticalLg = EdgeInsets.symmetric(
+    vertical: lg,
+  );
+  static const EdgeInsets paddingVerticalXl = EdgeInsets.symmetric(
+    vertical: xl,
+  );
 }

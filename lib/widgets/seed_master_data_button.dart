@@ -31,6 +31,7 @@ class _SeedMasterDataButtonState extends State<SeedMasterDataButton> {
   bool _loading = false;
 
   Future<void> _seed() async {
+    if (_loading) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(

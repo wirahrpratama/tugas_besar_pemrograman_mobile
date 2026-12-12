@@ -1,13 +1,74 @@
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import '../models/report_models.dart';
+import '../theme/app_colors.dart';
+import '../utils/date_formatting.dart';
 
 /// Pembuat dan pencetak dokumen PDF rekap laporan untuk Dashboard Admin.
 abstract final class ReportPdfExporter {
+  static const int maxExportRows = 1000;
+  static const int maxPdfPages = 100;
+
+  static Future<(pw.Font, pw.Font)>? _loadedFontsFuture;
+
+  static Future<(pw.Font, pw.Font)?> _loadBundledFonts() async {
+    try {
+      final existing = _loadedFontsFuture;
+      if (existing != null) {
+        return await existing;
+      }
+      final loader = () async {
+        final regularData = await rootBundle.load(
+          'assets/fonts/Roboto-Regular.ttf',
+        );
+        final boldData = await rootBundle.load('assets/fonts/Roboto-Bold.ttf');
+        return (pw.Font.ttf(regularData), pw.Font.ttf(boldData));
+      }();
+      _loadedFontsFuture = loader;
+      return await loader;
+    } catch (_) {
+      _loadedFontsFuture = null;
+      return null;
+    }
+  }
+
+  /// Menyiapkan teks agar aman pada font Roboto Unicode ataupun fallback Helvetica WinAnsi.
+  static String _sanitizeForPdf(String input, {required bool unicodeFont}) {
+    var normalized = input
+        .replaceAll('—', '-')
+        .replaceAll('–', '-')
+        .replaceAll('•', '*')
+        .replaceAll('…', '...')
+        .replaceAll('“', '"')
+        .replaceAll('”', '"')
+        .replaceAll('‘', "'")
+        .replaceAll('’', "'");
+    if (unicodeFont) {
+      // Hapus rune non-BMP (seperti emoji penuh) yang tidak ada di Roboto TTF.
+      final buffer = StringBuffer();
+      for (final rune in normalized.runes) {
+        if (rune <= 0xFFFF && (rune >= 0x20 || rune == 0x0A || rune == 0x09)) {
+          buffer.writeCharCode(rune);
+        }
+      }
+      return buffer.toString().trim();
+    }
+    final winAnsiSafe = StringBuffer();
+    for (final rune in normalized.runes) {
+      if (rune == 0x0A || rune == 0x09 || (rune >= 0x20 && rune <= 0xFF)) {
+        winAnsiSafe.writeCharCode(rune);
+      } else {
+        winAnsiSafe.write('?');
+      }
+    }
+    return winAnsiSafe.toString().trim();
+  }
+
   static Future<Uint8List> buildReportSummaryPdf({
     required List<Report> reports,
     required String adminName,
@@ -25,9 +86,7 @@ abstract final class ReportPdfExporter {
         .toList();
     final slaEvaluated = resolved.where((r) => r.slaDeadline != null).toList();
     final onTime = slaEvaluated
-        .where(
-          (r) => !(r.resolvedAt ?? r.updatedAt)!.isAfter(r.slaDeadline!),
-        )
+        .where((r) => !(r.resolvedAt ?? r.updatedAt)!.isAfter(r.slaDeadline!))
         .length;
     final slaText = slaEvaluated.isEmpty
         ? 'Belum ada data'
@@ -36,7 +95,9 @@ abstract final class ReportPdfExporter {
     final repairHours = resolved
         .map(
           (r) =>
-              (r.resolvedAt ?? r.updatedAt)!.difference(r.createdAt!).inMinutes /
+              (r.resolvedAt ?? r.updatedAt)!
+                  .difference(r.createdAt!)
+                  .inMinutes /
               60,
         )
         .where((h) => h >= 0)
@@ -45,10 +106,29 @@ abstract final class ReportPdfExporter {
         ? 'Belum ada data'
         : '${(repairHours.reduce((a, b) => a + b) / repairHours.length).toStringAsFixed(1)} jam';
 
-    final doc = pw.Document();
+    final bundledFonts = await _loadBundledFonts();
+    final hasUnicodeFont = bundledFonts != null;
+    final theme = bundledFonts != null
+        ? pw.ThemeData.withFont(base: bundledFonts.$1, bold: bundledFonts.$2)
+        : pw.ThemeData.base();
+
+    final truncated = reports.length > maxExportRows;
+    final displayedReports = truncated
+        ? reports.take(maxExportRows).toList()
+        : reports;
+    final safeAdminName = _sanitizeForPdf(
+      adminName,
+      unicodeFont: hasUnicodeFont,
+    );
+    final safeFilter = filterDescription == null
+        ? null
+        : _sanitizeForPdf(filterDescription, unicodeFont: hasUnicodeFont);
+
+    final doc = pw.Document(theme: theme);
     doc.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
+        maxPages: maxPdfPages,
         margin: const pw.EdgeInsets.all(28),
         build: (context) => [
           pw.Text(
@@ -56,18 +136,19 @@ abstract final class ReportPdfExporter {
             style: pw.TextStyle(
               fontSize: 16,
               fontWeight: pw.FontWeight.bold,
-              color: PdfColor.fromInt(0xFF0B6330),
+              color: PdfColor.fromInt(AppColors.primaryDark.toARGB32()),
             ),
           ),
           pw.SizedBox(height: 4),
           pw.Text(
-            'Dicetak oleh: $adminName | ${_formatDateTime(now)}',
+            'Dicetak oleh: ${safeAdminName.isEmpty ? 'Admin' : safeAdminName} | '
+            '${formatDateTimeShort(now)}',
             style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700),
           ),
-          if (filterDescription != null && filterDescription.isNotEmpty) ...[
+          if (safeFilter != null && safeFilter.isNotEmpty) ...[
             pw.SizedBox(height: 2),
             pw.Text(
-              'Filter: $filterDescription',
+              'Filter: $safeFilter',
               style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700),
             ),
           ],
@@ -75,8 +156,10 @@ abstract final class ReportPdfExporter {
           pw.Container(
             padding: const pw.EdgeInsets.all(10),
             decoration: pw.BoxDecoration(
-              color: PdfColor.fromInt(0xFFF0FDF4),
-              border: pw.Border.all(color: PdfColor.fromInt(0xFFBBF7D0)),
+              color: PdfColor.fromInt(AppColors.highlight.toARGB32()),
+              border: pw.Border.all(
+                color: PdfColor.fromInt(AppColors.highlightBorder.toARGB32()),
+              ),
               borderRadius: pw.BorderRadius.circular(6),
             ),
             child: pw.Row(
@@ -89,8 +172,16 @@ abstract final class ReportPdfExporter {
               ],
             ),
           ),
+          if (truncated) ...[
+            pw.SizedBox(height: 8),
+            pw.Text(
+              'Catatan: Menampilkan $maxExportRows dari ${reports.length} '
+              'tiket pertama agar dokumen tetap ringkas.',
+              style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
+            ),
+          ],
           pw.SizedBox(height: 16),
-          if (reports.isEmpty)
+          if (displayedReports.isEmpty)
             pw.Text(
               'Tidak ada tiket pada filter saat ini.',
               style: const pw.TextStyle(fontSize: 11),
@@ -103,7 +194,7 @@ abstract final class ReportPdfExporter {
                 color: PdfColors.white,
               ),
               headerDecoration: pw.BoxDecoration(
-                color: PdfColor.fromInt(0xFF108A43),
+                color: PdfColor.fromInt(AppColors.primary.toARGB32()),
               ),
               cellStyle: const pw.TextStyle(fontSize: 8.5),
               cellPadding: const pw.EdgeInsets.symmetric(
@@ -119,16 +210,28 @@ abstract final class ReportPdfExporter {
                 'Teknisi',
               ],
               data: [
-                for (final r in reports)
+                for (final r in displayedReports)
                   [
-                    r.ticketNumber.isEmpty ? r.id : r.ticketNumber,
-                    r.namaObjek,
-                    '${r.namaRuangan}, ${r.namaGedung}',
-                    r.prioritas,
-                    r.status.label,
-                    (r.assignedTeknisiNama ?? '').trim().isEmpty
-                        ? '-'
-                        : r.assignedTeknisiNama!,
+                    _sanitizeForPdf(
+                      r.ticketNumber.isEmpty ? r.id : r.ticketNumber,
+                      unicodeFont: hasUnicodeFont,
+                    ),
+                    _sanitizeForPdf(r.namaObjek, unicodeFont: hasUnicodeFont),
+                    _sanitizeForPdf(
+                      '${r.namaRuangan}, ${r.namaGedung}',
+                      unicodeFont: hasUnicodeFont,
+                    ),
+                    _sanitizeForPdf(r.prioritas, unicodeFont: hasUnicodeFont),
+                    _sanitizeForPdf(
+                      r.status.label,
+                      unicodeFont: hasUnicodeFont,
+                    ),
+                    _sanitizeForPdf(
+                      (r.assignedTeknisiNama ?? '').trim().isEmpty
+                          ? '-'
+                          : r.assignedTeknisiNama!,
+                      unicodeFont: hasUnicodeFont,
+                    ),
                   ],
               ],
             ),
@@ -169,13 +272,5 @@ abstract final class ReportPdfExporter {
         ),
       ],
     );
-  }
-
-  static String _formatDateTime(DateTime dt) {
-    final d = dt.day.toString().padLeft(2, '0');
-    final m = dt.month.toString().padLeft(2, '0');
-    final h = dt.hour.toString().padLeft(2, '0');
-    final min = dt.minute.toString().padLeft(2, '0');
-    return '$d/$m/${dt.year} $h:$min';
   }
 }

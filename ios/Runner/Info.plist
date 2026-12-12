@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Sifasilitas</string>
+	<string>SiFasilitas</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -28,6 +28,8 @@
 	<string>SiFasilitas memerlukan akses kamera untuk memindai QR Code ruangan dan memotret kerusakan fasilitas.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>SiFasilitas memerlukan akses galeri foto agar Anda dapat melampirkan foto kerusakan fasilitas pada laporan.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>SiFasilitas memerlukan izin untuk menyimpan stiker QR ruangan atau gambar laporan ke galeri foto Anda.</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

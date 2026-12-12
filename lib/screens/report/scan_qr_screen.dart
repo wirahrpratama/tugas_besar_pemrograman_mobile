@@ -10,6 +10,7 @@ import '../../services/report_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
+import '../../utils/error_messages.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_top_bar.dart';
 import 'create_report_screen.dart';
@@ -133,7 +134,7 @@ class _ScanQrScreenState extends State<ScanQrScreen>
       if (location == null) {
         errorMessage = 'QR tidak dikenali sebagai ruangan kampus.';
       }
-    } on Exception {
+    } catch (_) {
       // Jaringan putus, izin Firestore ditolak, dsb. Jangan tampilkan detail
       // teknis ke pengguna.
       errorMessage =
@@ -443,7 +444,7 @@ class _QrScannerHint extends StatelessWidget {
 }
 
 /// Panel bawah setelah QR cocok dengan ruangan kampus.
-class _LocationPanel extends StatelessWidget {
+class _LocationPanel extends StatefulWidget {
   const _LocationPanel({
     required this.location,
     required this.user,
@@ -457,117 +458,185 @@ class _LocationPanel extends StatelessWidget {
   final VoidCallback onScanAgain;
 
   @override
+  State<_LocationPanel> createState() => _LocationPanelState();
+}
+
+class _LocationPanelState extends State<_LocationPanel> {
+  ReportRepository? _repository;
+  Stream<List<Report>>? _activeReportsStream;
+  String? _locationId;
+  final Set<String> _supportingIds = <String>{};
+
+  void _syncStream({bool force = false}) {
+    final repo = context.read<ReportRepository>();
+    if (!force &&
+        identical(repo, _repository) &&
+        _locationId == widget.location.id &&
+        _activeReportsStream != null) {
+      return;
+    }
+    _repository = repo;
+    _locationId = widget.location.id;
+    _activeReportsStream = repo.watchActiveReportsForLocation(
+      widget.location.id,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncStream();
+  }
+
+  @override
+  void didUpdateWidget(covariant _LocationPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.location.id != widget.location.id) {
+      _syncStream(force: true);
+    }
+  }
+
+  Future<void> _supportReport(Report report) async {
+    if (_supportingIds.contains(report.id)) return;
+    setState(() => _supportingIds.add(report.id));
+    final service = context.read<ReportService>();
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await service.addSupport(reportId: report.id, reporter: widget.user);
+      if (!mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Dukungan Anda berhasil ditambahkan.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            friendlyErrorMessage(
+              error,
+              fallback: 'Dukungan gagal ditambahkan.',
+            ),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _supportingIds.remove(report.id));
+      }
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
+    final location = widget.location;
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.65;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Icon(Icons.meeting_room_outlined, color: AppColors.primary),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Text(location.namaRuangan, style: textTheme.titleMedium),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        Text(
-          '${location.kodeRuangan} · ${location.namaGedung} · '
-          'Lantai ${location.lantai}',
-          style: textTheme.bodyMedium?.copyWith(color: AppColors.muted),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        StreamBuilder<List<Report>>(
-          stream: context
-              .read<ReportRepository>()
-              .watchActiveReportsForLocation(location.id),
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return const Text('Status kerusakan ruangan belum dapat dimuat.');
-            }
-            final reports = snapshot.data ?? const <Report>[];
-            if (reports.isEmpty) return const SizedBox.shrink();
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            Row(
               children: [
-                Text(
-                  'Kondisi ruangan · ${reports.length} tiket aktif',
-                  style: textTheme.titleSmall,
+                const Icon(
+                  Icons.meeting_room_outlined,
+                  color: AppColors.primary,
                 ),
-                const SizedBox(height: AppSpacing.xs),
-                SizedBox(
-                  height: reports.length > 2 ? 112 : reports.length * 56,
-                  child: ListView.builder(
-                    itemCount: reports.length,
-                    itemBuilder: (context, index) {
-                      final report = reports[index];
-                      final alreadySupported = report.supporterUids.contains(
-                        user.uid,
-                      );
-                      return ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          '${report.namaObjek} · ${report.status.label}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          '${report.ticketNumber} · ${report.upvotesCount} dukungan',
-                        ),
-                        trailing: alreadySupported
-                            ? const Icon(Icons.check_circle_outline)
-                            : IconButton(
-                                tooltip: '+1 dukung',
-                                icon: const Icon(Icons.add_circle_outline),
-                                onPressed: () async {
-                                  try {
-                                    await context
-                                        .read<ReportService>()
-                                        .addSupport(
-                                          reportId: report.id,
-                                          reporter: user,
-                                        );
-                                    if (!context.mounted) return;
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'Dukungan Anda berhasil ditambahkan.',
-                                        ),
-                                      ),
-                                    );
-                                  } catch (error) {
-                                    if (!context.mounted) return;
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          'Dukungan gagal ditambahkan: $error',
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                },
-                              ),
-                      );
-                    },
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Text(
+                    location.namaRuangan,
+                    style: textTheme.titleMedium,
                   ),
                 ),
               ],
-            );
-          },
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              '${location.kodeRuangan} · ${location.namaGedung} · '
+              'Lantai ${location.lantai}',
+              style: textTheme.bodyMedium?.copyWith(color: AppColors.muted),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            StreamBuilder<List<Report>>(
+              stream: _activeReportsStream,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return const Text(
+                    'Status kerusakan ruangan belum dapat dimuat.',
+                  );
+                }
+                final reports = snapshot.data ?? const <Report>[];
+                if (reports.isEmpty) return const SizedBox.shrink();
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Kondisi ruangan · ${reports.length} tiket aktif',
+                      style: textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    SizedBox(
+                      height: reports.length > 2 ? 112 : reports.length * 56,
+                      child: ListView.builder(
+                        itemCount: reports.length,
+                        itemBuilder: (context, index) {
+                          final report = reports[index];
+                          final alreadySupported = report.supporterUids
+                              .contains(widget.user.uid);
+                          final busy = _supportingIds.contains(report.id);
+                          return ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              '${report.namaObjek} · ${report.status.label}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              '${report.ticketNumber} · ${report.upvotesCount} dukungan',
+                            ),
+                            trailing: alreadySupported
+                                ? const Icon(Icons.check_circle_outline)
+                                : IconButton(
+                                    tooltip: '+1 dukung',
+                                    icon: busy
+                                        ? const SizedBox.square(
+                                            dimension: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : const Icon(Icons.add_circle_outline),
+                                    onPressed: busy
+                                        ? null
+                                        : () => _supportReport(report),
+                                  ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            AppButton(
+              label: 'Lanjut buat laporan',
+              onPressed: widget.onContinue,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            AppButton(
+              variant: AppButtonVariant.outline,
+              icon: Icons.qr_code_scanner,
+              label: 'Pindai lagi',
+              onPressed: widget.onScanAgain,
+            ),
+          ],
         ),
-        const SizedBox(height: AppSpacing.lg),
-        AppButton(label: 'Lanjut buat laporan', onPressed: onContinue),
-        const SizedBox(height: AppSpacing.sm),
-        AppButton(
-          variant: AppButtonVariant.outline,
-          icon: Icons.qr_code_scanner,
-          label: 'Pindai lagi',
-          onPressed: onScanAgain,
-        ),
-      ],
+      ),
     );
   }
 }

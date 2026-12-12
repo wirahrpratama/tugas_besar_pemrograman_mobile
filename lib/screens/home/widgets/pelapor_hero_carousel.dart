@@ -67,8 +67,10 @@ class PelaporHeroCarousel extends StatelessWidget {
       ),
     ];
 
-    final textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.35);
-    final cardHeight = 184 + (textScale - 1.0) * 64;
+    final textScale = MediaQuery.textScalerOf(
+      context,
+    ).scale(1.0).clamp(1.0, 1.35);
+    final cardHeight = 194 + (textScale - 1.0) * 70;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -99,7 +101,10 @@ class PelaporHeroCarousel extends StatelessWidget {
                     curve: Curves.easeOut,
                   ),
                   child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.xs),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.sm,
+                      vertical: AppSpacing.md,
+                    ),
                     child: AnimatedContainer(
                       key: ValueKey('hero-carousel-dot-$index'),
                       duration: const Duration(milliseconds: 200),
@@ -239,7 +244,7 @@ class _HeroBannerCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                         style: FilledButton.styleFrom(
-                          minimumSize: const Size(0, 38),
+                          minimumSize: const Size(0, 44),
                           padding: const EdgeInsets.symmetric(
                             horizontal: AppSpacing.xs,
                           ),
@@ -260,7 +265,7 @@ class _HeroBannerCard extends StatelessWidget {
                         style: OutlinedButton.styleFrom(
                           foregroundColor: AppColors.surface,
                           side: const BorderSide(color: AppColors.surface),
-                          minimumSize: const Size(0, 38),
+                          minimumSize: const Size(0, 44),
                           padding: const EdgeInsets.symmetric(
                             horizontal: AppSpacing.xs,
                           ),

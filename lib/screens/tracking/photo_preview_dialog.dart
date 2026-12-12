@@ -20,6 +20,97 @@ void showTrackingPhotoPreview(
   );
 }
 
+/// Menampilkan foto laporan secara utuh (`BoxFit.contain`) yang dapat diketuk
+/// untuk membuka dialog pratinjau penuh beserta kontrol zoom.
+class ExpandableReportPhoto extends StatelessWidget {
+  const ExpandableReportPhoto({
+    super.key,
+    required this.ref,
+    required this.title,
+    this.height = 200,
+    this.borderRadius,
+  });
+
+  final String ref;
+  final String title;
+  final double height;
+  final BorderRadius? borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = borderRadius ?? BorderRadius.circular(AppRadius.md);
+    final theme = Theme.of(context);
+    return Semantics(
+      button: true,
+      label: '$title. Ketuk untuk melihat foto utuh dan memperbesar',
+      child: Material(
+        color: AppColors.surfaceVariant,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () =>
+              showTrackingPhotoPreview(context, title: title, ref: ref),
+          borderRadius: radius,
+          child: Container(
+            width: double.infinity,
+            height: height,
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ReportPhoto(
+                  ref: ref,
+                  fit: BoxFit.contain,
+                  width: double.infinity,
+                  height: height,
+                  borderRadius: radius,
+                ),
+                Positioned(
+                  right: AppSpacing.sm,
+                  bottom: AppSpacing.sm,
+                  child: IgnorePointer(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                        vertical: AppSpacing.xs,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.ink.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.zoom_in_rounded,
+                            size: 14,
+                            color: AppColors.surface,
+                          ),
+                          const SizedBox(width: AppSpacing.xs),
+                          Text(
+                            'Lihat utuh',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: AppColors.surface,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class TrackingPhotoPreviewDialog extends StatefulWidget {
   const TrackingPhotoPreviewDialog({
     super.key,
@@ -61,9 +152,10 @@ class _TrackingPhotoPreviewDialogState
   }
 
   void _onTransformChanged() {
-    final nextScale = _transformationController.value
-        .getMaxScaleOnAxis()
-        .clamp(_minScale, _maxScale);
+    final nextScale = _transformationController.value.getMaxScaleOnAxis().clamp(
+      _minScale,
+      _maxScale,
+    );
     if ((nextScale - _currentScale).abs() > 0.01 && mounted) {
       setState(() => _currentScale = nextScale);
     }
@@ -192,7 +284,9 @@ class _TrackingPhotoPreviewDialogState
                   icon: const Icon(Icons.zoom_out_rounded),
                 ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                  ),
                   child: Text(
                     '${(_currentScale * 100).round()}%',
                     style: theme.textTheme.labelMedium?.copyWith(

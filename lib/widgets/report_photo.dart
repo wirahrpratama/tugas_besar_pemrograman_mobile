@@ -102,8 +102,36 @@ class _ReportPhotoState extends State<ReportPhoto> {
           height: widget.height,
           color: AppColors.surfaceVariant,
           alignment: Alignment.center,
-          child: const Icon(Icons.broken_image_outlined, color: AppColors.muted),
+          child: const Icon(
+            Icons.broken_image_outlined,
+            color: AppColors.muted,
+          ),
         );
+  }
+
+  (int? cacheWidth, int? cacheHeight) _resolveCacheDimensions(
+    BuildContext context,
+  ) {
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final rawCacheWidth =
+        (widget.width != null && widget.width!.isFinite && widget.width! > 0)
+        ? (widget.width! * dpr).round().clamp(1, 2048)
+        : null;
+    final rawCacheHeight =
+        (widget.height != null && widget.height!.isFinite && widget.height! > 0)
+        ? (widget.height! * dpr).round().clamp(1, 2048)
+        : null;
+
+    if (rawCacheWidth != null && rawCacheHeight != null) {
+      if (widget.fit == BoxFit.fill) {
+        return (rawCacheWidth, rawCacheHeight);
+      }
+      if (rawCacheWidth >= rawCacheHeight) {
+        return (rawCacheWidth, null);
+      }
+      return (null, rawCacheHeight);
+    }
+    return (rawCacheWidth, rawCacheHeight);
   }
 
   @override
@@ -113,17 +141,23 @@ class _ReportPhotoState extends State<ReportPhoto> {
       return _wrapClip(_buildError());
     }
 
+    final (cacheWidth, cacheHeight) = _resolveCacheDimensions(context);
+
     if (!PhotoStore.isPhotoRef(trimmed)) {
       final uri = Uri.tryParse(trimmed);
-      final isHttp = uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
+      final isHttp =
+          uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
       if (!isHttp) {
         return _wrapClip(_buildError());
       }
+
       return _wrapClip(
         Image.network(
           trimmed,
           width: widget.width,
           height: widget.height,
+          cacheWidth: cacheWidth,
+          cacheHeight: cacheHeight,
           fit: widget.fit,
           loadingBuilder: (context, child, progress) {
             if (progress == null) return child;
@@ -149,6 +183,8 @@ class _ReportPhotoState extends State<ReportPhoto> {
             bytes,
             width: widget.width,
             height: widget.height,
+            cacheWidth: cacheWidth,
+            cacheHeight: cacheHeight,
             fit: widget.fit,
             errorBuilder: (_, __, ___) => _buildError(),
           );

@@ -35,13 +35,27 @@ abstract class PhotoStore {
   }
 
   /// Mengompres dan menyimpan [file], mengembalikan referensi `"photo:{photoId}"`.
-  Future<String> uploadPhoto(File file);
+  Future<String> uploadPhoto(
+    File file, {
+    String scope = 'report',
+    String? reportId,
+  });
+
+  /// Mengunggah byte JPEG terkompres (< 200 KB) secara langsung tanpa kompresi ulang.
+  Future<String> uploadCompressedBytes(
+    Uint8List bytes, {
+    String scope = 'report',
+    String? reportId,
+  });
 
   /// Mengambil byte gambar dari referensi `"photo:{photoId}"`.
   Future<Uint8List> loadPhoto(String ref);
 
   /// Mengompres foto untuk analisis AI tanpa mengunggahnya ke Firestore.
   Future<Uint8List> compressForAnalysis(File file);
+
+  /// Membersihkan cache memori agar foto tidak bocor antar sesi akun.
+  void clearCache();
 }
 
 /// Implementasi [PhotoStore] yang menyimpan gambar terkompresi sebagai base64
@@ -74,23 +88,64 @@ class FirestorePhotoStore implements PhotoStore {
   FirebaseFirestore get _db => _dbOverride ?? FirebaseFirestore.instance;
   FirebaseAuth get _auth => _authOverride ?? FirebaseAuth.instance;
 
+  @override
   void clearCache() => _cache.clear();
 
-  @override
-  Future<String> uploadPhoto(File file) async {
+  String _requireSignedInUid() {
     final uid = _auth.currentUser?.uid;
     if (uid == null || uid.isEmpty) {
       throw StateError(
         '401 Unauthorized: Pengguna harus login sebelum mengunggah foto.',
       );
     }
+    return uid;
+  }
 
+  @override
+  Future<String> uploadPhoto(
+    File file, {
+    String scope = 'report',
+    String? reportId,
+  }) async {
+    _requireSignedInUid();
     final bytes = await _compressUnderLimit(file);
+    return uploadCompressedBytes(bytes, scope: scope, reportId: reportId);
+  }
+
+  @override
+  Future<String> uploadCompressedBytes(
+    Uint8List bytes, {
+    String scope = 'report',
+    String? reportId,
+  }) async {
+    final uid = _requireSignedInUid();
+    if (bytes.isEmpty) {
+      throw StateError('Gagal memproses atau mengompres file foto.');
+    }
+    if (bytes.length >= PhotoStore.maxBytes) {
+      throw StateError(
+        'Ukuran foto setelah kompresi (${(bytes.length / 1024).ceil()} KB) '
+        'melebihi batas maksimal 200 KB.',
+      );
+    }
+
+    final normalizedScope = (scope == 'chat' || scope == 'avatar')
+        ? scope
+        : 'report';
+    final normalizedReportId = reportId?.trim();
+    if (normalizedScope == 'chat' &&
+        (normalizedReportId == null || normalizedReportId.isEmpty)) {
+      throw ArgumentError('reportId wajib diisi untuk foto chat.');
+    }
+
     final docRef = _db.collection('report_photos').doc();
     await docRef.set({
       'data_base64': base64Encode(bytes),
       'mime_type': 'image/jpeg',
       'owner_uid': uid,
+      'scope': normalizedScope,
+      if (normalizedReportId != null && normalizedReportId.isNotEmpty)
+        'report_id': normalizedReportId,
       'created_at': FieldValue.serverTimestamp(),
     });
 
@@ -145,17 +200,22 @@ class FirestorePhotoStore implements PhotoStore {
         : await _resolveTargetDimensions(file);
 
     Uint8List? best;
-    for (final quality in _qualitySteps) {
-      final result = await compressor(
-        file,
-        minWidth: dims.$1,
-        minHeight: dims.$2,
-        quality: quality,
-      );
-      if (result == null || result.isEmpty) continue;
-      best = result;
-      if (result.length < PhotoStore.maxBytes) {
-        return result;
+    const dimensionScales = <double>[1.0, 0.75, 0.55];
+    for (final scale in dimensionScales) {
+      final targetWidth = (dims.$1 * scale).round().clamp(1, dims.$1);
+      final targetHeight = (dims.$2 * scale).round().clamp(1, dims.$2);
+      for (final quality in _qualitySteps) {
+        final result = await compressor(
+          file,
+          minWidth: targetWidth,
+          minHeight: targetHeight,
+          quality: quality,
+        );
+        if (result == null || result.isEmpty) continue;
+        best = result;
+        if (result.length < PhotoStore.maxBytes) {
+          return result;
+        }
       }
     }
 

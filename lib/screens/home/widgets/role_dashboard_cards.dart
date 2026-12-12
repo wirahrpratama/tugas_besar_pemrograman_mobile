@@ -149,9 +149,7 @@ class RoleMetricCard extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: textTheme.labelSmall?.copyWith(
-                    color: AppColors.muted,
-                  ),
+                  style: textTheme.labelSmall?.copyWith(color: AppColors.muted),
                 ),
               ],
             ),

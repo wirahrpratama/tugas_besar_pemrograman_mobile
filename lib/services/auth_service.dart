@@ -1,7 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 
 import '../models/report_models.dart';
+import 'photo_store.dart';
 
 class AuthException implements Exception {
   final String message;
@@ -22,6 +24,10 @@ class AuthService {
   FirebaseAuth get _auth => _authOverride ?? FirebaseAuth.instance;
   FirebaseFirestore get _db => _dbOverride ?? FirebaseFirestore.instance;
 
+  /// Menandakan proses pembuatan akun + penulisan profil Firestore sedang berlangsung.
+  final ValueNotifier<bool> registering = ValueNotifier<bool>(false);
+  bool get isRegistering => registering.value;
+
   /// Sub-peran yang boleh mendaftar sendiri. Akun admin & teknisi dibuat oleh admin.
   static const pelaporSubRoles = ['mahasiswa', 'dosen', 'staf'];
 
@@ -35,7 +41,8 @@ class AuthService {
   Stream<AppUser?> watchAppUser(String uid) {
     return _userDoc(uid).snapshots().map((snap) {
       final data = snap.data();
-      return data == null ? null : AppUser.fromMap(snap.id, data);
+      if (data == null || data['deleted'] == true) return null;
+      return AppUser.fromMap(snap.id, data);
     });
   }
 
@@ -51,45 +58,50 @@ class AuthService {
     }
 
     final normalizedEmail = email.trim().toLowerCase();
-    final UserCredential credential;
+    registering.value = true;
     try {
-      credential = await _auth.createUserWithEmailAndPassword(
-        email: normalizedEmail,
-        password: password,
-      );
-    } on FirebaseAuthException catch (e) {
-      throw AuthException(_messageFor(e));
-    }
-
-    final user = credential.user!;
-    final profile = AppUser(
-      uid: user.uid,
-      nama: nama.trim(),
-      identityNumber: identityNumber.trim(),
-      email: normalizedEmail,
-      subRole: subRole,
-      role: UserRole.pelapor,
-    );
-
-    try {
-      await _userDoc(user.uid).set({
-        ...profile.toMap(),
-        'fcm_tokens': <String>[],
-        'created_at': FieldValue.serverTimestamp(),
-      });
-    } catch (_) {
-      // Hindari akun Auth tanpa profil Firestore.
+      final UserCredential credential;
       try {
-        await user.delete();
-      } catch (_) {}
-      throw const AuthException('Gagal menyimpan profil. Silakan coba lagi.');
-    }
+        credential = await _auth.createUserWithEmailAndPassword(
+          email: normalizedEmail,
+          password: password,
+        );
+      } on FirebaseAuthException catch (e) {
+        throw AuthException(_messageFor(e));
+      }
 
-    try {
-      await user.updateDisplayName(profile.nama);
-      await user.sendEmailVerification();
-    } on FirebaseAuthException {
-      // Email verifikasi bisa dikirim ulang dari layar verifikasi.
+      final user = credential.user!;
+      final profile = AppUser(
+        uid: user.uid,
+        nama: nama.trim(),
+        identityNumber: identityNumber.trim(),
+        email: normalizedEmail,
+        subRole: subRole,
+        role: UserRole.pelapor,
+      );
+
+      try {
+        await _userDoc(user.uid).set({
+          ...profile.toMap(),
+          'fcm_tokens': <String>[],
+          'created_at': FieldValue.serverTimestamp(),
+        });
+      } catch (_) {
+        // Hindari akun Auth tanpa profil Firestore.
+        try {
+          await user.delete();
+        } catch (_) {}
+        throw const AuthException('Gagal menyimpan profil. Silakan coba lagi.');
+      }
+
+      try {
+        await user.updateDisplayName(profile.nama);
+        await user.sendEmailVerification();
+      } on FirebaseAuthException {
+        // Email verifikasi bisa dikirim ulang dari layar verifikasi.
+      }
+    } finally {
+      registering.value = false;
     }
   }
 
@@ -109,10 +121,13 @@ class AuthService {
     }
   }
 
-  Future<void> signOut() => _auth.signOut();
+  Future<void> signOut() async {
+    FirestorePhotoStore.shared.clearCache();
+    await _auth.signOut();
+  }
 
-  /// Menghapus akun Firebase Auth milik pengguna yang sedang login setelah
-  /// verifikasi ulang kata sandi (Spark Plan / tanpa Cloud Functions).
+  /// Menghapus akun Firebase Auth dan profil Firestore milik pengguna yang sedang
+  /// login setelah verifikasi ulang kata sandi (Spark Plan / tanpa Cloud Functions).
   Future<void> deleteOwnAccount({required String currentPassword}) async {
     final user = _auth.currentUser;
     if (user == null) {
@@ -127,9 +142,28 @@ class AuthService {
         );
         await user.reauthenticateWithCredential(credential);
       }
+      try {
+        await _userDoc(user.uid).delete();
+      } on FirebaseException catch (e) {
+        if (e.code == 'permission-denied') {
+          // Fallback bila firestore.rules terbaru belum di-deploy:
+          // tandai profil terhapus agar tidak muncul di daftar admin.
+          await _userDoc(user.uid).update({
+            'deleted': true,
+            'deleted_at': FieldValue.serverTimestamp(),
+          });
+        } else {
+          rethrow;
+        }
+      }
       await user.delete();
+      FirestorePhotoStore.shared.clearCache();
     } on FirebaseAuthException catch (e) {
       throw AuthException(_messageFor(e));
+    } on FirebaseException catch (e) {
+      throw AuthException(
+        'Gagal menghapus data akun (${e.code}). Silakan coba lagi.',
+      );
     }
   }
 
@@ -205,7 +239,9 @@ class AuthService {
 
     final normalized = newEmail.trim().toLowerCase();
     if (normalized == currentEmail.toLowerCase()) {
-      throw const AuthException('Email baru harus berbeda dari email saat ini.');
+      throw const AuthException(
+        'Email baru harus berbeda dari email saat ini.',
+      );
     }
 
     try {
@@ -259,8 +295,10 @@ class AuthService {
       final data = snap.data();
       if (data == null) return false;
       final storedEmail = (data['email'] ?? '').toString().trim().toLowerCase();
-      final pendingEmail =
-          (data['pending_email'] ?? '').toString().trim().toLowerCase();
+      final pendingEmail = (data['pending_email'] ?? '')
+          .toString()
+          .trim()
+          .toLowerCase();
       if (storedEmail == authEmail && pendingEmail.isEmpty) {
         return false;
       }

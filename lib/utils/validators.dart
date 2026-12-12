@@ -3,6 +3,10 @@ class Validators {
   Validators._();
 
   static const allowedEmailDomains = ['usu.ac.id', 'students.usu.ac.id'];
+  static const bool requireCampusEmail = bool.fromEnvironment(
+    'REQUIRE_CAMPUS_EMAIL',
+    defaultValue: false,
+  );
   static const nimLength = 9;
   static const nipLength = 18;
   static const minPasswordLength = 8;
@@ -45,6 +49,10 @@ class Validators {
     }
     return null;
   }
+
+  /// Validator email registrasi (menghormati `REQUIRE_CAMPUS_EMAIL`).
+  static String? registrationEmail(String? value) =>
+      requireCampusEmail ? emailKampus(value) : email(value);
 
   static String identityLabel(String subRole) =>
       subRole == 'mahasiswa' ? 'NIM' : 'NIP';

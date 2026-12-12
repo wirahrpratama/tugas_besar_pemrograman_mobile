@@ -1,33 +1,196 @@
 rules_version = '2';
 
-// Firestore Security Rules SiFasilitas.
-// Skema mengikuti README.md, lib/models/report_models.dart, dan lib/services/*.
-// Prinsip: tolak semuanya secara default, lalu buka hanya yang dibutuhkan.
+// ===========================================================================
+// Assumed Data Model (SiFasilitas - Cloud Firestore)
+// ===========================================================================
+//
+// Collection: categories/{categoryId}
+//   - id: string (optional, must equal categoryId if present)
+//   - nama_objek: string (required, 1..150 chars)
+//   - prioritas_default: string (required, 'rendah'|'sedang'|'tinggi'|'darurat')
+//   - target_sla_jam: int (required, 1..720)
+//   - created_at: timestamp (optional, immutable on update)
+//   - updated_at: timestamp (optional)
+//
+// Collection: locations/{locationId}
+//   - id: string (optional, must equal locationId if present)
+//   - kode_ruangan: string (required, 1..150 chars)
+//   - nama_gedung: string (required, 1..150 chars)
+//   - nama_ruangan: string (required, 1..150 chars)
+//   - lantai: int (required, 0..200)
+//   - created_at: timestamp (optional, immutable on update)
+//   - updated_at: timestamp (optional)
+//
+// Collection: users/{uid}
+//   - nama: string (required, 3..100 chars)
+//   - identity_number: string (required on create 1..30 chars; immutable on update)
+//   - email: string (required, 3..254 chars, matches token email on create/change)
+//   - sub_role: string (required, 'mahasiswa'|'dosen'|'staf'|'admin'|'teknisi')
+//   - role: string (required, 'pelapor'|'admin'|'teknisi', paired with sub_role)
+//   - fcm_tokens: list (optional, max 20 entries)
+//   - created_at: timestamp (required on create == request.time, immutable)
+//   - photo_url: string|null (optional, max 2048 chars)
+//   - pending_email: string|null (optional, max 254 chars)
+//   - deleted: bool (optional, update-only soft-delete flag by pelapor)
+//   - deleted_at: timestamp|null (optional, == request.time when soft-deleted)
+//
+// Collection: report_photos/{photoId} (immutable, list disabled)
+//   - data_base64: string (required, 1..275000 chars)
+//   - mime_type: string (required, 'image/jpeg')
+//   - owner_uid: string (required, == request.auth.uid)
+//   - created_at: timestamp (required, == request.time)
+//   - scope: string (optional, 'report'|'chat'|'avatar', defaults to 'report')
+//   - report_id: string|null (required when scope == 'chat', max 128 chars)
+//
+// Collection: active_tickets/{locationId}_{categoryId}
+//   - report_id: string (required, 1..128 chars)
+//   - location_id: string (required, 1..128 chars)
+//   - category_id: string (required, 1..128 chars)
+//   - created_at: timestamp (required, == request.time)
+//
+// Collection: reports/{reportId} (no client delete)
+//   - ticket_number: string (required, 1..40 chars, immutable)
+//   - reporter_uid: string (required, 1..128 chars, == request.auth.uid, immutable)
+//   - reporter_name: string (required, 1..100 chars, immutable)
+//   - reporter_sub_role: string (required, 'mahasiswa'|'dosen'|'staf', immutable)
+//   - location_id: string (required, 1..128 chars, exists in locations, immutable)
+//   - kode_ruangan: string (required, 1..150 chars, immutable)
+//   - nama_gedung: string (required, 1..150 chars, immutable)
+//   - nama_ruangan: string (required, 1..150 chars, immutable)
+//   - category_id: string (required, 1..128 chars, exists in categories, immutable)
+//   - nama_objek: string (required, 1..150 chars, immutable)
+//   - prioritas: string (required, 'rendah'|'sedang'|'tinggi'|'darurat', immutable)
+//   - prioritas_rank: int (required, 1..4 matching prioritas, immutable)
+//   - target_sla_jam: int (required, 1..720, immutable)
+//   - deskripsi: string (required, 15..500 chars, immutable)
+//   - foto_sebelum_url: string (required, 1..2048 chars, immutable)
+//   - foto_sesudah_url: string|null (required null on create; 1..2048 chars on resolved)
+//   - status: string (required, state-machine validated)
+//   - assigned_teknisi_uid: string|null (null on create; valid teknisi on assigned)
+//   - assigned_teknisi_nama: string|null (null on create; matches teknisi nama)
+//   - upvotes_count: int (required, 1 on create, +1 on upvote)
+//   - supporter_uids: list (required, [reporter_uid] on create, size == upvotes_count <= 5000)
+//   - confirmed_by_reporter: bool (required, false on create)
+//   - created_at: timestamp (required, == request.time on create, immutable)
+//   - sla_deadline: timestamp (required, immutable)
+//   - updated_at: timestamp (required, == request.time on create & update)
+//   - resolved_at: timestamp|null (optional, == request.time when resolved)
+//   - cancelled_at: timestamp|null (optional, == request.time when cancelled)
+//
+// Subcollection: reports/{reportId}/supporters/{supporterUid} (create-once)
+//   - user_uid: string (required, == request.auth.uid)
+//   - nama: string (required, 1..100 chars)
+//   - created_at: timestamp (required, == request.time)
+//
+// Subcollection: reports/{reportId}/logs/{logId} (create-once audit trail)
+//   - actor_uid: string (required, == request.auth.uid)
+//   - actor_nama: string (required, 1..100 chars)
+//   - actor_role: string (required, == roleOf(request.auth.uid))
+//   - status_lama: string|null (required, null on initial log)
+//   - status_baru: string (required, matches getAfter(reportPath).status)
+//   - catatan: string (required, 0..500 chars; > 0 for rejected & confirmation)
+//   - created_at: timestamp (required, == request.time)
+//
+// Subcollection: reports/{reportId}/feedback/{reporterUid} (create-once)
+//   - reporter_uid: string (required, == reporterUid)
+//   - rating: int (required, 1..5)
+//   - comment: string (required, 0..500 chars)
+//   - created_at: timestamp (required, == request.time)
+//
+// Subcollection: reports/{reportId}/chat_reads/{readerUid}
+//   - read_at: timestamp (required, == request.time)
+//
+// Subcollection: reports/{reportId}/messages/{messageId} (create-once)
+//   - sender_uid: string (required, == request.auth.uid)
+//   - sender_name: string (required, == user.nama)
+//   - sender_role: string (required, == roleOf(request.auth.uid) in ['pelapor', 'admin'])
+//   - text: string (required, 0..2000 chars; > 0 if no photo_ref)
+//   - photo_ref: string (optional, 'photo:<photoId>' owned by sender)
+//   - created_at: timestamp (required, == request.time)
+// ===========================================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Default deny at root unless explicitly matched below.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
     // ---------------------------------------------------------------
-    // Fungsi bantu
+    // Helper Functions
     // ---------------------------------------------------------------
 
     function signedIn() {
       return request.auth != null;
     }
 
+    function isAuthenticated() {
+      return signedIn();
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !changedKeys().hasAny(fields);
+    }
+
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string
+          && request.resource.data[field].size() >= minLen
+          && request.resource.data[field].size() <= maxLen;
+    }
+
+    function isValidEmail(email) {
+      return email is string
+          && email.size() >= 3
+          && email.size() <= 254
+          && email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
     function userPath(uid) {
       return /databases/$(database)/documents/users/$(uid);
     }
 
-    // Role diambil dari dokumen users/{uid}, BUKAN dari data kiriman klien.
-    // Jika field role tidak ada, dianggap 'pelapor' (sama seperti AppUser.fromMap).
+    function reportDocPath(reportId) {
+      return /databases/$(database)/documents/reports/$(reportId);
+    }
+
+    // Authority is derived from users/{uid} (never request.resource.data).
     function roleOf(uid) {
       return get(userPath(uid)).data.get('role', 'pelapor');
     }
 
-    function hasRole(role) {
+    function isNotDeletedUser(uid) {
+      return get(userPath(uid)).data.get('deleted', false) != true;
+    }
+
+    function isVerifiedAccount() {
       return signedIn()
           && exists(userPath(request.auth.uid))
-          && roleOf(request.auth.uid) == role;
+          && isNotDeletedUser(request.auth.uid)
+          && (
+            roleOf(request.auth.uid) != 'pelapor'
+            || request.auth.token.get('email_verified', false) == true
+          );
+    }
+
+    function hasRole(role) {
+      return isVerifiedAccount() && roleOf(request.auth.uid) == role;
     }
 
     function isAdmin() {
@@ -38,33 +201,85 @@ service cloud.firestore {
       return hasRole('teknisi');
     }
 
-    function isOwner(uid) {
-      return signedIn() && request.auth.uid == uid;
-    }
-
-    // Pastikan uid yang akan ditugaskan memang akun berperan teknisi.
     function isValidTeknisi(uid) {
       return uid is string
           && uid.size() > 0
+          && uid.size() <= 128
           && exists(userPath(uid))
+          && isNotDeletedUser(uid)
           && roleOf(uid) == 'teknisi';
     }
 
+    // Chat is strictly between Admin and the original reporter / supporters.
+    function canAccessReportChat(reportId) {
+      return isVerifiedAccount()
+          && exists(reportDocPath(reportId))
+          && (
+            isAdmin()
+            || get(reportDocPath(reportId)).data.reporter_uid == request.auth.uid
+            || request.auth.uid in get(reportDocPath(reportId)).data.get('supporter_uids', [])
+          );
+    }
+
     // ---------------------------------------------------------------
-    // categories & locations: data master.
-    // Baca: semua pengguna yang login. Tulis: hanya admin (role dibaca dari
-    // users/{uid}), dipakai aksi manual "Isi Data Master" di dashboard admin
-    // (FirebaseSeeder). Data juga bisa diisi lewat Console / Admin SDK.
+    // Master Data: categories/{categoryId} & locations/{locationId}
     // ---------------------------------------------------------------
 
     match /categories/{categoryId} {
-      allow read: if signedIn();
-      allow write: if isAdmin();
+      function isValidCategory() {
+        let d = request.resource.data;
+        return hasRequiredFields(['nama_objek', 'prioritas_default', 'target_sla_jam'])
+            && hasOnlyAllowedFields([
+              'id', 'nama_objek', 'prioritas_default', 'target_sla_jam',
+              'created_at', 'updated_at'
+            ])
+            && (!('id' in d) || (d.id is string && d.id == categoryId))
+            && validStringLength('nama_objek', 1, 150)
+            && d.prioritas_default in ['rendah', 'sedang', 'tinggi', 'darurat']
+            && d.target_sla_jam is int
+            && d.target_sla_jam >= 1
+            && d.target_sla_jam <= 720
+            && (!('created_at' in d) || d.created_at is timestamp)
+            && (!('updated_at' in d) || d.updated_at is timestamp);
+      }
+
+      allow read: if isVerifiedAccount();
+      allow create: if isAdmin() && isValidCategory();
+      allow update: if isAdmin()
+          && isValidCategory()
+          && (!('created_at' in resource.data)
+              || areImmutableFieldsUnchanged(['created_at']));
+      allow delete: if isAdmin();
     }
 
     match /locations/{locationId} {
-      allow read: if signedIn();
-      allow write: if isAdmin();
+      function isValidLocation() {
+        let d = request.resource.data;
+        return hasRequiredFields([
+              'kode_ruangan', 'nama_gedung', 'nama_ruangan', 'lantai'
+            ])
+            && hasOnlyAllowedFields([
+              'id', 'kode_ruangan', 'nama_gedung', 'nama_ruangan', 'lantai',
+              'created_at', 'updated_at'
+            ])
+            && (!('id' in d) || (d.id is string && d.id == locationId))
+            && validStringLength('kode_ruangan', 1, 150)
+            && validStringLength('nama_gedung', 1, 150)
+            && validStringLength('nama_ruangan', 1, 150)
+            && d.lantai is int
+            && d.lantai >= 0
+            && d.lantai <= 200
+            && (!('created_at' in d) || d.created_at is timestamp)
+            && (!('updated_at' in d) || d.updated_at is timestamp);
+      }
+
+      allow read: if isVerifiedAccount();
+      allow create: if isAdmin() && isValidLocation();
+      allow update: if isAdmin()
+          && isValidLocation()
+          && (!('created_at' in resource.data)
+              || areImmutableFieldsUnchanged(['created_at']));
+      allow delete: if isAdmin();
     }
 
     // ---------------------------------------------------------------
@@ -72,400 +287,715 @@ service cloud.firestore {
     // ---------------------------------------------------------------
 
     match /users/{uid} {
-      // Pengguna membaca profilnya sendiri; admin membaca semua
-      // (dibutuhkan untuk memilih teknisi saat disposisi).
+      function isValidRoleSubRolePair(role, subRole) {
+        return (role == 'admin' && subRole == 'admin')
+            || (role == 'teknisi' && subRole == 'teknisi')
+            || (role == 'pelapor' && subRole in ['mahasiswa', 'dosen', 'staf']);
+      }
+
+      function isValidUser(d) {
+        return d.keys().hasAll(['nama', 'email', 'sub_role', 'role'])
+            && d.keys().hasOnly([
+              'nama', 'identity_number', 'email', 'sub_role', 'role',
+              'fcm_tokens', 'created_at', 'photo_url', 'pending_email',
+              'deleted', 'deleted_at'
+            ])
+            && d.nama is string
+            && d.nama.size() >= 3
+            && d.nama.size() <= 100
+            && (!('identity_number' in d)
+                || (d.identity_number is string
+                    && d.identity_number.size() <= 30))
+            && isValidEmail(d.email)
+            && isValidRoleSubRolePair(d.role, d.sub_role)
+            && (!('fcm_tokens' in d)
+                || (d.fcm_tokens is list && d.fcm_tokens.size() <= 20))
+            && (!('created_at' in d) || d.created_at is timestamp)
+            && (!('photo_url' in d)
+                || d.photo_url == null
+                || (d.photo_url is string && d.photo_url.size() <= 2048))
+            && (!('pending_email' in d)
+                || d.pending_email == null
+                || (d.pending_email is string && d.pending_email.size() <= 254))
+            && (!('deleted' in d) || d.deleted is bool)
+            && (!('deleted_at' in d)
+                || d.deleted_at == null
+                || d.deleted_at is timestamp);
+      }
+
+      function matchesAuthTokenEmail(emailValue) {
+        return !('email' in request.auth.token)
+            || request.auth.token.email == null
+            || emailValue == request.auth.token.email.lower();
+      }
+
+      function isOwnerUserUpdate() {
+        let d = request.resource.data;
+        return isOwner(uid)
+            && isValidUser(d)
+            && resource.data.get('deleted', false) != true
+            && areImmutableFieldsUnchanged([
+              'identity_number', 'created_at', 'role', 'sub_role'
+            ])
+            && changedKeys().hasOnly([
+              'nama', 'photo_url', 'pending_email', 'email',
+              'fcm_tokens', 'deleted', 'deleted_at'
+            ])
+            && (!changedKeys().hasAny(['nama'])
+                || (d.nama is string && d.nama.size() >= 3 && d.nama.size() <= 100))
+            && (!changedKeys().hasAny(['photo_url'])
+                || d.photo_url == null
+                || (d.photo_url is string && d.photo_url.size() <= 2048))
+            && (!changedKeys().hasAny(['pending_email'])
+                || d.pending_email == null
+                || (d.pending_email is string && d.pending_email.size() <= 254))
+            && (!changedKeys().hasAny(['email'])
+                || (d.email is string
+                    && d.email.size() >= 3
+                    && d.email.size() <= 254
+                    && matchesAuthTokenEmail(d.email)))
+            && (!changedKeys().hasAny(['deleted', 'deleted_at'])
+                || (roleOf(uid) == 'pelapor'
+                    && d.get('deleted', false) == true
+                    && d.get('deleted_at', null) == request.time));
+      }
+
+      function isAdminRoleUpdate() {
+        let d = request.resource.data;
+        return isAdmin()
+            && request.auth.uid != uid
+            && isValidUser(d)
+            && resource.data.get('deleted', false) != true
+            && changedKeys().hasOnly(['role', 'sub_role'])
+            && isValidRoleSubRolePair(d.role, d.sub_role);
+      }
+
+      // Owner can read before email verification (needed by AuthGate / VerifyEmailScreen).
       allow read: if isOwner(uid) || isAdmin();
 
-      // Pendaftaran mandiri hanya boleh sebagai 'pelapor' dengan sub_role
-      // mahasiswa/dosen/staf (sama dengan AuthService.pelaporSubRoles).
-      // Akun admin/teknisi harus diset lewat Console atau Admin SDK.
       allow create: if isOwner(uid)
-          && request.resource.data.get('role', 'pelapor') == 'pelapor'
-          && request.resource.data.get('sub_role', null)
-             in ['mahasiswa', 'dosen', 'staf'];
+          && isValidUser(request.resource.data)
+          && hasRequiredFields([
+            'nama', 'identity_number', 'email', 'sub_role', 'role', 'created_at'
+          ])
+          && hasOnlyAllowedFields([
+            'nama', 'identity_number', 'email', 'sub_role', 'role',
+            'fcm_tokens', 'created_at', 'photo_url', 'pending_email'
+          ])
+          && validStringLength('identity_number', 1, 30)
+          && request.resource.data.role == 'pelapor'
+          && request.resource.data.sub_role in ['mahasiswa', 'dosen', 'staf']
+          && matchesAuthTokenEmail(request.resource.data.email)
+          && request.resource.data.created_at == request.time;
 
-      // Pengguna TIDAK boleh mengubah field role maupun sub_role miliknya
-      // sendiri (sub_role dikunci agar batasan saat pendaftaran tidak bisa
-      // dilewati lewat update). Admin boleh mengubah profil/role akun lain
-      // (bukan akunnya sendiri).
-      allow update: if (isOwner(uid)
-              && request.resource.data.get('role', 'pelapor')
-                 == resource.data.get('role', 'pelapor')
-              && request.resource.data.get('sub_role', null)
-                 == resource.data.get('sub_role', null))
-          || (isAdmin() && request.auth.uid != uid);
+      allow update: if isOwnerUserUpdate() || isAdminRoleUpdate();
 
-      allow delete: if false;
+      allow delete: if isOwner(uid)
+          && isVerifiedAccount()
+          && roleOf(uid) == 'pelapor';
     }
 
     // ---------------------------------------------------------------
     // report_photos/{photoId}
-    // Foto terkompresi (< 200 KB biner) disimpan sebagai base64.
-    // Baca: pengguna login. Buat: pengguna login atas UID sendiri dan
-    // ukuran data_base64 dibatasi (<= 275.000 karakter). Immutable.
     // ---------------------------------------------------------------
 
     match /report_photos/{photoId} {
-      allow read: if signedIn();
-      allow create: if signedIn()
-          && request.resource.data.owner_uid == request.auth.uid
-          && request.resource.data.mime_type is string
-          && request.resource.data.mime_type.size() > 0
-          && request.resource.data.created_at == request.time
-          && request.resource.data.data_base64 is string
-          && request.resource.data.data_base64.size() > 0
-          && request.resource.data.data_base64.size() <= 275000;
+      function isValidReportPhoto() {
+        let d = request.resource.data;
+        let scope = d.get('scope', 'report');
+        return isVerifiedAccount()
+            && hasRequiredFields([
+              'data_base64', 'mime_type', 'owner_uid', 'created_at'
+            ])
+            && hasOnlyAllowedFields([
+              'data_base64', 'mime_type', 'owner_uid', 'created_at',
+              'scope', 'report_id'
+            ])
+            && d.owner_uid == request.auth.uid
+            && d.mime_type == 'image/jpeg'
+            && d.created_at == request.time
+            && d.data_base64 is string
+            && d.data_base64.size() > 0
+            && d.data_base64.size() <= 275000
+            && scope in ['report', 'chat', 'avatar']
+            && (
+              (scope == 'chat'
+                && d.get('report_id', '') is string
+                && d.report_id.size() > 0
+                && d.report_id.size() <= 128
+                && canAccessReportChat(d.report_id))
+              || (scope != 'chat'
+                && (!('report_id' in d)
+                    || d.report_id == null
+                    || (d.report_id is string && d.report_id.size() <= 128)))
+            );
+      }
+
+      allow list: if false;
+      allow get: if isVerifiedAccount()
+          && resource != null
+          && (
+            resource.data.get('scope', 'report') != 'chat'
+            || isAdmin()
+            || resource.data.owner_uid == request.auth.uid
+            || (
+              resource.data.get('report_id', '') is string
+              && resource.data.report_id.size() > 0
+              && canAccessReportChat(resource.data.report_id)
+            )
+          );
+      allow create: if isValidReportPhoto();
       allow update, delete: if false;
     }
 
     // ---------------------------------------------------------------
-    // active_tickets/{locationId}_{categoryId}
-    // Dokumen kunci anti-duplikasi: menunjuk satu tiket aktif per
-    // lokasi + kategori. Dibuat bersama tiket baru (atau dipulihkan
-    // saat pelapor menolak hasil perbaikan), dihapus saat tiket
-    // resolved/rejected/cancelled (lihat ReportService).
+    // active_tickets/{ticketKey}
     // ---------------------------------------------------------------
 
     match /active_tickets/{ticketKey} {
-
-      function reportPathOf(reportId) {
-        return /databases/$(database)/documents/reports/$(reportId);
+      function isValidActiveTicketLock() {
+        let d = request.resource.data;
+        return hasRequiredFields([
+              'report_id', 'location_id', 'category_id', 'created_at'
+            ])
+            && hasOnlyAllowedFields([
+              'report_id', 'location_id', 'category_id', 'created_at'
+            ])
+            && validStringLength('report_id', 1, 128)
+            && validStringLength('location_id', 1, 128)
+            && validStringLength('category_id', 1, 128)
+            && d.created_at == request.time
+            && ticketKey == d.location_id + '_' + d.category_id;
       }
 
-      // Kunci baru/pengganti hanya sah jika menunjuk tiket yang dibuat
-      // pengguna ini dalam operasi yang sama, dan ID-nya cocok dengan
-      // lokasi + kategori tiket tersebut.
       function pointsToNewOwnReport() {
         let d = request.resource.data;
-        return signedIn()
-            && d.report_id is string
-            && !exists(reportPathOf(d.report_id))
-            && existsAfter(reportPathOf(d.report_id))
-            && getAfter(reportPathOf(d.report_id)).data.reporter_uid == request.auth.uid
-            && getAfter(reportPathOf(d.report_id)).data.status == 'reported'
-            && ticketKey == getAfter(reportPathOf(d.report_id)).data.location_id
-                + '_' + getAfter(reportPathOf(d.report_id)).data.category_id;
+        return isVerifiedAccount()
+            && isValidActiveTicketLock()
+            && !exists(reportDocPath(d.report_id))
+            && existsAfter(reportDocPath(d.report_id))
+            && getAfter(reportDocPath(d.report_id)).data.reporter_uid
+               == request.auth.uid
+            && getAfter(reportDocPath(d.report_id)).data.status == 'reported'
+            && d.location_id
+               == getAfter(reportDocPath(d.report_id)).data.location_id
+            && d.category_id
+               == getAfter(reportDocPath(d.report_id)).data.category_id;
       }
 
-      // Memulihkan kunci ketika pelapor asli menolak perbaikan (resolved -> in_progress).
       function pointsToReopenedOwnReport() {
         let d = request.resource.data;
-        return signedIn()
-            && d.report_id is string
-            && exists(reportPathOf(d.report_id))
-            && get(reportPathOf(d.report_id)).data.reporter_uid == request.auth.uid
-            && get(reportPathOf(d.report_id)).data.status == 'resolved'
-            && getAfter(reportPathOf(d.report_id)).data.status == 'in_progress'
-            && ticketKey == get(reportPathOf(d.report_id)).data.location_id
-                + '_' + get(reportPathOf(d.report_id)).data.category_id;
+        return isVerifiedAccount()
+            && isValidActiveTicketLock()
+            && exists(reportDocPath(d.report_id))
+            && get(reportDocPath(d.report_id)).data.reporter_uid
+               == request.auth.uid
+            && get(reportDocPath(d.report_id)).data.status == 'resolved'
+            && existsAfter(reportDocPath(d.report_id))
+            && getAfter(reportDocPath(d.report_id)).data.status == 'in_progress'
+            && d.location_id == get(reportDocPath(d.report_id)).data.location_id
+            && d.category_id == get(reportDocPath(d.report_id)).data.category_id;
       }
 
-      allow read: if signedIn();
+      allow read: if isVerifiedAccount();
       allow create: if pointsToNewOwnReport() || pointsToReopenedOwnReport();
-
-      // Menimpa kunci basi: hanya jika tiket lama sudah hilang atau selesai.
       allow update: if (pointsToNewOwnReport() || pointsToReopenedOwnReport())
-          && (!exists(reportPathOf(resource.data.get('report_id', '_')))
-              || get(reportPathOf(resource.data.get('report_id', '_'))).data.status
+          && (!exists(reportDocPath(resource.data.get('report_id', '_')))
+              || get(reportDocPath(resource.data.get('report_id', '_'))).data.status
                  in ['resolved', 'rejected', 'cancelled']);
-
-      // Menghapus kunci: hanya bersamaan dengan tiket selesai, ditolak, atau dibatalkan.
-      allow delete: if signedIn()
-          && getAfter(reportPathOf(resource.data.report_id)).data.status
+      allow delete: if isVerifiedAccount()
+          && resource != null
+          && resource.data.get('report_id', '') is string
+          && resource.data.report_id.size() > 0
+          && existsAfter(reportDocPath(resource.data.report_id))
+          && getAfter(reportDocPath(resource.data.report_id)).data.status
              in ['resolved', 'rejected', 'cancelled'];
     }
 
     // ---------------------------------------------------------------
-    // reports/{reportId}
+    // reports/{reportId} and subcollections
     // ---------------------------------------------------------------
 
     match /reports/{reportId} {
-
       function reportPath() {
         return /databases/$(database)/documents/reports/$(reportId);
-      }
-
-      function canAccessConversation() {
-        let report = get(reportPath()).data;
-        return isAdmin()
-            || (signedIn()
-                && (report.reporter_uid == request.auth.uid
-                    || request.auth.uid
-                       in report.get('supporter_uids', [])));
       }
 
       function supporterPath(uid) {
         return /databases/$(database)/documents/reports/$(reportId)/supporters/$(uid);
       }
 
-      // Field yang berubah pada update ini.
-      function changedKeys() {
-        return request.resource.data.diff(resource.data).affectedKeys();
+      function isValidPriorityRankPair(prioritas, rank) {
+        return (prioritas == 'darurat' && rank == 1)
+            || (prioritas == 'tinggi' && rank == 2)
+            || (prioritas == 'sedang' && rank == 3)
+            || (prioritas == 'rendah' && rank == 4);
       }
 
-      // Pelapor membuat tiket baru hanya atas namanya sendiri,
-      // dengan kondisi awal yang baku (sesuai ReportService.submitReport).
+      function isValidReport(d) {
+        return d.keys().hasAll([
+              'ticket_number', 'reporter_uid', 'reporter_name', 'reporter_sub_role',
+              'location_id', 'kode_ruangan', 'nama_gedung', 'nama_ruangan',
+              'category_id', 'nama_objek', 'prioritas', 'prioritas_rank',
+              'target_sla_jam', 'deskripsi', 'foto_sebelum_url',
+              'status', 'upvotes_count', 'supporter_uids', 'confirmed_by_reporter',
+              'created_at', 'sla_deadline', 'updated_at'
+            ])
+            && d.keys().hasOnly([
+              'ticket_number', 'reporter_uid', 'reporter_name', 'reporter_sub_role',
+              'location_id', 'kode_ruangan', 'nama_gedung', 'nama_ruangan',
+              'category_id', 'nama_objek', 'prioritas', 'prioritas_rank',
+              'target_sla_jam', 'deskripsi', 'foto_sebelum_url', 'foto_sesudah_url',
+              'status', 'assigned_teknisi_uid', 'assigned_teknisi_nama',
+              'upvotes_count', 'supporter_uids', 'confirmed_by_reporter',
+              'created_at', 'sla_deadline', 'updated_at',
+              'resolved_at', 'cancelled_at'
+            ])
+            && d.ticket_number is string
+            && d.ticket_number.size() >= 1
+            && d.ticket_number.size() <= 40
+            && d.reporter_uid is string
+            && d.reporter_uid.size() >= 1
+            && d.reporter_uid.size() <= 128
+            && d.reporter_name is string
+            && d.reporter_name.size() >= 1
+            && d.reporter_name.size() <= 100
+            && d.reporter_sub_role in ['mahasiswa', 'dosen', 'staf']
+            && d.location_id is string
+            && d.location_id.size() >= 1
+            && d.location_id.size() <= 128
+            && d.kode_ruangan is string
+            && d.kode_ruangan.size() >= 1
+            && d.kode_ruangan.size() <= 150
+            && d.nama_gedung is string
+            && d.nama_gedung.size() >= 1
+            && d.nama_gedung.size() <= 150
+            && d.nama_ruangan is string
+            && d.nama_ruangan.size() >= 1
+            && d.nama_ruangan.size() <= 150
+            && d.category_id is string
+            && d.category_id.size() >= 1
+            && d.category_id.size() <= 128
+            && d.nama_objek is string
+            && d.nama_objek.size() >= 1
+            && d.nama_objek.size() <= 150
+            && d.prioritas in ['rendah', 'sedang', 'tinggi', 'darurat']
+            && d.prioritas_rank in [1, 2, 3, 4]
+            && isValidPriorityRankPair(d.prioritas, d.prioritas_rank)
+            && d.target_sla_jam is int
+            && d.target_sla_jam >= 1
+            && d.target_sla_jam <= 720
+            && d.deskripsi is string
+            && d.deskripsi.size() >= 15
+            && d.deskripsi.size() <= 500
+            && d.foto_sebelum_url is string
+            && d.foto_sebelum_url.size() > 0
+            && d.foto_sebelum_url.size() <= 2048
+            && (d.get('foto_sesudah_url', null) == null
+                || (d.foto_sesudah_url is string
+                    && d.foto_sesudah_url.size() > 0
+                    && d.foto_sesudah_url.size() <= 2048))
+            && d.status in [
+              'reported', 'verified', 'assigned', 'in_progress',
+              'resolved', 'rejected', 'cancelled'
+            ]
+            && (d.get('assigned_teknisi_uid', null) == null
+                || (d.assigned_teknisi_uid is string
+                    && d.assigned_teknisi_uid.size() > 0
+                    && d.assigned_teknisi_uid.size() <= 128))
+            && (d.get('assigned_teknisi_nama', null) == null
+                || (d.assigned_teknisi_nama is string
+                    && d.assigned_teknisi_nama.size() > 0
+                    && d.assigned_teknisi_nama.size() <= 100))
+            && d.upvotes_count is int
+            && d.upvotes_count >= 1
+            && d.supporter_uids is list
+            && d.supporter_uids.size() == d.upvotes_count
+            && d.supporter_uids.size() <= 5000
+            && d.confirmed_by_reporter is bool
+            && d.created_at is timestamp
+            && d.sla_deadline is timestamp
+            && d.updated_at is timestamp
+            && (!('resolved_at' in d)
+                || d.resolved_at == null
+                || d.resolved_at is timestamp)
+            && (!('cancelled_at' in d)
+                || d.cancelled_at == null
+                || d.cancelled_at is timestamp);
+      }
+
       function isValidNewReport() {
         let d = request.resource.data;
-        return signedIn()
-            && exists(userPath(request.auth.uid))
+        let lockPath = /databases/$(database)/documents/active_tickets/$(d.location_id + '_' + d.category_id);
+        return isVerifiedAccount()
+            && roleOf(request.auth.uid) == 'pelapor'
+            && isValidReport(d)
+            && hasRequiredFields([
+              'ticket_number', 'reporter_uid', 'reporter_name', 'reporter_sub_role',
+              'location_id', 'kode_ruangan', 'nama_gedung', 'nama_ruangan',
+              'category_id', 'nama_objek', 'prioritas', 'prioritas_rank',
+              'target_sla_jam', 'deskripsi', 'foto_sebelum_url', 'foto_sesudah_url',
+              'status', 'assigned_teknisi_uid', 'assigned_teknisi_nama',
+              'upvotes_count', 'supporter_uids', 'confirmed_by_reporter',
+              'created_at', 'sla_deadline', 'updated_at'
+            ])
+            && hasOnlyAllowedFields([
+              'ticket_number', 'reporter_uid', 'reporter_name', 'reporter_sub_role',
+              'location_id', 'kode_ruangan', 'nama_gedung', 'nama_ruangan',
+              'category_id', 'nama_objek', 'prioritas', 'prioritas_rank',
+              'target_sla_jam', 'deskripsi', 'foto_sebelum_url', 'foto_sesudah_url',
+              'status', 'assigned_teknisi_uid', 'assigned_teknisi_nama',
+              'upvotes_count', 'supporter_uids', 'confirmed_by_reporter',
+              'created_at', 'sla_deadline', 'updated_at'
+            ])
             && d.reporter_uid == request.auth.uid
+            && d.reporter_name == get(userPath(request.auth.uid)).data.get('nama', '')
+            && d.reporter_sub_role == get(userPath(request.auth.uid)).data.get('sub_role', '')
             && d.status == 'reported'
             && d.upvotes_count == 1
             && d.supporter_uids == [request.auth.uid]
-            && d.prioritas_rank in [1, 2, 3, 4]
-            && d.get('assigned_teknisi_uid', null) == null
-            && d.get('assigned_teknisi_nama', null) == null
-            && d.get('foto_sesudah_url', null) == null
+            && d.assigned_teknisi_uid == null
+            && d.assigned_teknisi_nama == null
+            && d.foto_sesudah_url == null
             && d.confirmed_by_reporter == false
-            // Pelapor awal wajib tercatat sebagai supporter dalam operasi yang sama.
-            && existsAfter(supporterPath(request.auth.uid));
+            && d.created_at == request.time
+            && d.updated_at == request.time
+            && exists(/databases/$(database)/documents/locations/$(d.location_id))
+            && exists(/databases/$(database)/documents/categories/$(d.category_id))
+            && existsAfter(supporterPath(request.auth.uid))
+            && existsAfter(lockPath)
+            && getAfter(lockPath).data.report_id == reportId;
       }
 
-      // Admin: reported->verified|rejected, verified->assigned|rejected.
       function isAdminStatusUpdate() {
         let oldData = resource.data;
         let newData = request.resource.data;
-        return isAdmin() && (
-          (oldData.status == 'reported'
-            && newData.status in ['verified', 'rejected']
-            && changedKeys().hasOnly(['status', 'updated_at']))
-          || (oldData.status == 'verified'
-            && newData.status == 'rejected'
-            && changedKeys().hasOnly(['status', 'updated_at']))
-          || (oldData.status == 'verified'
-            && newData.status == 'assigned'
-            && changedKeys().hasOnly(['status', 'updated_at',
-                'assigned_teknisi_uid', 'assigned_teknisi_nama'])
-            && isValidTeknisi(newData.get('assigned_teknisi_uid', null)))
-        );
+        return roleOf(request.auth.uid) == 'admin'
+            && (
+              (oldData.status == 'reported'
+                && newData.status in ['verified', 'rejected']
+                && changedKeys().hasOnly(['status', 'updated_at']))
+              || (oldData.status == 'verified'
+                && newData.status == 'rejected'
+                && changedKeys().hasOnly(['status', 'updated_at']))
+              || (oldData.status == 'verified'
+                && newData.status == 'assigned'
+                && changedKeys().hasOnly([
+                  'status', 'updated_at',
+                  'assigned_teknisi_uid', 'assigned_teknisi_nama'
+                ])
+                && isValidTeknisi(newData.get('assigned_teknisi_uid', null))
+                && newData.get('assigned_teknisi_nama', null) is string
+                && newData.assigned_teknisi_nama.size() > 0
+                && newData.assigned_teknisi_nama.size() <= 100
+                && newData.assigned_teknisi_nama
+                   == get(userPath(newData.assigned_teknisi_uid)).data.get('nama', ''))
+            );
       }
 
-      // Teknisi: hanya tiket yang ditugaskan kepadanya,
-      // assigned->in_progress->resolved (resolved wajib foto sesudah).
       function isTeknisiStatusUpdate() {
         let oldData = resource.data;
         let newData = request.resource.data;
-        return isTeknisi()
+        return roleOf(request.auth.uid) == 'teknisi'
             && oldData.get('assigned_teknisi_uid', null) == request.auth.uid
-            && changedKeys().hasOnly([
-              'status', 'updated_at', 'foto_sesudah_url', 'resolved_at'
-            ])
             && (
               (oldData.status == 'assigned'
                 && newData.status == 'in_progress'
-                && newData.get('resolved_at', null)
-                   == oldData.get('resolved_at', null))
+                && changedKeys().hasOnly(['status', 'updated_at']))
               || (oldData.status == 'in_progress'
                 && newData.status == 'resolved'
+                && changedKeys().hasOnly([
+                  'status', 'updated_at', 'foto_sesudah_url', 'resolved_at'
+                ])
                 && newData.get('foto_sesudah_url', null) is string
                 && newData.foto_sesudah_url.size() > 0
+                && newData.foto_sesudah_url.size() <= 2048
                 && newData.get('resolved_at', null) == request.time)
             );
       }
 
-      // Auto-upvote (merge duplikat): hanya +1, hanya pada tiket aktif,
-      // menambahkan UID pemanggil ke supporter_uids, dan membuat dokumen supporter
-      // dalam operasi yang sama.
       function isUpvoteUpdate() {
         let oldUids = resource.data.get('supporter_uids', []);
         let newUids = request.resource.data.get('supporter_uids', []);
-        return signedIn()
-            && changedKeys().hasOnly(['upvotes_count', 'supporter_uids', 'updated_at'])
-            && request.resource.data.upvotes_count == resource.data.upvotes_count + 1
+        return roleOf(request.auth.uid) == 'pelapor'
             && resource.data.status in ['reported', 'verified', 'assigned', 'in_progress']
-            && !exists(supporterPath(request.auth.uid))
-            && existsAfter(supporterPath(request.auth.uid))
+            && changedKeys().hasOnly(['upvotes_count', 'supporter_uids', 'updated_at'])
+            && request.resource.data.upvotes_count is int
+            && request.resource.data.upvotes_count == resource.data.upvotes_count + 1
+            && 'supporter_uids' in request.resource.data
+            && newUids is list
+            && newUids.size() <= 5000
             && !(request.auth.uid in oldUids)
             && newUids.hasAll(oldUids)
             && request.auth.uid in newUids
-            && newUids.size() == oldUids.size() + 1;
+            && newUids.size() == oldUids.size() + 1
+            && !exists(supporterPath(request.auth.uid))
+            && existsAfter(supporterPath(request.auth.uid));
       }
 
-      // Pelapor asli mengonfirmasi atau menolak perbaikan pada tiket resolved.
       function isReporterConfirmUpdate() {
         let newData = request.resource.data;
-        return isOwner(resource.data.reporter_uid)
+        return request.auth.uid == resource.data.reporter_uid
             && resource.data.status == 'resolved'
             && resource.data.get('confirmed_by_reporter', false) == false
             && (
               (changedKeys().hasOnly(['confirmed_by_reporter', 'updated_at'])
                 && newData.confirmed_by_reporter == true)
-              || (changedKeys().hasOnly(['status', 'confirmed_by_reporter', 'updated_at'])
+              || (changedKeys().hasOnly([
+                    'status', 'confirmed_by_reporter', 'updated_at'
+                  ])
                 && newData.status == 'in_progress'
                 && newData.confirmed_by_reporter == false)
             );
       }
 
-      // Pelapor asli hanya boleh membatalkan tiket reported yang belum didukung
-      // pengguna lain. Status dan waktu batal berubah dalam satu operasi.
       function isReporterCancelUpdate() {
         let newData = request.resource.data;
-        return isOwner(resource.data.reporter_uid)
+        let lockPath = /databases/$(database)/documents/active_tickets/$(resource.data.location_id + '_' + resource.data.category_id);
+        return request.auth.uid == resource.data.reporter_uid
             && roleOf(request.auth.uid) == 'pelapor'
             && resource.data.status == 'reported'
             && resource.data.get('supporter_uids', []) == [request.auth.uid]
             && resource.data.get('upvotes_count', 0) == 1
             && newData.status == 'cancelled'
-            && newData.updated_at == request.time
             && newData.cancelled_at == request.time
-            && changedKeys().hasOnly(['status', 'updated_at', 'cancelled_at']);
+            && changedKeys().hasOnly(['status', 'updated_at', 'cancelled_at'])
+            && (!exists(lockPath)
+                || get(lockPath).data.get('report_id', '') != reportId
+                || !existsAfter(lockPath));
       }
 
-      // Log wajib atas nama pemanggil sendiri dengan role aslinya (dari
-      // users/{uid}), created_at wajib waktu server (serverTimestamp()), dan
-      // status_baru wajib sama dengan status tiket setelah operasi.
-      function isOwnLog() {
-        let d = request.resource.data;
-        return signedIn()
-            && exists(userPath(request.auth.uid))
-            && d.actor_uid == request.auth.uid
-            && d.actor_role == roleOf(request.auth.uid)
-            && d.created_at == request.time
-            && d.status_baru == getAfter(reportPath()).data.status;
-      }
-
-      // Log awal: dibuat bersama tiketnya, oleh pelapor yang membuat tiket itu.
-      function isInitialLog() {
-        return isOwnLog()
-            && !exists(reportPath())
-            && request.resource.data.get('status_lama', null) == null
-            && request.resource.data.status_baru == 'reported'
-            && getAfter(reportPath()).data.reporter_uid == request.auth.uid;
-      }
-
-      // Log perubahan status: status benar-benar berubah dalam operasi yang
-      // sama, dan aktor berwenang atas status baru (cermin
-      // ReportService.canChangeStatus):
-      // - verified / rejected / assigned : admin
-      // - in_progress / resolved         : teknisi yang ditugaskan di tiket
-      function isStatusChangeLog() {
-        let d = request.resource.data;
-        return isOwnLog()
-            && exists(reportPath())
-            && d.get('status_lama', null) == get(reportPath()).data.status
-            && d.status_lama != d.status_baru
-            && (
-              (d.status_baru in ['verified', 'rejected', 'assigned']
-                && isAdmin())
-              || (d.status_baru in ['in_progress', 'resolved']
-                && isTeknisi()
-                && get(reportPath()).data.get('assigned_teknisi_uid', null)
-                   == request.auth.uid)
-              || (d.status_baru == 'cancelled'
-                && isOwner(get(reportPath()).data.reporter_uid)
-                && roleOf(request.auth.uid) == 'pelapor'
-                && get(reportPath()).data.status == 'reported'
-                && get(reportPath()).data.get('supporter_uids', [])
-                   == [request.auth.uid]
-                && d.get('catatan', '') is string
-                && d.catatan.size() <= 500)
-            );
-      }
-
-      // Log konfirmasi / penolakan hasil perbaikan oleh pelapor asli
-      // (bersamaan dengan ReportService.confirmResolution).
-      function isReporterConfirmationLog() {
-        let d = request.resource.data;
-        let oldReport = get(reportPath()).data;
-        let newReport = getAfter(reportPath()).data;
-        return isOwnLog()
-            && exists(reportPath())
-            && oldReport.reporter_uid == request.auth.uid
-            && oldReport.status == 'resolved'
-            && oldReport.get('confirmed_by_reporter', false) == false
-            && d.get('status_lama', null) == 'resolved'
-            && d.get('catatan', '') is string
-            && d.catatan.size() > 0
-            && (
-              (d.status_baru == 'resolved'
-                && newReport.confirmed_by_reporter == true)
-              || (d.status_baru == 'in_progress'
-                && newReport.status == 'in_progress'
-                && newReport.confirmed_by_reporter == false)
-            );
-      }
-
-      allow read: if signedIn();
+      allow read: if isVerifiedAccount()
+          && (
+            isAdmin()
+            || (isTeknisi()
+                && resource.data.get('assigned_teknisi_uid', null) == request.auth.uid)
+            || resource.data.reporter_uid == request.auth.uid
+            || request.auth.uid in resource.data.get('supporter_uids', [])
+            || resource.data.status in [
+              'reported', 'verified', 'assigned', 'in_progress'
+            ]
+          );
       allow create: if isValidNewReport();
-      allow update: if isAdminStatusUpdate()
-          || isTeknisiStatusUpdate()
-          || isUpvoteUpdate()
-          || isReporterConfirmUpdate()
-          || isReporterCancelUpdate();
+      allow update: if isVerifiedAccount()
+          && request.resource.data.updated_at == request.time
+          && (isAdminStatusUpdate()
+              || isTeknisiStatusUpdate()
+              || isUpvoteUpdate()
+              || isReporterConfirmUpdate()
+              || isReporterCancelUpdate());
       allow delete: if false;
 
-      // supporters/{uid}: dokumen milik pengguna sendiri, hanya dibuat sekali.
+      // -------------------------------------------------------------
+      // supporters/{supporterUid}
+      // -------------------------------------------------------------
+
       match /supporters/{supporterUid} {
-        allow read: if signedIn();
-        allow create: if isOwner(supporterUid)
-            && request.resource.data.user_uid == request.auth.uid
-            && existsAfter(reportPath());
-        allow update, delete: if false;
-      }
+        function isValidSupporter() {
+          let d = request.resource.data;
+          return isVerifiedAccount()
+              && isOwner(supporterUid)
+              && roleOf(request.auth.uid) == 'pelapor'
+              && hasRequiredFields(['user_uid', 'nama', 'created_at'])
+              && hasOnlyAllowedFields(['user_uid', 'nama', 'created_at'])
+              && d.user_uid == request.auth.uid
+              && d.nama is string
+              && d.nama.size() >= 1
+              && d.nama.size() <= 100
+              && d.created_at == request.time
+              && existsAfter(reportPath())
+              && getAfter(reportPath()).data.status in [
+                'reported', 'verified', 'assigned', 'in_progress'
+              ]
+              && request.auth.uid in getAfter(reportPath()).data.get('supporter_uids', []);
+        }
 
-      // logs/{logId}: audit trail, hanya boleh dibuat (immutable), dan hanya
-      // oleh aktor yang berwenang (lihat isInitialLog / isStatusChangeLog /
-      // isReporterConfirmationLog).
-      match /logs/{logId} {
-        allow read: if signedIn();
-        allow create: if isInitialLog()
-            || isStatusChangeLog()
-            || isReporterConfirmationLog();
-        allow update, delete: if false;
-      }
-
-      // Umpan balik hanya dapat dibuat sekali oleh pelapor setelah konfirmasi.
-      // Pelapor lain tidak dapat membaca komentar; Admin dapat meninjaunya.
-      match /feedback/{reporterUid} {
-        allow read: if isAdmin() || isOwner(reporterUid);
-        allow create: if isOwner(reporterUid)
+        allow read: if isVerifiedAccount()
             && exists(reportPath())
-            && get(reportPath()).data.reporter_uid == reporterUid
-            && get(reportPath()).data.status == 'resolved'
-            && get(reportPath()).data.get('confirmed_by_reporter', false) == true
-            && request.resource.data.keys().hasAll([
-              'reporter_uid', 'rating', 'comment', 'created_at'
-            ])
-            && request.resource.data.keys().hasOnly([
-              'reporter_uid', 'rating', 'comment', 'created_at'
-            ])
-            && request.resource.data.reporter_uid == reporterUid
-            && request.resource.data.rating is int
-            && request.resource.data.rating >= 1
-            && request.resource.data.rating <= 5
-            && request.resource.data.comment is string
-            && request.resource.data.comment.size() <= 500
-            && request.resource.data.created_at == request.time;
+            && (
+              isAdmin()
+              || isOwner(supporterUid)
+              || get(reportPath()).data.reporter_uid == request.auth.uid
+            );
+        allow create: if isValidSupporter();
         allow update, delete: if false;
       }
 
-      // chat_reads/{uid}: penanda baca pribadi untuk menampilkan pesan baru.
+      // -------------------------------------------------------------
+      // logs/{logId}
+      // -------------------------------------------------------------
+
+      match /logs/{logId} {
+        function isValidLogFields() {
+          let d = request.resource.data;
+          return hasRequiredFields([
+                'actor_uid', 'actor_nama', 'actor_role',
+                'status_lama', 'status_baru', 'catatan', 'created_at'
+              ])
+              && hasOnlyAllowedFields([
+                'actor_uid', 'actor_nama', 'actor_role',
+                'status_lama', 'status_baru', 'catatan', 'created_at'
+              ])
+              && d.actor_uid == request.auth.uid
+              && d.actor_nama is string
+              && d.actor_nama.size() <= 100
+              && d.actor_role == roleOf(request.auth.uid)
+              && (d.status_lama == null
+                  || d.status_lama in [
+                    'reported', 'verified', 'assigned', 'in_progress',
+                    'resolved', 'rejected', 'cancelled'
+                  ])
+              && d.status_baru in [
+                'reported', 'verified', 'assigned', 'in_progress',
+                'resolved', 'rejected', 'cancelled'
+              ]
+              && d.catatan is string
+              && d.catatan.size() <= 500
+              && (d.status_baru != 'rejected' || d.catatan.size() > 0)
+              && d.created_at == request.time;
+        }
+
+        function isOwnLog() {
+          let d = request.resource.data;
+          return isVerifiedAccount()
+              && isValidLogFields()
+              && existsAfter(reportPath())
+              && d.status_baru == getAfter(reportPath()).data.status
+              && (
+                d.actor_nama == get(userPath(request.auth.uid)).data.get('nama', '')
+                || (d.status_baru == 'cancelled'
+                    && exists(reportPath())
+                    && d.actor_nama == get(reportPath()).data.get('reporter_name', ''))
+              );
+        }
+
+        function isInitialLog() {
+          return !exists(reportPath())
+              && request.resource.data.status_lama == null
+              && request.resource.data.status_baru == 'reported'
+              && getAfter(reportPath()).data.reporter_uid == request.auth.uid;
+        }
+
+        function isStatusChangeLog() {
+          let d = request.resource.data;
+          return exists(reportPath())
+              && d.status_lama == get(reportPath()).data.status
+              && d.status_lama != d.status_baru
+              && (
+                (d.status_baru in ['verified', 'rejected', 'assigned']
+                  && roleOf(request.auth.uid) == 'admin')
+                || (d.status_baru in ['in_progress', 'resolved']
+                  && roleOf(request.auth.uid) == 'teknisi'
+                  && get(reportPath()).data.get('assigned_teknisi_uid', null)
+                     == request.auth.uid)
+                || (d.status_baru == 'cancelled'
+                  && get(reportPath()).data.reporter_uid == request.auth.uid
+                  && roleOf(request.auth.uid) == 'pelapor'
+                  && get(reportPath()).data.status == 'reported'
+                  && get(reportPath()).data.get('supporter_uids', [])
+                     == [request.auth.uid])
+              );
+        }
+
+        function isReporterConfirmationLog() {
+          let d = request.resource.data;
+          return exists(reportPath())
+              && get(reportPath()).data.reporter_uid == request.auth.uid
+              && get(reportPath()).data.status == 'resolved'
+              && get(reportPath()).data.get('confirmed_by_reporter', false) == false
+              && d.status_lama == 'resolved'
+              && d.catatan.size() > 0
+              && (
+                (d.status_baru == 'resolved'
+                  && getAfter(reportPath()).data.confirmed_by_reporter == true)
+                || (d.status_baru == 'in_progress'
+                  && getAfter(reportPath()).data.status == 'in_progress'
+                  && getAfter(reportPath()).data.confirmed_by_reporter == false)
+              );
+        }
+
+        allow read: if isVerifiedAccount()
+            && exists(reportPath())
+            && (
+              isAdmin()
+              || (isTeknisi()
+                  && get(reportPath()).data.get('assigned_teknisi_uid', null)
+                     == request.auth.uid)
+              || get(reportPath()).data.reporter_uid == request.auth.uid
+              || request.auth.uid in get(reportPath()).data.get('supporter_uids', [])
+            );
+        allow create: if isOwnLog()
+            && (isInitialLog()
+                || isStatusChangeLog()
+                || isReporterConfirmationLog());
+        allow update, delete: if false;
+      }
+
+      // -------------------------------------------------------------
+      // feedback/{reporterUid}
+      // -------------------------------------------------------------
+
+      match /feedback/{reporterUid} {
+        function isValidFeedback() {
+          let d = request.resource.data;
+          return isVerifiedAccount()
+              && isOwner(reporterUid)
+              && exists(reportPath())
+              && get(reportPath()).data.reporter_uid == reporterUid
+              && get(reportPath()).data.status == 'resolved'
+              && get(reportPath()).data.get('confirmed_by_reporter', false) == true
+              && hasRequiredFields([
+                'reporter_uid', 'rating', 'comment', 'created_at'
+              ])
+              && hasOnlyAllowedFields([
+                'reporter_uid', 'rating', 'comment', 'created_at'
+              ])
+              && d.reporter_uid == reporterUid
+              && d.rating is int
+              && d.rating >= 1
+              && d.rating <= 5
+              && d.comment is string
+              && d.comment.size() <= 500
+              && d.created_at == request.time;
+        }
+
+        allow read: if isVerifiedAccount()
+            && exists(reportPath())
+            && (isAdmin() || isOwner(reporterUid));
+        allow create: if isValidFeedback();
+        allow update, delete: if false;
+      }
+
+      // -------------------------------------------------------------
+      // chat_reads/{readerUid}
+      // -------------------------------------------------------------
+
       match /chat_reads/{readerUid} {
         function isValidReadMarker() {
-          return request.resource.data.keys().hasAll(['read_at'])
-              && request.resource.data.keys().hasOnly(['read_at'])
+          return hasRequiredFields(['read_at'])
+              && hasOnlyAllowedFields(['read_at'])
               && request.resource.data.read_at == request.time;
         }
 
-        allow read: if isOwner(readerUid) && canAccessConversation();
+        allow read: if isOwner(readerUid) && canAccessReportChat(reportId);
         allow create: if isOwner(readerUid)
-            && canAccessConversation()
+            && canAccessReportChat(reportId)
             && isValidReadMarker();
         allow update: if isOwner(readerUid)
-            && canAccessConversation()
+            && canAccessReportChat(reportId)
             && isValidReadMarker()
-            && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['read_at']);
+            && changedKeys().hasOnly(['read_at']);
         allow delete: if false;
       }
 
-      // messages/{messageId}: percakapan laporan hanya untuk admin dan
-      // pelapor yang membuat atau mendukung laporan tersebut. Lampiran foto,
-      // bila ada, harus merupakan foto yang diunggah pengirim sendiri.
+      // -------------------------------------------------------------
+      // messages/{messageId}
+      // -------------------------------------------------------------
+
       match /messages/{messageId} {
         function ownsPhotoReference(photoRef) {
           return photoRef is string
+              && photoRef.size() <= 150
               && photoRef.matches('photo:[A-Za-z0-9_-]+')
               && exists(/databases/$(database)/documents/report_photos/$(photoRef.split(':')[1]))
               && get(/databases/$(database)/documents/report_photos/$(photoRef.split(':')[1])).data.owner_uid
@@ -474,18 +1004,20 @@ service cloud.firestore {
 
         function isValidMessage() {
           let d = request.resource.data;
-          return signedIn()
-              && exists(userPath(request.auth.uid))
-              && canAccessConversation()
+          return isVerifiedAccount()
+              && canAccessReportChat(reportId)
               && roleOf(request.auth.uid) in ['pelapor', 'admin']
-              && d.keys().hasAll([
+              && hasRequiredFields([
                 'sender_uid', 'sender_name', 'sender_role', 'text', 'created_at'
               ])
-              && d.keys().hasOnly([
+              && hasOnlyAllowedFields([
                 'sender_uid', 'sender_name', 'sender_role', 'text',
                 'photo_ref', 'created_at'
               ])
               && d.sender_uid == request.auth.uid
+              && d.sender_name is string
+              && d.sender_name.size() >= 1
+              && d.sender_name.size() <= 100
               && d.sender_name == get(userPath(request.auth.uid)).data.get('nama', '')
               && d.sender_role == roleOf(request.auth.uid)
               && d.text is string
@@ -497,7 +1029,7 @@ service cloud.firestore {
               && d.created_at == request.time;
         }
 
-        allow read: if canAccessConversation();
+        allow read: if canAccessReportChat(reportId);
         allow create: if isValidMessage();
         allow update, delete: if false;
       }

@@ -426,6 +426,27 @@ void main() {
       expect(ai.deskripsiFoto, hasLength(2));
     });
 
+    testWidgets(
+      'ambil ulang pada path sama menghasilkan ImageProvider cache key berbeda',
+      (tester) async {
+        await pumpForm(tester);
+        await tapTombol(tester, 'Ambil foto');
+        final firstImage = tester.widget<Image>(pratinjau());
+        final firstCacheKey = await firstImage.image.obtainKey(
+          ImageConfiguration.empty,
+        );
+
+        picker.hasil = XFile(savedDraftPhotoPath());
+        await tapTombol(tester, 'Ambil ulang');
+        final secondImage = tester.widget<Image>(pratinjau());
+        final secondCacheKey = await secondImage.image.obtainKey(
+          ImageConfiguration.empty,
+        );
+
+        expect(secondCacheKey, isNot(firstCacheKey));
+      },
+    );
+
     testWidgets('batal memilih tidak menghapus foto lama', (tester) async {
       await pumpForm(tester);
       await tapTombol(tester, 'Ambil foto');

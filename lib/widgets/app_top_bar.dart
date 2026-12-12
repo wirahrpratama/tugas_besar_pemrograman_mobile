@@ -120,13 +120,13 @@ class AppBackButton extends StatelessWidget {
       return const SizedBox.shrink();
     }
     return SizedBox(
-      width: 42,
-      height: 36,
+      width: 48,
+      height: 48,
       child: BackButton(
         color: color,
         style: IconButton.styleFrom(
           padding: EdgeInsets.zero,
-          iconSize: 18,
+          iconSize: 20,
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           backgroundColor: Colors.transparent,
           overlayColor: Colors.transparent,
@@ -213,14 +213,14 @@ class _ProfileActionButton extends StatelessWidget {
             initials!,
             style: theme.textTheme.labelMedium?.copyWith(
               fontWeight: FontWeight.w800,
-              color: AppColors.primaryDark,
+              color: AppColors.primaryOnContainer,
               letterSpacing: 0.2,
             ),
           )
         : const Icon(
             Icons.person_rounded,
             size: 20,
-            color: AppColors.primaryDark,
+            color: AppColors.primaryOnContainer,
           );
     final trimmedPhoto = photoUrl?.trim();
     final hasPhoto = trimmedPhoto != null && trimmedPhoto.isNotEmpty;
@@ -235,28 +235,33 @@ class _ProfileActionButton extends StatelessWidget {
           child: InkWell(
             onTap: onTap,
             customBorder: const CircleBorder(),
-            child: Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: AppColors.primaryContainer,
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: AppColors.highlightBorder,
-                  width: 1.2,
-                ),
-              ),
-              child: ClipOval(
-                child: Center(
-                  child: hasPhoto
-                      ? ReportPhoto(
-                          ref: trimmedPhoto,
-                          width: 36,
-                          height: 36,
-                          fit: BoxFit.cover,
-                          errorWidget: Center(child: fallback),
-                        )
-                      : fallback,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              child: Center(
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryContainer,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: AppColors.highlightBorder,
+                      width: 1.2,
+                    ),
+                  ),
+                  child: ClipOval(
+                    child: Center(
+                      child: hasPhoto
+                          ? ReportPhoto(
+                              ref: trimmedPhoto,
+                              width: 36,
+                              height: 36,
+                              fit: BoxFit.cover,
+                              errorWidget: Center(child: fallback),
+                            )
+                          : fallback,
+                    ),
+                  ),
                 ),
               ),
             ),

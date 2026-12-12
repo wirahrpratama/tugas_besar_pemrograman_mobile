@@ -260,17 +260,17 @@ Role pengguna selalu dibaca dari `users/{uid}.role`, bukan dari data kiriman kli
 | Koleksi | Baca | Tulis |
 |---|---|---|
 | `categories`, `locations` | Pengguna login | Admin |
-| `users/{uid}` | Pemilik akun, atau admin | **Buat:** pemilik, hanya `role: pelapor` dengan `sub_role` `mahasiswa`/`dosen`/`staf`. **Ubah:** pemilik (tanpa mengubah `role` dan `sub_role`), atau admin untuk akun lain. **Hapus:** tidak ada. |
-| `report_photos/{photoId}` | Pengguna login | **Buat:** pengguna login dengan `owner_uid == request.auth.uid`, `data_base64 <= 275.000` karakter, `created_at == request.time`. **Ubah/Hapus:** tidak ada. |
+| `users/{uid}` | Pemilik akun, atau admin | **Buat:** pemilik, hanya `role: pelapor` dengan `sub_role` `mahasiswa`/`dosen`/`staf`. **Ubah:** pemilik (tanpa mengubah `role` dan `sub_role`), atau admin untuk akun lain. **Hapus:** pemilik akun sendiri (`uid == request.auth.uid`). |
+| `report_photos/{photoId}` | **Get saja (tanpa `list`):** pemilik foto, admin/teknisi, atau (untuk foto chat terhubung ke `report_id`) pelapor/pendukung laporan terkait | **Buat:** pengguna login dengan `owner_uid == request.auth.uid`, `scope` valid, `data_base64 <= 275.000` karakter, `created_at == request.time`. **Ubah/Hapus:** tidak ada. |
 | `active_tickets` | Pengguna login | Hanya bersamaan dengan tiket yang dibuat, dibuka ulang oleh pelapor (`confirmResolution`), atau diselesaikan/ditolak/dibatalkan melalui `ReportService` |
-| `reports` | Pengguna login | **Buat:** pelapor, kondisi awal baku (`supporter_uids == [uid]`, `prioritas_rank in [1..4]`). **Ubah:** admin/teknisi sesuai tabel peran, upvote +1 (`supporter_uids`), konfirmasi/tolak hasil, atau pembatalan aman oleh pelapor asli. **Hapus:** tidak ada. |
-| `reports/*/supporters` | Pengguna login | Pemilik, dibuat sekali |
+| `reports` | Pengguna login | **Buat:** pelapor terverifikasi email (pada login password), kondisi awal baku (`supporter_uids == [uid]`, `prioritas_rank in [1..4]`), dan kunci atomik `active_tickets/{locationId}_{categoryId}` tersedia. **Ubah:** admin/teknisi sesuai tabel peran, upvote +1 oleh akun terverifikasi (`supporter_uids`), konfirmasi/tolak hasil, atau pembatalan aman oleh pelapor asli. **Hapus:** tidak ada. |
+| `reports/*/supporters` | Pengguna login | Pemilik terverifikasi, dibuat sekali |
 | `reports/*/logs` | Pengguna login | Aktor berwenang (termasuk pelapor asli untuk log awal dan konfirmasi/tolak hasil), `created_at == request.time`, tidak bisa diubah atau dihapus |
-| `reports/*/messages` | Admin dan pelapor/pedukung laporan tersebut | Admin atau pelapor/pedukung mengirim atas UID dan peran sendiri; pesan teks maksimal 2000 karakter atau lampiran foto milik pengirim, timestamp server; tidak bisa diubah atau dihapus |
+| `reports/*/messages` | Admin dan pelapor/pendukung laporan tersebut | Admin atau pelapor/pendukung mengirim atas UID dan peran sendiri; pesan teks maksimal 2000 karakter atau lampiran foto milik pengirim, timestamp server; tidak bisa diubah atau dihapus |
 | `reports/*/chat_reads/{uid}` | Pemilik penanda baca yang punya akses ke percakapan | Pemilik hanya dapat membuat/memperbarui `read_at` dengan timestamp server; tidak bisa dihapus |
 | `reports/*/feedback/{uid}` | Pelapor pemilik umpan balik, atau Admin | Pelapor asli hanya dapat membuat sekali setelah mengonfirmasi perbaikan; rating 1–5, komentar maksimal 500 karakter; tidak dapat diubah atau dihapus |
 
-Pembaruan status, aktivitas terbaru, dan pesan tersedia di Pusat Pembaruan serta indikator chat dalam aplikasi. Notifikasi hanya ditampilkan di dalam aplikasi ketika aplikasi digunakan; push notification ke tray sistem tidak digunakan. Form laporan menyimpan draf lokal sebelum mengirim; saat offline, pengiriman tidak diantrekan otomatis dan Pelapor harus menekan **Coba lagi** setelah koneksi pulih.
+Pembaruan status, aktivitas terbaru, dan pesan tersedia di Pusat Pembaruan serta indikator chat dalam aplikasi. Notifikasi hanya ditampilkan di dalam aplikasi ketika aplikasi digunakan; push notification ke tray sistem tidak digunakan. Form laporan menyimpan draf lokal dan mendukung `OfflineReportQueue` untuk mengantrekan pengiriman saat offline, mengirim ulang otomatis saat kembali ke beranda atau membuka aplikasi kembali, serta menyediakan tombol kirim ulang manual bila masih gagal.
 
 ---
 
@@ -363,7 +363,7 @@ Lihat pembagian kepemilikan file lengkap dan aturan PR di [docs/PEMBAGIAN_FILE.m
 Catatan:
 * **Perubahan dari versi lama:** `updateReportStatus` kini menerima `actorUid` (String), bukan `actor: AppUser`, dan parameter `assignedTeknisiNama` dihapus (nama teknisi diambil dari `users/{assignedTeknisiUid}`). Kode yang masih memakai signature lama tidak akan lolos kompilasi.
 * Pelanggaran aturan dilaporkan sebagai `Exception` dengan pesan berawalan `403 Forbidden:` (tidak berwenang) atau `422 ...` (transisi/validasi gagal); tiket yang tidak ada: `Laporan tidak ditemukan.`
-* Transaksi Firestore membutuhkan koneksi; saat offline pengiriman laporan tidak otomatis diantrekan. Form menyimpan draf di perangkat dan Pelapor perlu menekan **Coba lagi** saat koneksi pulih.
+* Transaksi Firestore membutuhkan koneksi; saat pengiriman offline, `CreateReportScreen` dapat menyimpan tiket ke `OfflineReportQueue` (bersama draf lokal) untuk dikirim ulang otomatis saat beranda dibuka/aplikasi kembali aktif atau lewat tombol kirim ulang manual.
 
 ---
 
@@ -384,9 +384,9 @@ Catatan:
   * `flutter_image_compress: ^2.5.1` - Kompresi foto oleh `FirestorePhotoStore` sebelum disimpan sebagai base64 di Firestore
   * `qr_flutter: ^4.1.0`, `share_plus: 10.1.4`, `pdf: >=3.11.3 <3.12.0`, `printing: >=5.13.4 <5.14.0` - Pembuatan, berbagi, dan pencetakan stiker QR
 * **Penyimpanan Lokal, UI, Animasi & Utilitas:**
-  * `shared_preferences: ^2.5.5` & `path_provider: ^2.1.5` - Penyimpanan draf laporan, foto draf, dan status onboarding lokal
-  * `google_fonts: ^8.1.0`, `flutter_animate: ^4.5.2`, `lottie: ^3.1.2` - Tipografi, transisi UI, dan animasi onboarding
-  * `intl: ^0.20.3` & `url_launcher: ^6.3.2` - Format tanggal/waktu lokal serta pembukaan tautan eksternal
+  * `shared_preferences: ^2.5.5` & `path_provider: ^2.1.5` - Penyimpanan draf laporan, antrean offline, foto draf, dan status onboarding lokal
+  * `google_fonts: ^8.1.0` & `flutter_animate: ^4.5.2` - Tipografi UI (`Poppins`), transisi, dan animasi onboarding (font `Roboto` TTF dibundel di `assets/fonts/` untuk ekspor PDF)
+  * `url_launcher: ^6.3.2` - Pembukaan tautan eksternal (`mailto` helpdesk) serta pemformatan tanggal lokal di `lib/utils/date_formatting.dart`
 
 ---
 
@@ -409,30 +409,61 @@ Catatan:
 │   ├── screens/
 │   │   ├── auth_gate.dart                 # Navigasi berbasis peran (splash/onboarding/login/verifikasi email/beranda per role)
 │   │   ├── auth/                          # auth_scaffold, login, register, forgot_password, verify_email
-│   │   ├── home/                          # pelapor_home, pelapor_updates_screen, admin_dashboard, admin_master_data_screen, teknisi_dashboard, widgets/
+│   │   ├── home/                          # pelapor_home, pelapor_updates_screen, admin_dashboard, admin_master_data_screen, teknisi_dashboard, widgets/ (termasuk admin_analytics_panel, admin_filters, admin_report_card, user_role_management_sheet)
 │   │   ├── onboarding/                    # onboarding_screen
-│   │   ├── profile/                       # profile_screen, reporter_privacy_screen
-│   │   ├── report/                        # scan_qr, select_location, create_report, category_section, photo_picker_field, report_form_logic, report_section_header, report_submitted
+│   │   ├── profile/                       # profile_screen, reporter_privacy_screen, widgets/ (profile_dialogs, profile_widgets)
+│   │   ├── report/                        # scan_qr, select_location, create_report, create_report_widgets, report_draft_storage, category_section, photo_picker_field, report_form_logic, report_section_header, report_submitted
 │   │   ├── splash/                        # splash_screen
-│   │   └── tracking/                      # report_tracking_screen, report_chat_screen, photo_preview_dialog
+│   │   └── tracking/                      # report_tracking_screen, report_chat_screen, photo_preview_dialog, widgets/ (tracking_action_cards, tracking_progress_section, tracking_summary_card)
 │   ├── services/
-│   │   ├── ai_classifier_service.dart     # Triage teks/foto dan verifikasi foto (Gemini) + heuristik lokal
+│   │   ├── ai_classifier_service.dart     # Triage teks/foto dan verifikasi foto (proxy / Gemini) + heuristik lokal
 │   │   ├── auth_service.dart              # Firebase Auth + profil users/{uid}
-│   │   ├── firebase_seeder.dart           # Seeder master data (6 kategori & 10 lokasi), dipicu manual admin
+│   │   ├── firebase_seeder.dart           # Seeder master data (6 kategori & 10 lokasi), dipicu manual admin (non-release)
+│   │   ├── offline_report_queue.dart      # Antrean offline laporan per akun + retry aman anti-duplikat upload foto
 │   │   ├── photo_store.dart               # Kompresi & penyimpanan foto terkompresi di report_photos/{photoId}
-│   │   ├── report_repository.dart         # Query real-time, master data, lookup Firestore, dan analitik
+│   │   ├── report_pdf_exporter.dart       # Ekspor ringkasan laporan PDF dengan font Roboto & sanitasi teks
+│   │   ├── report_repository.dart         # Query real-time berbatas, master data, lookup Firestore, dan analitik
 │   │   └── report_service.dart            # State machine, anti-duplikasi/upvote, pembatalan, konfirmasi, audit log
 │   ├── theme/                             # app_colors, app_icon_size, app_radius, app_spacing, app_text_theme, app_theme
 │   ├── utils/
+│   │   ├── date_formatting.dart           # Pemformatan tanggal/waktu lokal tanpa ketergantungan intl
+│   │   ├── error_messages.dart            # Pemetaan pesan error ramah pengguna
 │   │   ├── storage_keys.dart              # Kunci penyimpanan lokal
-│   │   └── validators.dart                # Validator form (email kampus, NIM/NIP, password)
+│   │   └── validators.dart                # Validator form (email registrasi / REQUIRE_CAMPUS_EMAIL, NIM/NIP, password)
 │   └── widgets/
 │       ├── app_button.dart                # Tombol standar desain sistem
 │       ├── app_top_bar.dart               # Top bar standar aplikasi
+│       ├── empty_state_card.dart          # Kartu empty state bersama
 │       ├── loading_button.dart
 │       ├── pelapor_bottom_nav_bar.dart    # Navigasi bawah peran Pelapor
 │       ├── report_photo.dart              # Penampil foto laporan ("photo:{photoId}" atau URL http/https)
-│       └── seed_master_data_button.dart   # Tombol "Isi Data Master" di dashboard admin
+│       ├── section_header.dart              # Header bagian berulang
+│       └── seed_master_data_button.dart   # Tombol "Isi Data Master" di dashboard admin (khusus non-release)
+└── test/
+    ├── firestore_rules/                   # Pengujian Firestore Rules via Firebase Emulator (package.json, rules.test.mjs)
+    ├── report/                            # create_report_screen_test, report_form_logic_test, report_navigation_test, report_submitted_screen_test, scan_qr_screen_test, select_location_screen_test, fake_*.dart
+    ├── tracking/                          # report_tracking_screen_test, report_chat_screen_test, fake_tracking_deps.dart
+    ├── widgets/                           # app_top_bar_test, pelapor_bottom_nav_bar_test
+    ├── admin_dashboard_test.dart
+    ├── admin_master_data_screen_test.dart
+    ├── ai_classifier_service_test.dart
+    ├── auth_delete_account_test.dart
+    ├── auth_gate_test.dart
+    ├── firebase_seeder_test.dart
+    ├── offline_report_queue_test.dart
+    ├── onboarding_screen_test.dart
+    ├── pelapor_hero_carousel_test.dart
+    ├── pelapor_home_test.dart
+    ├── photo_store_test.dart
+    ├── profile_screen_test.dart
+    ├── report_models_test.dart
+    ├── report_pdf_exporter_test.dart
+    ├── report_service_test.dart
+    ├── seed_master_data_button_test.dart
+    ├── splash_screen_test.dart
+    ├── teknisi_dashboard_test.dart
+    ├── validators_test.dart
+    └── widget_test.dart
 └── test/
     ├── report/                            # create_report_screen_test, report_form_logic_test, report_navigation_test, report_submitted_screen_test, scan_qr_screen_test, select_location_screen_test, fake_*.dart
     ├── tracking/                          # report_tracking_screen_test, report_chat_screen_test, fake_tracking_deps.dart
@@ -484,40 +515,53 @@ Pendaftaran di aplikasi hanya menghasilkan akun **pelapor** dengan email kampus 
 3. Tanpa dokumen `users/{uid}`, akun yang masuk akan melihat layar "Profil akun tidak ditemukan".
 
 ### 4. Pengisian Data Awal (Seeder & Kelola Master Data)
-Admin dapat mengisi data contoh awal (6 kategori dan 10 ruangan) dengan seeder, atau menambah/mengedit data kampus melalui menu pengelolaan master data. Seeder tidak dipanggil otomatis dari `main()`, karena `firestore.rules` hanya mengizinkan admin menulis koleksi `categories` dan `locations`.
+Admin dapat mengisi data contoh awal (6 kategori dan 10 ruangan) dengan seeder di build debug/profile (`!kReleaseMode`), atau menambah/mengedit data kampus melalui menu pengelolaan master data. Tombol `SeedMasterDataButton` disembunyikan secara otomatis pada build release, dan `main()` tidak memanggil seeder otomatis karena `firestore.rules` hanya mengizinkan admin menulis koleksi `categories` dan `locations`.
 
-1. Deploy rules & indeks ([langkah 5](#5-deploy-firestore-rules--indexes)).
+1. Deploy rules & indeks ([langkah 5](#5-deploy--uji-firestore-rules--indexes)).
 2. Siapkan akun admin ([langkah 3](#3-membuat-akun-admin--teknisi)).
-3. Masuk sebagai admin, lalu pilih **Isi Data Master** untuk data contoh atau **Kelola ruangan dan kategori** untuk mengelola data kampus. Menu kelola ruangan juga dapat membuat stiker QR PNG/PDF.
+3. Masuk sebagai admin, lalu pilih **Isi Data Master** (pada build non-release) untuk data contoh atau **Kelola ruangan dan kategori** untuk mengelola data kampus. Menu kelola ruangan juga dapat membuat stiker QR PNG/PDF.
 
 `FirebaseSeeder.seedMasterDataIfNeeded()` memeriksa `categories` dan `locations` secara terpisah: koleksi yang sudah berisi dilewati, sehingga aman dijalankan ulang.
 
-### 5. Deploy Firestore Rules & Indexes
-Repo belum memiliki `.firebaserc`, jadi proyek harus disebut eksplisit. Perintah berikut men-deploy `firestore.rules` sekaligus `firestore.indexes.json`:
+### 5. Deploy & Uji Firestore Rules & Indexes
+Konfigurasi proyek default sudah tersedia di `.firebaserc` (`sifasilitas-kampus`). Perintah berikut men-deploy `firestore.rules` sekaligus `firestore.indexes.json`:
 ```bash
 firebase login
-firebase deploy --only firestore --project sifasilitas-kampus
+firebase deploy --only firestore
 ```
 Untuk hanya memeriksa sintaks tanpa merilis apa pun, tambahkan `--dry-run`. Rules dan indeks harus di-deploy ulang setiap kali `firestore.rules` atau `firestore.indexes.json` berubah; aplikasi tidak akan bisa menulis `categories`, `locations`, `report_photos`, log tiket, atau menjalankan query `ReportRepository` sebelum konfigurasi terbaru aktif.
 
-### 6. Menjalankan Aplikasi
+Untuk menguji `firestore.rules` secara lokal menggunakan Firebase Firestore Emulator (membutuhkan Java ≥ 21 dan dependensi di `test/firestore_rules/`):
 ```bash
-flutter run --dart-define=GEMINI_API_KEY=<kunci-gemini-anda>
+cd test/firestore_rules
+npm install
+cd ../..
+firebase emulators:exec --only firestore "npm --prefix test/firestore_rules test"
 ```
-`GEMINI_API_KEY` dibaca saat build lewat `String.fromEnvironment` (`AiClassifierService`). Tanpa kunci ini aplikasi tetap berjalan dan memakai heuristik lokal untuk klasifikasi teks; analisis foto dan perbandingan foto teknisi tidak tersedia. Bila kunci aktif, foto terkompresi dikirim ke Google Gemini untuk triage/verifikasi, dan foto laporan tetap disimpan di Firestore setelah dikirim. Pastikan pengguna menyetujui pemrosesan foto oleh layanan tersebut. Secara default aplikasi memakai model `gemini-3.5-flash-lite`, dan dapat dioverride bila diperlukan lewat `--dart-define=GEMINI_MODEL=<nama-model>`.
 
-Agar kunci tidak tertinggal di riwayat shell, simpan di `env.json` (sudah di-`.gitignore`) lalu jalankan dengan `--dart-define-from-file`:
+### 6. Menjalankan Aplikasi
+Konfigurasi runtime/build didukung melalui `--dart-define` / `--dart-define-from-file`:
+* `AI_PROXY_URL` *(disarankan untuk produksi)*: endpoint backend proxy AI agar `GEMINI_API_KEY` tidak ikut tertanam di biner aplikasi klien.
+* `GEMINI_API_KEY`: kunci Gemini API langsung (opsional untuk pengembangan lokal; tanpa `AI_PROXY_URL` maupun `GEMINI_API_KEY`, aplikasi otomatis memakai heuristik lokal untuk klasifikasi teks, sementara analisis foto dan perbandingan foto teknisi tidak aktif).
+* `GEMINI_MODEL`: override model Gemini (default `gemini-3.5-flash-lite`).
+* `REQUIRE_CAMPUS_EMAIL`: set `true` (`--dart-define=REQUIRE_CAMPUS_EMAIL=true`) untuk mewajibkan registrasi memakai domain email kampus (`@usu.ac.id` / `@students.usu.ac.id`); secara default format email valid umum diterima sesuai alur uji/pengembangan.
+
+```bash
+flutter run --dart-define=AI_PROXY_URL=https://contoh-proxy-ai.anda/analyze --dart-define=REQUIRE_CAMPUS_EMAIL=true
+```
+Jika tetap memakai `GEMINI_API_KEY` saat pengembangan lokal, pastikan pengguna menyetujui pemrosesan foto terkompresi oleh Google Gemini. Agar kunci tidak tertinggal di riwayat shell, simpan di `env.json` (sudah di-`.gitignore`) lalu jalankan dengan `--dart-define-from-file`:
 ```json
 {
+  "AI_PROXY_URL": "",
   "GEMINI_API_KEY": "<kunci-gemini-anda>",
-  "GEMINI_MODEL": "gemini-3.5-flash-lite"
+  "GEMINI_MODEL": "gemini-3.5-flash-lite",
+  "REQUIRE_CAMPUS_EMAIL": "true"
 }
 ```
-*(Key `GEMINI_MODEL` bersifat opsional dan dapat dihilangkan bila memakai model default.)*
 ```bash
 flutter run --dart-define-from-file=env.json
 ```
-Kunci yang diberikan lewat `--dart-define` ikut tertanam di berkas aplikasi hasil build, jadi jangan membagikan build yang memuat kunci pribadi dan jangan pernah meng-commit kunci tersebut.
+Kunci yang diberikan lewat `--dart-define` (seperti `GEMINI_API_KEY`) ikut tertanam di berkas aplikasi hasil build, jadi gunakan `AI_PROXY_URL` untuk rilis produksi dan jangan pernah membagikan build pribadi atau meng-commit `env.json`.
 
 ### 7. Menjalankan Test
 ```bash

@@ -1,0 +1,14 @@
+{
+  "name": "sifasilitas-firestore-rules-tests",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Suite pengujian keamanan Firestore Security Rules untuk SiFasilitas",
+  "type": "module",
+  "scripts": {
+    "test": "node --test rules.test.mjs"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^3.0.4",
+    "firebase": "^10.13.0"
+  }
+}

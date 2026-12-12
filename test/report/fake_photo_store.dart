@@ -23,7 +23,11 @@ class FakePhotoStore implements PhotoStore {
       Uint8List.fromList([1, 2, 3]);
 
   @override
-  Future<String> uploadPhoto(File file) async {
+  Future<String> uploadPhoto(
+    File file, {
+    String scope = 'report',
+    String? reportId,
+  }) async {
     uploads.add(file.path);
     final e = error;
     if (e != null) throw e;
@@ -31,6 +35,23 @@ class FakePhotoStore implements PhotoStore {
     if (wait != null) return wait.future;
     return ref;
   }
+
+  @override
+  Future<String> uploadCompressedBytes(
+    Uint8List bytes, {
+    String scope = 'report',
+    String? reportId,
+  }) async {
+    uploads.add('bytes:${bytes.length}');
+    final e = error;
+    if (e != null) throw e;
+    final wait = pending;
+    if (wait != null) return wait.future;
+    return ref;
+  }
+
+  @override
+  void clearCache() {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

@@ -7,6 +7,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_icon_size.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
+import '../../utils/error_messages.dart';
 import '../../utils/validators.dart';
 import '../../widgets/loading_button.dart';
 import '../../widgets/app_top_bar.dart';
@@ -71,6 +72,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         password: _passwordController.text,
         subRole: _subRole,
       );
+      if (!mounted) return;
       navigator.popUntil((route) => route.isFirst);
       messenger.showSnackBar(
         const SnackBar(
@@ -80,7 +82,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ),
       );
     } on AuthException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      if (mounted) messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              friendlyErrorMessage(
+                e,
+                fallback: 'Gagal membuat akun. Silakan coba lagi.',
+              ),
+            ),
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -145,7 +160,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               fontWeight: FontWeight.w700,
                             ),
                           ),
-                          const SizedBox(height: 2),
+                          const SizedBox(height: AppSpacing.xs),
                           Text(
                             'Daftarkan diri sebagai pelapor fasilitas kampus',
                             style: theme.textTheme.bodySmall?.copyWith(
@@ -185,7 +200,26 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           selected: _subRole == role,
                           onTap: _loading
                               ? null
-                              : () => setState(() => _subRole = role),
+                              : () {
+                                  setState(() {
+                                    _subRole = role;
+                                    final maxLen = Validators.identityLength(
+                                      role,
+                                    );
+                                    if (_identityController.text.length >
+                                        maxLen) {
+                                      _identityController.text =
+                                          _identityController.text.substring(
+                                            0,
+                                            maxLen,
+                                          );
+                                      _identityController.selection =
+                                          TextSelection.collapsed(
+                                            offset: maxLen,
+                                          );
+                                    }
+                                  });
+                                },
                         ),
                       ),
                     ),
@@ -196,7 +230,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 duration: const Duration(milliseconds: 200),
                 child: Padding(
                   key: ValueKey(_subRole),
-                  padding: const EdgeInsets.only(left: 4),
+                  padding: const EdgeInsets.only(left: AppSpacing.xs),
                   child: Row(
                     children: [
                       Icon(
@@ -204,7 +238,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         size: 13,
                         color: AppColors.primary,
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: AppSpacing.xs),
                       Expanded(
                         child: Text(
                           _subRoleDesc[_subRole] ?? '',
@@ -288,13 +322,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       keyboardType: TextInputType.emailAddress,
                       textInputAction: TextInputAction.next,
                       autofillHints: const [AutofillHints.email],
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Email',
-                        hintText: 'nama@email.com',
-                        helperText: 'Gunakan email aktif untuk verifikasi akun',
-                        prefixIcon: Icon(Icons.email_outlined),
+                        hintText: Validators.requireCampusEmail
+                            ? 'nama@students.usu.ac.id'
+                            : 'nama@email.com',
+                        helperText: Validators.requireCampusEmail
+                            ? 'Gunakan email kampus (@students.usu.ac.id atau @usu.ac.id)'
+                            : 'Gunakan email aktif untuk verifikasi akun',
+                        prefixIcon: const Icon(Icons.email_outlined),
                       ),
-                      validator: Validators.email,
+                      validator: Validators.registrationEmail,
                     ),
                     const SizedBox(height: AppSpacing.md),
                     TextFormField(
@@ -362,36 +400,45 @@ class _RoleChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.primaryContainer : AppColors.surface,
-          border: Border.all(
-            color: selected ? AppColors.primary : AppColors.border,
-            width: selected ? 1.5 : 1,
-          ),
-          borderRadius: BorderRadius.circular(AppRadius.md),
-        ),
-        child: Column(
-          children: [
-            Icon(
-              icon,
-              size: AppIconSize.md,
-              color: selected ? AppColors.primary : AppColors.muted,
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.labelSmall?.copyWith(
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: selected ? AppColors.primary : AppColors.muted,
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: GestureDetector(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+            decoration: BoxDecoration(
+              color: selected ? AppColors.primaryContainer : AppColors.surface,
+              border: Border.all(
+                color: selected ? AppColors.primary : AppColors.border,
+                width: selected ? 1.5 : 1,
               ),
+              borderRadius: BorderRadius.circular(AppRadius.md),
             ),
-          ],
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: AppIconSize.md,
+                  color: selected ? AppColors.primary : AppColors.muted,
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected ? AppColors.primary : AppColors.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -434,10 +481,7 @@ class _SectionLabel extends StatelessWidget {
         ),
         const SizedBox(width: AppSpacing.sm),
         Expanded(
-          child: Container(
-            height: 1,
-            color: color.withValues(alpha: 0.16),
-          ),
+          child: Container(height: 1, color: color.withValues(alpha: 0.16)),
         ),
       ],
     );

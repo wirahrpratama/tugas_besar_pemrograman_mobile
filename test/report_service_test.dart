@@ -58,6 +58,7 @@ class _InMemoryStore {
   final Map<String, Map<String, dynamic>> docs = {};
   final List<({String op, String path, Map<String, dynamic> data})> ops = [];
   int _seq = 0;
+  String? throwPermissionDeniedIfUpdateHasKey;
 
   String nextId() => 'doc_${++_seq}_abcdef';
 }
@@ -95,10 +96,18 @@ class _FakeTx extends Fake implements Transaction {
     DocumentReference<Object?> documentReference,
     Map<Object, Object?> data,
   ) {
+    final casted = data.map((k, v) => MapEntry(k.toString(), v));
+    final forbiddenKey = _store.throwPermissionDeniedIfUpdateHasKey;
+    if (forbiddenKey != null && casted.containsKey(forbiddenKey)) {
+      throw FirebaseException(
+        plugin: 'cloud_firestore',
+        code: 'permission-denied',
+        message: 'Simulated rules rejection for $forbiddenKey.',
+      );
+    }
     final current = Map<String, dynamic>.from(
       _store.docs[documentReference.path] ?? {},
     );
-    final casted = data.map((k, v) => MapEntry(k.toString(), v));
     current.addAll(casted);
     _store.docs[documentReference.path] = current;
     _store.ops.add((op: 'update', path: documentReference.path, data: casted));
@@ -431,7 +440,7 @@ void main() {
           reporter: pelapor,
           location: lokasi,
           category: kategori,
-          deskripsi: 'AC mati',
+          deskripsi: 'AC mati total di ruangan',
           fotoSebelumUrl: 'photo:p1',
           aiSuggestedPriority: 'darurat',
         );
@@ -454,7 +463,7 @@ void main() {
           reporter: pendukung,
           location: lokasi,
           category: kategori,
-          deskripsi: 'AC juga mati',
+          deskripsi: 'AC juga mati tidak menyala',
           fotoSebelumUrl: 'photo:p2',
         );
         expect(res2['merged'], isTrue);
@@ -467,43 +476,47 @@ void main() {
       },
     );
 
-    test('addSupport menambah dukungan atomik tanpa membuat tiket baru', () async {
-      final created = await service.submitReport(
-        reporter: pelapor,
-        location: lokasi,
-        category: kategori,
-        deskripsi: 'AC mati',
-        fotoSebelumUrl: 'photo:p1',
-      );
-      final reportId = created['report_id'] as String;
+    test(
+      'addSupport menambah dukungan atomik tanpa membuat tiket baru',
+      () async {
+        final created = await service.submitReport(
+          reporter: pelapor,
+          location: lokasi,
+          category: kategori,
+          deskripsi: 'AC mati dan ruangan terasa panas',
+          fotoSebelumUrl: 'photo:p1',
+        );
+        final reportId = created['report_id'] as String;
 
-      final result = await service.addSupport(
-        reportId: reportId,
-        reporter: pendukung,
-      );
+        final result = await service.addSupport(
+          reportId: reportId,
+          reporter: pendukung,
+        );
 
-      expect(result['merged'], isTrue);
-      expect(result['already_supported'], isFalse);
-      expect(
-        db.store.docs['reports/$reportId/supporters/${pendukung.uid}']
-            ?['user_uid'],
-        pendukung.uid,
-      );
-      expect(
-        db.store.ops.any(
-          (operation) =>
-              operation.op == 'update' &&
-              operation.path == 'reports/$reportId' &&
-              operation.data.containsKey('upvotes_count'),
-        ),
-        isTrue,
-      );
-      final repeat = await service.addSupport(
-        reportId: reportId,
-        reporter: pendukung,
-      );
-      expect(repeat['already_supported'], isTrue);
-    });
+        expect(result['merged'], isTrue);
+        expect(result['already_supported'], isFalse);
+        expect(
+          db
+              .store
+              .docs['reports/$reportId/supporters/${pendukung.uid}']?['user_uid'],
+          pendukung.uid,
+        );
+        expect(
+          db.store.ops.any(
+            (operation) =>
+                operation.op == 'update' &&
+                operation.path == 'reports/$reportId' &&
+                operation.data.containsKey('upvotes_count'),
+          ),
+          isTrue,
+        );
+        final repeat = await service.addSupport(
+          reportId: reportId,
+          reporter: pendukung,
+        );
+        expect(repeat['already_supported'], isTrue);
+      },
+    );
 
     test(
       'submitReport mengembalikan report_id di ketiga cabang (baru, gabung, sudah mendukung)',
@@ -512,7 +525,7 @@ void main() {
           reporter: pelapor,
           location: lokasi,
           category: kategori,
-          deskripsi: 'AC mati',
+          deskripsi: 'AC mati sama sekali sejak pagi',
           fotoSebelumUrl: 'photo:p1',
         );
         final reportPath = db.store.ops
@@ -531,7 +544,7 @@ void main() {
           reporter: pendukung,
           location: lokasi,
           category: kategori,
-          deskripsi: 'AC juga mati',
+          deskripsi: 'AC juga mati di sisi depan',
           fotoSebelumUrl: 'photo:p2',
         );
         expect(gabung['merged'], isTrue);
@@ -542,12 +555,49 @@ void main() {
           reporter: pendukung,
           location: lokasi,
           category: kategori,
-          deskripsi: 'Masih mati',
+          deskripsi: 'AC masih mati belum diperbaiki',
           fotoSebelumUrl: 'photo:p3',
         );
         expect(ulang['merged'], isTrue);
         expect(ulang['already_supported'], isTrue);
         expect(ulang['report_id'], reportId);
+      },
+    );
+
+    test(
+      'submitReport menolak deskripsi < 15 karakter dan peran non-pelapor',
+      () async {
+        await expectLater(
+          service.submitReport(
+            reporter: pelapor,
+            location: lokasi,
+            category: kategori,
+            deskripsi: 'Pendek',
+            fotoSebelumUrl: 'photo:p1',
+          ),
+          throwsA(
+            predicate((e) => e.toString().contains('422 Validasi Gagal')),
+          ),
+        );
+
+        const adminUser = AppUser(
+          uid: 'u_admin',
+          nama: 'Admin',
+          identityNumber: '198001012010011001',
+          email: 'admin@usu.ac.id',
+          subRole: 'admin',
+          role: UserRole.admin,
+        );
+        await expectLater(
+          service.submitReport(
+            reporter: adminUser,
+            location: lokasi,
+            category: kategori,
+            deskripsi: 'AC mati total di ruangan utama',
+            fotoSebelumUrl: 'photo:p1',
+          ),
+          throwsA(predicate((e) => e.toString().contains('403 Forbidden'))),
+        );
       },
     );
 
@@ -673,6 +723,74 @@ void main() {
             predicate((e) => e.toString().contains('422 Transisi Ilegal')),
           ),
         );
+      },
+    );
+
+    test(
+      'updateReportStatus resolved menulis resolved_at dan fallback tanpa resolved_at saat permission-denied',
+      () async {
+        db.store.docs['reports/rep_res'] = {
+          'reporter_uid': 'u_pelapor',
+          'assigned_teknisi_uid': 'u_teknisi',
+          'location_id': 'loc_r101',
+          'category_id': 'cat_ac',
+          'status': 'in_progress',
+          'confirmed_by_reporter': false,
+        };
+        db.store.docs['active_tickets/loc_r101_cat_ac'] = {
+          'report_id': 'rep_res',
+        };
+
+        await service.updateReportStatus(
+          reportId: 'rep_res',
+          actorUid: 'u_teknisi',
+          newStatus: ReportStatus.resolved,
+          catatan: 'Selesai diperbaiki.',
+          fotoSesudahUrl: 'photo:after1',
+        );
+
+        expect(db.store.docs['reports/rep_res']!['status'], 'resolved');
+        expect(
+          db.store.docs['reports/rep_res']!['foto_sesudah_url'],
+          'photo:after1',
+        );
+        expect(
+          db.store.docs['reports/rep_res']!.containsKey('resolved_at'),
+          isTrue,
+        );
+        expect(db.store.docs['active_tickets/loc_r101_cat_ac'], isNull);
+
+        db.store.docs['reports/rep_res_legacy'] = {
+          'reporter_uid': 'u_pelapor',
+          'assigned_teknisi_uid': 'u_teknisi',
+          'location_id': 'loc_r101',
+          'category_id': 'cat_ac',
+          'status': 'in_progress',
+          'confirmed_by_reporter': false,
+        };
+        db.store.docs['active_tickets/loc_r101_cat_ac'] = {
+          'report_id': 'rep_res_legacy',
+        };
+        db.store.throwPermissionDeniedIfUpdateHasKey = 'resolved_at';
+
+        await service.updateReportStatus(
+          reportId: 'rep_res_legacy',
+          actorUid: 'u_teknisi',
+          newStatus: ReportStatus.resolved,
+          catatan: 'Selesai diperbaiki.',
+          fotoSesudahUrl: 'photo:after2',
+        );
+
+        expect(db.store.docs['reports/rep_res_legacy']!['status'], 'resolved');
+        expect(
+          db.store.docs['reports/rep_res_legacy']!['foto_sesudah_url'],
+          'photo:after2',
+        );
+        expect(
+          db.store.docs['reports/rep_res_legacy']!.containsKey('resolved_at'),
+          isFalse,
+        );
+        expect(db.store.docs['active_tickets/loc_r101_cat_ac'], isNull);
       },
     );
   });

@@ -198,17 +198,13 @@ class _StatusHeader extends StatelessWidget {
         Text(
           judul,
           textAlign: TextAlign.center,
-          style: theme.textTheme.headlineSmall?.copyWith(
-            color: AppColors.ink,
-          ),
+          style: theme.textTheme.headlineSmall?.copyWith(color: AppColors.ink),
         ),
         const SizedBox(height: AppSpacing.sm),
         Text(
           penjelasan,
           textAlign: TextAlign.center,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: AppColors.muted,
-          ),
+          style: theme.textTheme.bodyMedium?.copyWith(color: AppColors.muted),
         ),
       ],
     );
@@ -291,15 +287,11 @@ class _Baris extends StatelessWidget {
         children: [
           Text(
             label,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: AppColors.muted,
-            ),
+            style: theme.textTheme.bodySmall?.copyWith(color: AppColors.muted),
           ),
           const SizedBox(height: AppSpacing.xs),
           DefaultTextStyle.merge(
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: AppColors.ink,
-            ),
+            style: theme.textTheme.titleSmall?.copyWith(color: AppColors.ink),
             child: child,
           ),
         ],

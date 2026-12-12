@@ -20,10 +20,6 @@ class LoadingButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppButton(
-      label: label,
-      loading: loading,
-      onPressed: onPressed,
-    );
+    return AppButton(label: label, loading: loading, onPressed: onPressed);
   }
 }

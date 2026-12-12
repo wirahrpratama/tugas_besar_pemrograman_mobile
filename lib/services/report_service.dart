@@ -8,6 +8,13 @@ class ReportService {
 
   FirebaseFirestore get _db => _dbOverride ?? FirebaseFirestore.instance;
 
+  static const Set<String> _validPriorities = {
+    'rendah',
+    'sedang',
+    'tinggi',
+    'darurat',
+  };
+
   /// Nilai status (string Firestore) yang dianggap tiket masih aktif.
   static const List<String> _activeStatusValues = [
     'reported',
@@ -169,12 +176,38 @@ class ReportService {
     required String fotoSebelumUrl,
     String? aiSuggestedPriority,
   }) async {
+    if (reporter.role != UserRole.pelapor) {
+      throw Exception(
+        '403 Forbidden: Hanya akun pelapor yang dapat membuat laporan.',
+      );
+    }
+    final trimmedDeskripsi = deskripsi.trim();
+    if (trimmedDeskripsi.length < 15 || trimmedDeskripsi.length > 500) {
+      throw Exception(
+        '422 Validasi Gagal: Deskripsi kerusakan harus antara 15 hingga 500 karakter.',
+      );
+    }
+    final trimmedFoto = fotoSebelumUrl.trim();
+    if (trimmedFoto.isEmpty || trimmedFoto.length > 2048) {
+      throw Exception(
+        '422 Validasi Gagal: Foto sebelum perbaikan wajib dilampirkan.',
+      );
+    }
+
     final now = DateTime.now();
     final slaDeadline = now.add(Duration(hours: category.targetSlaJam));
-    final rawPriority = aiSuggestedPriority?.trim();
-    final prioritas = (rawPriority != null && rawPriority.isNotEmpty)
-        ? rawPriority.toLowerCase()
-        : category.prioritasDefault;
+    final candidatePriority = aiSuggestedPriority?.trim().toLowerCase();
+    final fallbackPriority =
+        _validPriorities.contains(
+          category.prioritasDefault.trim().toLowerCase(),
+        )
+        ? category.prioritasDefault.trim().toLowerCase()
+        : 'sedang';
+    final prioritas =
+        (candidatePriority != null &&
+            _validPriorities.contains(candidatePriority))
+        ? candidatePriority
+        : fallbackPriority;
 
     final lockRef = _db
         .collection('active_tickets')
@@ -264,8 +297,8 @@ class ReportService {
         'prioritas': prioritas,
         'prioritas_rank': Report.priorityRankFor(prioritas),
         'target_sla_jam': category.targetSlaJam,
-        'deskripsi': deskripsi,
-        'foto_sebelum_url': fotoSebelumUrl,
+        'deskripsi': trimmedDeskripsi,
+        'foto_sebelum_url': trimmedFoto,
         'foto_sesudah_url': null,
         'status': ReportStatus.reported.value,
         'assigned_teknisi_uid': null,
@@ -323,6 +356,43 @@ class ReportService {
     required String catatan,
     String? assignedTeknisiUid,
     String? fotoSesudahUrl,
+  }) async {
+    try {
+      await _runStatusUpdateTransaction(
+        reportId: reportId,
+        actorUid: actorUid,
+        newStatus: newStatus,
+        catatan: catatan,
+        assignedTeknisiUid: assignedTeknisiUid,
+        fotoSesudahUrl: fotoSesudahUrl,
+        includeResolvedAt: newStatus == ReportStatus.resolved,
+      );
+    } on FirebaseException catch (e) {
+      if (newStatus == ReportStatus.resolved && e.code == 'permission-denied') {
+        // Fallback jika rules di server belum menyertakan field `resolved_at`.
+        await _runStatusUpdateTransaction(
+          reportId: reportId,
+          actorUid: actorUid,
+          newStatus: newStatus,
+          catatan: catatan,
+          assignedTeknisiUid: assignedTeknisiUid,
+          fotoSesudahUrl: fotoSesudahUrl,
+          includeResolvedAt: false,
+        );
+        return;
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> _runStatusUpdateTransaction({
+    required String reportId,
+    required String actorUid,
+    required ReportStatus newStatus,
+    required String catatan,
+    String? assignedTeknisiUid,
+    String? fotoSesudahUrl,
+    required bool includeResolvedAt,
   }) async {
     final reportRef = _db.collection('reports').doc(reportId);
     final actorRef = _db.collection('users').doc(actorUid);
@@ -417,8 +487,17 @@ class ReportService {
         teknisiNama = teknisi.nama;
       }
 
+      if (newStatus != ReportStatus.resolved && fotoSesudahUrl != null) {
+        throw Exception(
+          '422 Validasi Gagal: Foto sesudah hanya dapat dilampirkan saat menyelesaikan tiket.',
+        );
+      }
+
+      final trimmedFotoSesudah = fotoSesudahUrl?.trim();
       if (newStatus == ReportStatus.resolved &&
-          (fotoSesudahUrl == null || fotoSesudahUrl.isEmpty)) {
+          (trimmedFotoSesudah == null ||
+              trimmedFotoSesudah.isEmpty ||
+              trimmedFotoSesudah.length > 2048)) {
         throw Exception(
           '422 Validasi Gagal: Teknisi wajib mengunggah Foto Sesudah perbaikan sebelum menutup tiket ke Resolved.',
         );
@@ -454,12 +533,12 @@ class ReportService {
         updates['assigned_teknisi_nama'] = teknisiNama;
       }
 
-      if (newStatus == ReportStatus.resolved) {
+      if (includeResolvedAt) {
         updates['resolved_at'] = FieldValue.serverTimestamp();
       }
 
-      if (fotoSesudahUrl != null) {
-        updates['foto_sesudah_url'] = fotoSesudahUrl;
+      if (trimmedFotoSesudah != null) {
+        updates['foto_sesudah_url'] = trimmedFotoSesudah;
       }
 
       transaction.update(reportRef, updates);
@@ -502,6 +581,7 @@ class ReportService {
     String? reason,
   }) async {
     final reportRef = _db.collection('reports').doc(reportId);
+    final actorRef = _db.collection('users').doc(reporterUid);
     final logRef = reportRef.collection('logs').doc();
     final trimmedReason = reason?.trim() ?? '';
     if (trimmedReason.length > 500) {
@@ -513,7 +593,20 @@ class ReportService {
     }
 
     await _db.runTransaction((transaction) async {
+      final actorSnap = await transaction.get(actorRef);
       final reportSnap = await transaction.get(reportRef);
+      final actorData = actorSnap.data();
+      String? actorNamaFromProfile;
+      if (actorSnap.exists && actorData != null) {
+        final actor = AppUser.fromMap(reporterUid, actorData);
+        if (actor.role != UserRole.pelapor) {
+          throw StateError(
+            'Hanya akun pelapor yang dapat membatalkan laporan.',
+          );
+        }
+        actorNamaFromProfile = actor.nama;
+      }
+
       final data = reportSnap.data();
       if (!reportSnap.exists || data == null) {
         throw StateError('Laporan tidak ditemukan.');
@@ -555,7 +648,8 @@ class ReportService {
       if (shouldDeleteLock) transaction.delete(lockRef);
       transaction.set(logRef, {
         'actor_uid': reporterUid,
-        'actor_nama': (data['reporter_name'] ?? '').toString(),
+        'actor_nama':
+            actorNamaFromProfile ?? (data['reporter_name'] ?? '').toString(),
         'actor_role': UserRole.pelapor.name,
         'status_lama': ReportStatus.reported.value,
         'status_baru': ReportStatus.cancelled.value,
@@ -649,6 +743,10 @@ class ReportService {
             if (!lockReportSnap.exists ||
                 !_activeStatusValues.contains(lockReportStatus)) {
               lockToRestore = lockRef;
+            } else if (lockReportId != reportId) {
+              throw Exception(
+                '422 Validasi Gagal: Sudah ada tiket aktif baru untuk fasilitas ini. Gunakan tiket aktif tersebut atau hubungi Admin.',
+              );
             }
           }
         }

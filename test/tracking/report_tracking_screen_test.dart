@@ -199,11 +199,16 @@ void main() {
         expect(find.text('Pak Budi'), findsOneWidget);
         expect(find.text('Foto kerusakan awal'), findsOneWidget);
         expect(find.text('Bukti foto setelah perbaikan'), findsOneWidget);
-        expect(photoStore.loadedRefs, containsAll(['photo:before-1', 'photo:after-1']));
+        expect(
+          photoStore.loadedRefs,
+          containsAll(['photo:before-1', 'photo:after-1']),
+        );
 
         // Ketuk foto kerusakan awal untuk membuka pratinjau.
         await tester.ensureVisible(find.text('Foto kerusakan awal'));
-        await tester.tap(find.bySemanticsLabel('Foto kerusakan awal. Ketuk untuk memperbesar'));
+        await tester.tap(
+          find.bySemanticsLabel('Foto kerusakan awal. Ketuk untuk memperbesar'),
+        );
         await tester.pumpAndSettle();
         expect(find.byType(InteractiveViewer), findsOneWidget);
         expect(find.text('100%'), findsOneWidget);
@@ -311,7 +316,10 @@ void main() {
           250,
           scrollable: find.byType(Scrollable).first,
         );
-        expect(find.text('Admin Fasilitas (Admin) • 4 Des 2026, 09:15'), findsOneWidget);
+        expect(
+          find.text('Admin Fasilitas (Admin) • 4 Des 2026, 09:15'),
+          findsOneWidget,
+        );
         expect(find.text('Duplikat aset lama.'), findsOneWidget);
       },
     );
@@ -394,10 +402,7 @@ void main() {
         250,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(
-        find.text('Belum ada pembaruan status tambahan.'),
-        findsOneWidget,
-      );
+      expect(find.text('Belum ada pembaruan status tambahan.'), findsOneWidget);
     });
   });
 
@@ -409,7 +414,12 @@ void main() {
         final repo = FakeTrackingRepository(initialReport: report);
         final service = FakeTrackingService();
 
-        await pumpTracking(tester, report: report, repo: repo, service: service);
+        await pumpTracking(
+          tester,
+          report: report,
+          repo: repo,
+          service: service,
+        );
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('Ya, perbaikan selesai'));
@@ -429,7 +439,10 @@ void main() {
         await tester.pumpAndSettle();
 
         // Tombol kirim alasan nonaktif sebelum teks diisi.
-        final submitReasonBtn = find.widgetWithText(FilledButton, 'Kirim alasan');
+        final submitReasonBtn = find.widgetWithText(
+          FilledButton,
+          'Kirim alasan',
+        );
         expect(tester.widget<FilledButton>(submitReasonBtn).onPressed, isNull);
 
         await tester.enterText(
@@ -453,25 +466,31 @@ void main() {
       },
     );
 
-    testWidgets('menampilkan pesan error rapi bila konfirmasi melempar StateError', (
-      tester,
-    ) async {
-      final report = makeTrackingReport(status: ReportStatus.resolved);
-      final repo = FakeTrackingRepository(initialReport: report);
-      final service = FakeTrackingService()
-        ..confirmError = StateError('Koneksi terputus.');
+    testWidgets(
+      'menampilkan pesan error rapi bila konfirmasi melempar StateError',
+      (tester) async {
+        final report = makeTrackingReport(status: ReportStatus.resolved);
+        final repo = FakeTrackingRepository(initialReport: report);
+        final service = FakeTrackingService()
+          ..confirmError = StateError('Koneksi terputus.');
 
-      await pumpTracking(tester, report: report, repo: repo, service: service);
-      await tester.pumpAndSettle();
+        await pumpTracking(
+          tester,
+          report: report,
+          repo: repo,
+          service: service,
+        );
+        await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Ya, perbaikan selesai'));
-      await tester.pumpAndSettle();
+        await tester.tap(find.text('Ya, perbaikan selesai'));
+        await tester.pumpAndSettle();
 
-      expect(
-        find.text('Konfirmasi gagal disimpan: Koneksi terputus.'),
-        findsOneWidget,
-      );
-    });
+        expect(
+          find.text('Konfirmasi gagal disimpan: Koneksi terputus.'),
+          findsOneWidget,
+        );
+      },
+    );
 
     testWidgets(
       'kartu penilaian memvalidasi bintang, tidak re-subscribe stream, dan menampilkan feedback tersimpan',
@@ -594,27 +613,28 @@ void main() {
       },
     );
 
-    testWidgets('admin melihat tombol Chat Pelapor dan dapat membuka layar chat', (
-      tester,
-    ) async {
-      final report = makeTrackingReport(status: ReportStatus.inProgress);
-      final repo = FakeTrackingRepository(initialReport: report);
+    testWidgets(
+      'admin melihat tombol Chat Pelapor dan dapat membuka layar chat',
+      (tester) async {
+        final report = makeTrackingReport(status: ReportStatus.inProgress);
+        final repo = FakeTrackingRepository(initialReport: report);
 
-      await pumpTracking(
-        tester,
-        report: report,
-        user: trackingAdminUser,
-        repo: repo,
-      );
-      await tester.pumpAndSettle();
+        await pumpTracking(
+          tester,
+          report: report,
+          user: trackingAdminUser,
+          repo: repo,
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.text('Komunikasi dengan Pelapor'), findsOneWidget);
-      await tester.tap(find.text('Chat Pelapor'));
-      await tester.pumpAndSettle();
+        expect(find.text('Komunikasi dengan Pelapor'), findsOneWidget);
+        await tester.tap(find.text('Chat Pelapor'));
+        await tester.pumpAndSettle();
 
-      expect(find.byType(ReportChatScreen), findsOneWidget);
-      expect(find.text('Chat Pelapor'), findsWidgets);
-    });
+        expect(find.byType(ReportChatScreen), findsOneWidget);
+        expect(find.text('Chat Pelapor'), findsWidgets);
+      },
+    );
 
     testWidgets(
       'tata letak bebas overflow pada layar HP 360 dp dengan teks panjang',

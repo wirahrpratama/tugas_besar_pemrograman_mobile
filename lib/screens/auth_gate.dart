@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -15,23 +17,84 @@ import 'home/teknisi_dashboard.dart';
 /// Gerbang navigasi berbasis peran:
 /// belum login -> Login; pelapor belum verifikasi email -> Verifikasi;
 /// selain itu -> beranda sesuai `users/{uid}.role`.
-class AuthGate extends StatelessWidget {
+class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
 
   @override
+  State<AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<AuthGate> {
+  AuthService? _auth;
+  Stream<User?>? _authStream;
+  String? _trackedUid;
+  Stream<AppUser?>? _profileStream;
+  Timer? _registrationGraceTimer;
+  bool _inRegistrationGrace = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextAuth = context.read<AuthService>();
+    if (!identical(nextAuth, _auth)) {
+      _auth?.registering.removeListener(_onRegisteringChanged);
+      _auth = nextAuth;
+      _auth!.registering.addListener(_onRegisteringChanged);
+      _authStream = _auth!.userChanges();
+      _trackedUid = null;
+      _profileStream = null;
+      _inRegistrationGrace = _auth!.isRegistering;
+    }
+  }
+
+  void _onRegisteringChanged() {
+    if (!mounted) return;
+    final registering = _auth?.isRegistering ?? false;
+    _registrationGraceTimer?.cancel();
+    if (registering) {
+      setState(() => _inRegistrationGrace = true);
+      return;
+    }
+    setState(() => _inRegistrationGrace = true);
+    _registrationGraceTimer = Timer(const Duration(milliseconds: 500), () {
+      if (mounted) {
+        setState(() => _inRegistrationGrace = false);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _registrationGraceTimer?.cancel();
+    _auth?.registering.removeListener(_onRegisteringChanged);
+    super.dispose();
+  }
+
+  Stream<AppUser?> _streamForUser(String uid) {
+    if (_trackedUid != uid || _profileStream == null) {
+      _trackedUid = uid;
+      _profileStream = _auth!.watchAppUser(uid);
+    }
+    return _profileStream!;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final auth = context.read<AuthService>();
     return StreamBuilder<User?>(
-      stream: auth.userChanges(),
+      stream: _authStream,
       builder: (context, authSnap) {
         if (authSnap.connectionState == ConnectionState.waiting) {
           return const _LoadingScreen();
         }
         final user = authSnap.data;
-        if (user == null) return const LoginScreen();
+        if (user == null) {
+          _trackedUid = null;
+          _profileStream = null;
+          return const LoginScreen();
+        }
 
         return StreamBuilder<AppUser?>(
-          stream: auth.watchAppUser(user.uid),
+          stream: _streamForUser(user.uid),
           builder: (context, profileSnap) {
             if (profileSnap.hasError) {
               return const _ProfileProblemScreen(
@@ -45,6 +108,9 @@ class AuthGate extends StatelessWidget {
             }
             final profile = profileSnap.data;
             if (profile == null) {
+              if ((_auth?.isRegistering ?? false) || _inRegistrationGrace) {
+                return const _LoadingScreen();
+              }
               return const _ProfileProblemScreen(
                 message:
                     'Profil akun tidak ditemukan. Hubungi admin fasilitas.',

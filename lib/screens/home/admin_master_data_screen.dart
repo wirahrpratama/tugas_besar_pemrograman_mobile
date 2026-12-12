@@ -18,6 +18,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_icon_size.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
+import '../../utils/error_messages.dart';
 import '../../widgets/app_top_bar.dart';
 
 class AdminMasterDataScreen extends StatelessWidget {
@@ -54,10 +55,7 @@ class AdminMasterDataScreen extends StatelessWidget {
                       icon: Icon(Icons.meeting_room_outlined),
                       text: 'Ruangan',
                     ),
-                    Tab(
-                      icon: Icon(Icons.category_outlined),
-                      text: 'Kategori',
-                    ),
+                    Tab(icon: Icon(Icons.category_outlined), text: 'Kategori'),
                   ],
                 ),
               ),
@@ -77,13 +75,35 @@ class AdminMasterDataScreen extends StatelessWidget {
   }
 }
 
-class _LocationManagement extends StatelessWidget {
+class _LocationManagement extends StatefulWidget {
   const _LocationManagement({required this.repository});
 
   final ReportRepository repository;
 
   @override
+  State<_LocationManagement> createState() => _LocationManagementState();
+}
+
+class _LocationManagementState extends State<_LocationManagement> {
+  late Stream<List<CampusLocation>> _locationsStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _locationsStream = widget.repository.watchLocations();
+  }
+
+  @override
+  void didUpdateWidget(covariant _LocationManagement oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.repository, widget.repository)) {
+      _locationsStream = widget.repository.watchLocations();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final repository = widget.repository;
     return Column(
       children: [
         Padding(
@@ -99,7 +119,7 @@ class _LocationManagement extends StatelessWidget {
         ),
         Expanded(
           child: StreamBuilder<List<CampusLocation>>(
-            stream: repository.watchLocations(),
+            stream: _locationsStream,
             builder: (context, snapshot) {
               if (snapshot.hasError) {
                 return const Center(
@@ -162,13 +182,35 @@ class _LocationManagement extends StatelessWidget {
   }
 }
 
-class _CategoryManagement extends StatelessWidget {
+class _CategoryManagement extends StatefulWidget {
   const _CategoryManagement({required this.repository});
 
   final ReportRepository repository;
 
   @override
+  State<_CategoryManagement> createState() => _CategoryManagementState();
+}
+
+class _CategoryManagementState extends State<_CategoryManagement> {
+  late Stream<List<FacilityCategory>> _categoriesStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _categoriesStream = widget.repository.watchCategories();
+  }
+
+  @override
+  void didUpdateWidget(covariant _CategoryManagement oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.repository, widget.repository)) {
+      _categoriesStream = widget.repository.watchCategories();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final repository = widget.repository;
     return Column(
       children: [
         Padding(
@@ -184,7 +226,7 @@ class _CategoryManagement extends StatelessWidget {
         ),
         Expanded(
           child: StreamBuilder<List<FacilityCategory>>(
-            stream: repository.watchCategories(),
+            stream: _categoriesStream,
             builder: (context, snapshot) {
               if (snapshot.hasError) {
                 return const Center(
@@ -270,11 +312,18 @@ Future<void> _editLocation(
         ),
       ),
     );
-  } on Exception catch (error) {
+  } catch (error) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('Ruangan gagal disimpan: $error')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          friendlyErrorMessage(
+            error,
+            fallback: 'Ruangan gagal disimpan. Coba lagi.',
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -306,11 +355,18 @@ Future<void> _editCategory(
         ),
       ),
     );
-  } on Exception catch (error) {
+  } catch (error) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('Kategori gagal disimpan: $error')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          friendlyErrorMessage(
+            error,
+            fallback: 'Kategori gagal disimpan. Coba lagi.',
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -466,42 +522,51 @@ class _CategoryEditorState extends State<_CategoryEditor> {
       title: Text(
         widget.category == null ? 'Tambah kategori' : 'Edit kategori',
       ),
-      content: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextFormField(
-              controller: _name,
-              decoration: const InputDecoration(labelText: 'Nama fasilitas'),
-              validator: (value) =>
-                  value == null || value.trim().isEmpty ? 'Wajib diisi.' : null,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            TextFormField(
-              controller: _sla,
-              decoration: const InputDecoration(labelText: 'Target SLA (jam)'),
-              keyboardType: TextInputType.number,
-              validator: (value) {
-                final hours = int.tryParse(value ?? '');
-                return hours == null || hours < 1 ? 'SLA minimal 1 jam.' : null;
-              },
-            ),
-            const SizedBox(height: AppSpacing.md),
-            DropdownButtonFormField<String>(
-              initialValue: _priority,
-              decoration: const InputDecoration(labelText: 'Prioritas default'),
-              items: const [
-                DropdownMenuItem(value: 'rendah', child: Text('Rendah')),
-                DropdownMenuItem(value: 'sedang', child: Text('Sedang')),
-                DropdownMenuItem(value: 'tinggi', child: Text('Tinggi')),
-                DropdownMenuItem(value: 'darurat', child: Text('Darurat')),
-              ],
-              onChanged: (value) {
-                if (value != null) setState(() => _priority = value);
-              },
-            ),
-          ],
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: _name,
+                decoration: const InputDecoration(labelText: 'Nama fasilitas'),
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Wajib diisi.'
+                    : null,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextFormField(
+                controller: _sla,
+                decoration: const InputDecoration(
+                  labelText: 'Target SLA (jam)',
+                ),
+                keyboardType: TextInputType.number,
+                validator: (value) {
+                  final hours = int.tryParse(value ?? '');
+                  return hours == null || hours < 1
+                      ? 'SLA minimal 1 jam.'
+                      : null;
+                },
+              ),
+              const SizedBox(height: AppSpacing.md),
+              DropdownButtonFormField<String>(
+                initialValue: _priority,
+                decoration: const InputDecoration(
+                  labelText: 'Prioritas default',
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'rendah', child: Text('Rendah')),
+                  DropdownMenuItem(value: 'sedang', child: Text('Sedang')),
+                  DropdownMenuItem(value: 'tinggi', child: Text('Tinggi')),
+                  DropdownMenuItem(value: 'darurat', child: Text('Darurat')),
+                ],
+                onChanged: (value) {
+                  if (value != null) setState(() => _priority = value);
+                },
+              ),
+            ],
+          ),
         ),
       ),
       actions: [
@@ -564,7 +629,7 @@ class _StickerDialogState extends State<_StickerDialog> {
     setState(() => _busy = true);
     try {
       final png = await _renderSticker();
-      final directory = await getApplicationDocumentsDirectory();
+      final directory = await getTemporaryDirectory();
       final safeCode = widget.location.kodeRuangan.replaceAll(
         RegExp(r'[^A-Za-z0-9_-]'),
         '_',
@@ -576,10 +641,17 @@ class _StickerDialogState extends State<_StickerDialog> {
       await Share.shareXFiles([
         XFile(file.path, mimeType: 'image/png'),
       ], text: 'Stiker QR ${widget.location.kodeRuangan}');
-    } on Exception catch (error) {
+    } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('PNG stiker gagal diekspor: $error')),
+          SnackBar(
+            content: Text(
+              friendlyErrorMessage(
+                error,
+                fallback: 'PNG stiker gagal diekspor.',
+              ),
+            ),
+          ),
         );
       }
     } finally {
@@ -601,10 +673,14 @@ class _StickerDialogState extends State<_StickerDialog> {
         ),
       );
       await Printing.layoutPdf(onLayout: (_) async => document.save());
-    } on Exception catch (error) {
+    } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('PDF stiker gagal dibuat: $error')),
+          SnackBar(
+            content: Text(
+              friendlyErrorMessage(error, fallback: 'PDF stiker gagal dibuat.'),
+            ),
+          ),
         );
       }
     } finally {

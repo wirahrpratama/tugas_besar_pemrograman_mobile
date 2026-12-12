@@ -113,6 +113,7 @@ void main() {
 
       expect(find.text('Informasi penggunaan data'), findsOneWidget);
       expect(find.text('Klasifikasi AI'), findsOneWidget);
+      expect(find.textContaining('foto laporan terkompresi'), findsOneWidget);
       expect(find.text('Minta penghapusan akun'), findsOneWidget);
       expect(
         find.textContaining('Akun dan data terkait tidak langsung terhapus'),
@@ -434,10 +435,27 @@ class _FakePhotoStore implements PhotoStore {
   Future<Uint8List> compressForAnalysis(File file) => file.readAsBytes();
 
   @override
-  Future<String> uploadPhoto(File file) async {
+  Future<String> uploadPhoto(
+    File file, {
+    String scope = 'report',
+    String? reportId,
+  }) async {
     uploadCalls++;
     return 'photo:avatar-1';
   }
+
+  @override
+  Future<String> uploadCompressedBytes(
+    Uint8List bytes, {
+    String scope = 'report',
+    String? reportId,
+  }) async {
+    uploadCalls++;
+    return 'photo:avatar-1';
+  }
+
+  @override
+  void clearCache() {}
 }
 
 class _FakeReportRepo implements ReportRepository {
