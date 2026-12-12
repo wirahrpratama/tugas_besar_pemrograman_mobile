@@ -178,6 +178,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Tolak laporan'), findsOneWidget);
+    final rejectField = tester.widget<TextField>(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      ),
+    );
+    expect(rejectField.maxLength, 500);
     await tester.enterText(find.byType(TextField), 'Laporan duplikat palsu.');
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Tolak'));

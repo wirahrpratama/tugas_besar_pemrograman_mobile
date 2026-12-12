@@ -27,6 +27,19 @@ void main() {
     });
   });
 
+  group('Validators.email', () {
+    test('menerima email sampai 254 karakter dan menolak > 254 karakter', () {
+      const domain = '@usu.ac.id'; // 10 karakter
+      final valid254 = '${'a' * (254 - domain.length)}$domain';
+      final invalid255 = '${'a' * (255 - domain.length)}$domain';
+
+      expect(valid254.length, 254);
+      expect(invalid255.length, 255);
+      expect(Validators.email(valid254), isNull);
+      expect(Validators.email(invalid255), 'Email maksimal 254 karakter.');
+    });
+  });
+
   group('Validators.identityNumber', () {
     test('NIM mahasiswa harus 9 digit angka', () {
       expect(Validators.identityNumber('241402053', 'mahasiswa'), isNull);

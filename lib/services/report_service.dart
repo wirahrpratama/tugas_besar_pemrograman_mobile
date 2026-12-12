@@ -130,7 +130,8 @@ class ReportService {
           'Tiket ini sudah tidak aktif dan tidak dapat didukung.',
         );
       }
-      if (supporterSnap.exists) {
+      final supporterUids = _stringList(data['supporter_uids']);
+      if (supporterSnap.exists || supporterUids.contains(reporter.uid)) {
         return {
           'merged': true,
           'already_supported': true,
@@ -232,11 +233,11 @@ class ReportService {
             '403 Forbidden: Hanya akun pelapor yang dapat membuat laporan.',
           );
         }
-        final serverNama = (reporterData['nama'] ?? '').toString().trim();
+        final serverNama = (reporterData['nama'] ?? '').toString();
         final serverSubRole = (reporterData['sub_role'] ?? '')
             .toString()
             .trim();
-        if (serverNama.isNotEmpty) effectiveReporterName = serverNama;
+        if (serverNama.trim().isNotEmpty) effectiveReporterName = serverNama;
         if (serverSubRole.isNotEmpty) effectiveReporterSubRole = serverSubRole;
       }
 
@@ -268,7 +269,12 @@ class ReportService {
             final existingSupporterSnap = await transaction.get(
               candidateRef.collection('supporters').doc(reporter.uid),
             );
-            alreadySupported = existingSupporterSnap.exists;
+            final existingSupporterUids = _stringList(
+              candidateData['supporter_uids'],
+            );
+            alreadySupported =
+                existingSupporterSnap.exists ||
+                existingSupporterUids.contains(reporter.uid);
           }
         }
       }
@@ -484,6 +490,9 @@ class ReportService {
         throw Exception(
           '422 Validasi Gagal: Alasan penolakan (catatan) wajib diisi.',
         );
+      }
+      if (catatan.length > 500) {
+        throw Exception('422 Validasi Gagal: Catatan maksimal 500 karakter.');
       }
 
       if (newStatus != ReportStatus.assigned && assignedTeknisiUid != null) {
@@ -742,6 +751,9 @@ class ReportService {
       }
 
       final trimmedCatatan = (catatan ?? '').trim();
+      if (trimmedCatatan.length > 500) {
+        throw Exception('422 Validasi Gagal: Catatan maksimal 500 karakter.');
+      }
       if (!diterima && trimmedCatatan.isEmpty) {
         throw Exception(
           '422 Validasi Gagal: Alasan penolakan (catatan) wajib diisi saat menolak hasil perbaikan.',
@@ -763,11 +775,19 @@ class ReportService {
           if (lockReportId is! String || lockReportId.isEmpty) {
             lockToRestore = lockRef;
           } else {
-            final lockReportSnap = await transaction.get(
-              _db.collection('reports').doc(lockReportId),
-            );
-            final lockReportStatus = lockReportSnap.data()?['status'];
-            if (!lockReportSnap.exists ||
+            DocumentSnapshot<Map<String, dynamic>>? lockReportSnap;
+            try {
+              lockReportSnap = await transaction.get(
+                _db.collection('reports').doc(lockReportId),
+              );
+            } on FirebaseException catch (e) {
+              // Kunci basi menunjuk ke laporan terminal milik pelapor lain
+              // ditolak read oleh rules; perlakukan sebagai basi dan timpa lock.
+              if (e.code != 'permission-denied') rethrow;
+            }
+            final lockReportStatus = lockReportSnap?.data()?['status'];
+            if (lockReportSnap == null ||
+                !lockReportSnap.exists ||
                 !_activeStatusValues.contains(lockReportStatus)) {
               lockToRestore = lockRef;
             } else if (lockReportId != reportId) {

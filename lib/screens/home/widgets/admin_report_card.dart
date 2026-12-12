@@ -511,6 +511,7 @@ class _RejectReportDialogState extends State<_RejectReportDialog> {
         child: TextField(
           controller: _controller,
           autofocus: true,
+          maxLength: 500,
           maxLines: 3,
           onChanged: (_) => setState(() {}),
           decoration: const InputDecoration(

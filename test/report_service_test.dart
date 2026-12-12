@@ -907,5 +907,133 @@ void main() {
         );
       },
     );
+
+    test(
+      'confirmResolution tolak menimpa stale lock active_tickets saat read memicu permission-denied',
+      () async {
+        db.store.docs['reports/rep_reopen'] = {
+          'reporter_uid': 'u_pelapor',
+          'location_id': 'loc_r101',
+          'category_id': 'cat_ac',
+          'status': 'resolved',
+          'confirmed_by_reporter': false,
+        };
+        db.store.docs['reports/rep_other_done'] = {
+          'reporter_uid': 'u_pendukung',
+          'status': 'resolved',
+        };
+        db.store.docs['active_tickets/loc_r101_cat_ac'] = {
+          'report_id': 'rep_other_done',
+          'location_id': 'loc_r101',
+          'category_id': 'cat_ac',
+        };
+        db.store.throwPermissionDeniedOnReadPaths.add('reports/rep_other_done');
+
+        await service.confirmResolution(
+          'rep_reopen',
+          'u_pelapor',
+          diterima: false,
+          catatan: 'Masih belum dingin setelah diperbaiki',
+        );
+
+        expect(db.store.docs['reports/rep_reopen']?['status'], 'in_progress');
+        expect(
+          db.store.docs['active_tickets/loc_r101_cat_ac']?['report_id'],
+          'rep_reopen',
+        );
+      },
+    );
+
+    test(
+      'updateReportStatus dan confirmResolution menolak catatan lebih dari 500 karakter',
+      () async {
+        db.store.docs['reports/rep_len'] = {
+          'reporter_uid': 'u_pelapor',
+          'location_id': 'loc_r101',
+          'category_id': 'cat_ac',
+          'status': 'reported',
+          'confirmed_by_reporter': false,
+        };
+        db.store.docs['users/u_admin'] = const AppUser(
+          uid: 'u_admin',
+          nama: 'Admin',
+          identityNumber: '198001012010011001',
+          email: 'admin@usu.ac.id',
+          subRole: 'admin',
+          role: UserRole.admin,
+        ).toMap();
+
+        final terlaluPanjang = 'a' * 501;
+        await expectLater(
+          service.updateReportStatus(
+            reportId: 'rep_len',
+            actorUid: 'u_admin',
+            newStatus: ReportStatus.rejected,
+            catatan: terlaluPanjang,
+          ),
+          throwsA(
+            predicate((e) => e.toString().contains('422 Validasi Gagal')),
+          ),
+        );
+
+        db.store.docs['reports/rep_len']!['status'] = 'resolved';
+        await expectLater(
+          service.confirmResolution(
+            'rep_len',
+            'u_pelapor',
+            diterima: false,
+            catatan: terlaluPanjang,
+          ),
+          throwsA(
+            predicate((e) => e.toString().contains('422 Validasi Gagal')),
+          ),
+        );
+      },
+    );
+
+    test(
+      'addSupport mengembalikan already_supported=true bila UID ada di supporter_uids meski subdokumen belum ada',
+      () async {
+        db.store.docs['reports/rep_legacy_sup'] = {
+          'ticket_number': 'TKT-LEGACY-01',
+          'reporter_uid': 'u_pelapor',
+          'status': 'reported',
+          'upvotes_count': 2,
+          'supporter_uids': ['u_pelapor', 'u_pendukung'],
+        };
+
+        final res = await service.addSupport(
+          reportId: 'rep_legacy_sup',
+          reporter: pendukung,
+        );
+
+        expect(res['merged'], isTrue);
+        expect(res['already_supported'], isTrue);
+        expect(db.store.docs['reports/rep_legacy_sup']?['upvotes_count'], 2);
+      },
+    );
+
+    test(
+      'submitReport mempertahankan nama mentah server agar cocok dengan firestore.rules',
+      () async {
+        db.store.docs['users/u_pelapor'] = {
+          ...pelapor.toMap(),
+          'nama': 'Aldi Spasi ',
+        };
+
+        final created = await service.submitReport(
+          reporter: pelapor,
+          location: lokasi,
+          category: kategori,
+          deskripsi: 'AC berisik keras di ruang kelas utama',
+          fotoSebelumUrl: 'photo:raw_name',
+        );
+        final reportId = created['report_id'] as String;
+        expect(
+          db.store.docs['reports/$reportId']?['reporter_name'],
+          'Aldi Spasi ',
+        );
+      },
+    );
   });
 }

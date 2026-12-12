@@ -38,12 +38,24 @@ class _AuthGateState extends State<AuthGate> {
     final nextAuth = context.read<AuthService>();
     if (!identical(nextAuth, _auth)) {
       _auth?.registering.removeListener(_onRegisteringChanged);
+      _auth?.refreshingVerification.removeListener(
+        _onVerificationRefreshChanged,
+      );
       _auth = nextAuth;
       _auth!.registering.addListener(_onRegisteringChanged);
+      _auth!.refreshingVerification.addListener(
+        _onVerificationRefreshChanged,
+      );
       _authStream = _auth!.userChanges();
       _trackedUid = null;
       _profileStream = null;
       _inRegistrationGrace = _auth!.isRegistering;
+    }
+  }
+
+  void _onVerificationRefreshChanged() {
+    if (mounted) {
+      setState(() {});
     }
   }
 
@@ -67,6 +79,9 @@ class _AuthGateState extends State<AuthGate> {
   void dispose() {
     _registrationGraceTimer?.cancel();
     _auth?.registering.removeListener(_onRegisteringChanged);
+    _auth?.refreshingVerification.removeListener(
+      _onVerificationRefreshChanged,
+    );
     super.dispose();
   }
 
@@ -116,7 +131,9 @@ class _AuthGateState extends State<AuthGate> {
                     'Profil akun tidak ditemukan. Hubungi admin fasilitas.',
               );
             }
-            if (profile.role == UserRole.pelapor && !user.emailVerified) {
+            if (profile.role == UserRole.pelapor &&
+                (!user.emailVerified ||
+                    (_auth?.isRefreshingVerification ?? false))) {
               return VerifyEmailScreen(email: user.email ?? profile.email);
             }
             switch (profile.role) {

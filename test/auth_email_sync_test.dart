@@ -16,6 +16,9 @@ class _FakeSyncUser extends Fake implements User {
     required this.email,
     required this.events,
     this.reloadedEmail,
+    this.emailVerified = false,
+    this.reloadedEmailVerified,
+    this.onGetIdToken,
   });
 
   @override
@@ -24,7 +27,12 @@ class _FakeSyncUser extends Fake implements User {
   @override
   String? email;
 
+  @override
+  bool emailVerified;
+
   final String? reloadedEmail;
+  final bool? reloadedEmailVerified;
+  final void Function()? onGetIdToken;
   final List<String> events;
 
   @override
@@ -33,11 +41,15 @@ class _FakeSyncUser extends Fake implements User {
     if (reloadedEmail != null) {
       email = reloadedEmail;
     }
+    if (reloadedEmailVerified != null) {
+      emailVerified = reloadedEmailVerified!;
+    }
   }
 
   @override
   Future<String?> getIdToken([bool forceRefresh = false]) async {
     events.add('getIdToken($forceRefresh)');
+    onGetIdToken?.call();
     return 'fake-token';
   }
 }
@@ -209,6 +221,42 @@ void main() {
 
       await authService.signIn(email: 'baru@usu.ac.id', password: 'Password1');
       expect(events, ['firestore.get(u1)', 'firestore.update(u1)']);
+    },
+  );
+
+  test(
+    'refreshEmailVerified menjaga refreshingVerification=true selama reload & getIdToken(true)',
+    () async {
+      final events = <String>[];
+      late AuthService authService;
+      var flagDuringGetIdToken = false;
+      final user = _FakeSyncUser(
+        uid: 'u1',
+        email: 'pelapor@usu.ac.id',
+        emailVerified: false,
+        reloadedEmailVerified: true,
+        events: events,
+        onGetIdToken: () {
+          flagDuringGetIdToken = authService.isRefreshingVerification;
+        },
+      );
+      authService = AuthService(
+        auth: _FakeSyncAuth(user),
+        firestore: _FakeSyncFirestore(events),
+      );
+
+      final observedStates = <bool>[];
+      authService.refreshingVerification.addListener(() {
+        observedStates.add(authService.isRefreshingVerification);
+      });
+
+      final verified = await authService.refreshEmailVerified();
+
+      expect(verified, isTrue);
+      expect(flagDuringGetIdToken, isTrue);
+      expect(authService.isRefreshingVerification, isFalse);
+      expect(observedStates, [true, false]);
+      expect(events, ['reload', 'getIdToken(true)']);
     },
   );
 }

@@ -48,6 +48,12 @@ class _FakeAuthService implements AuthService {
   @override
   bool get isRegistering => registering.value;
 
+  @override
+  final ValueNotifier<bool> refreshingVerification = ValueNotifier<bool>(false);
+
+  @override
+  bool get isRefreshingVerification => refreshingVerification.value;
+
   int signOutCalls = 0;
 
   @override
@@ -318,4 +324,56 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+    'menahan transisi ke PelaporHome selama refresh ID token verifikasi berlangsung',
+    (tester) async {
+      final authCtrl = StreamController<User?>();
+      addTearDown(authCtrl.close);
+      const profile = AppUser(
+        uid: 'pel-race',
+        nama: 'Rudi',
+        identityNumber: '241402010',
+        email: 'rudi@usu.ac.id',
+        subRole: 'mahasiswa',
+        role: UserRole.pelapor,
+      );
+      final auth = _FakeAuthService(
+        authStream: authCtrl.stream,
+        profileStreams: {'pel-race': Stream.value(profile)},
+      );
+
+      await tester.pumpWidget(wrapWithGate(auth));
+      authCtrl.add(
+        _FakeFirebaseUser(
+          uid: 'pel-race',
+          email: 'rudi@usu.ac.id',
+          emailVerified: false,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(VerifyEmailScreen), findsOneWidget);
+      expect(find.byType(PelaporHome), findsNothing);
+
+      // Simulasikan user.reload() memancarkan emailVerified=true sebelum getIdToken(true) selesai.
+      auth.refreshingVerification.value = true;
+      authCtrl.add(
+        _FakeFirebaseUser(
+          uid: 'pel-race',
+          email: 'rudi@usu.ac.id',
+          emailVerified: true,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(VerifyEmailScreen), findsOneWidget);
+      expect(find.byType(PelaporHome), findsNothing);
+
+      // Setelah getIdToken(true) selesai, AuthGate berpindah ke PelaporHome.
+      auth.refreshingVerification.value = false;
+      await tester.pumpAndSettle();
+      expect(find.byType(PelaporHome), findsOneWidget);
+    },
+  );
 }

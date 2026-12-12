@@ -332,7 +332,6 @@ service cloud.firestore {
       function isOwnerUserUpdate() {
         let d = request.resource.data;
         return isOwner(uid)
-            && isValidUser(d)
             && resource.data.get('deleted', false) != true
             && areImmutableFieldsUnchanged([
               'identity_number', 'created_at', 'role', 'sub_role'
@@ -342,18 +341,26 @@ service cloud.firestore {
               'fcm_tokens', 'deleted', 'deleted_at'
             ])
             && (!changedKeys().hasAny(['nama'])
-                || (d.nama is string && d.nama.size() >= 3 && d.nama.size() <= 100))
+                || ('nama' in d
+                    && d.nama is string
+                    && d.nama.size() >= 3
+                    && d.nama.size() <= 100))
             && (!changedKeys().hasAny(['photo_url'])
-                || d.photo_url == null
-                || (d.photo_url is string && d.photo_url.size() <= 2048))
+                || ('photo_url' in d
+                    && (d.photo_url == null
+                        || (d.photo_url is string && d.photo_url.size() <= 2048))))
             && (!changedKeys().hasAny(['pending_email'])
-                || d.pending_email == null
-                || (d.pending_email is string && d.pending_email.size() <= 254))
+                || ('pending_email' in d
+                    && (d.pending_email == null
+                        || (d.pending_email is string && d.pending_email.size() <= 254))))
             && (!changedKeys().hasAny(['email'])
-                || (d.email is string
-                    && d.email.size() >= 3
-                    && d.email.size() <= 254
+                || ('email' in d
+                    && isValidEmail(d.email)
                     && matchesAuthTokenEmail(d.email)))
+            && (!changedKeys().hasAny(['fcm_tokens'])
+                || ('fcm_tokens' in d
+                    && d.fcm_tokens is list
+                    && d.fcm_tokens.size() <= 20))
             && (!changedKeys().hasAny(['deleted', 'deleted_at'])
                 || (roleOf(uid) == 'pelapor'
                     && d.get('deleted', false) == true
@@ -364,9 +371,12 @@ service cloud.firestore {
         let d = request.resource.data;
         return isAdmin()
             && request.auth.uid != uid
-            && isValidUser(d)
             && resource.data.get('deleted', false) != true
             && changedKeys().hasOnly(['role', 'sub_role'])
+            && ('role' in d)
+            && ('sub_role' in d)
+            && d.role is string
+            && d.sub_role is string
             && isValidRoleSubRolePair(d.role, d.sub_role);
       }
 

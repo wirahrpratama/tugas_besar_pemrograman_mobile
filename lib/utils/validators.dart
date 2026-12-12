@@ -33,6 +33,7 @@ class Validators {
   static String? email(String? value) {
     final v = value?.trim() ?? '';
     if (v.isEmpty) return 'Email wajib diisi.';
+    if (v.length > 254) return 'Email maksimal 254 karakter.';
     if (!_emailPattern.hasMatch(v)) return 'Format email tidak valid.';
     return null;
   }

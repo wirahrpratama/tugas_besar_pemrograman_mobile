@@ -28,6 +28,11 @@ class AuthService {
   final ValueNotifier<bool> registering = ValueNotifier<bool>(false);
   bool get isRegistering => registering.value;
 
+  /// Menandakan proses reload + refresh ID token verifikasi email sedang berjalan
+  /// agar AuthGate menahan transisi ke PelaporHome sampai token baru siap.
+  final ValueNotifier<bool> refreshingVerification = ValueNotifier<bool>(false);
+  bool get isRefreshingVerification => refreshingVerification.value;
+
   /// Sub-peran yang boleh mendaftar sendiri. Akun admin & teknisi dibuat oleh admin.
   static const pelaporSubRoles = ['mahasiswa', 'dosen', 'staf'];
 
@@ -203,6 +208,7 @@ class AuthService {
   Future<bool> refreshEmailVerified() async {
     final user = _auth.currentUser;
     if (user == null) return false;
+    refreshingVerification.value = true;
     try {
       await user.reload();
       final refreshed = _auth.currentUser;
@@ -211,6 +217,8 @@ class AuthService {
       return true;
     } on FirebaseAuthException catch (e) {
       throw AuthException(_messageFor(e));
+    } finally {
+      refreshingVerification.value = false;
     }
   }
 
