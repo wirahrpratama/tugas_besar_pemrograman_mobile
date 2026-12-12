@@ -95,6 +95,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   /// Submission state (slide 13): idle (false) / loading (true). Sukses =
   /// pindah layar; gagal = kembali false + SnackBar.
   bool _mengirim = false;
+  bool _menyimpanAntrean = false;
   bool _kirimGagal = false;
 
   /// Teks tahap di bawah tombol: "Mengunggah foto…" / "Mengirim laporan…".
@@ -284,7 +285,14 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
         _kategoriDipilihManual = false;
       }
     });
-    if (terapkan) _scheduleDraftSave();
+    if (hasil != null && terapkan) {
+      final validSuggested =
+          _kategoriList?.any((c) => c.id == hasil!.categoryId) ?? false;
+      unawaited(
+        _checkActiveDuplicate(validSuggested ? hasil.categoryId : null),
+      );
+      _scheduleDraftSave();
+    }
     // Bila error "Pilih kategori" sudah tampil (submit gagal sebelumnya),
     // perbarui setelah frame ini, saat dropdown sudah memakai nilai saran.
     if (terapkan && _autovalidateMode != AutovalidateMode.disabled) {
@@ -411,6 +419,11 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
         _kategoriId = widget.initialCategoryId ?? restored.categoryId;
       });
       _draftReady = true;
+      final restoredCategoryId = _kategoriId;
+      if (restoredCategoryId != null &&
+          restoredCategoryId != widget.initialCategoryId) {
+        unawaited(_checkActiveDuplicate(restoredCategoryId));
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         if (restored.photo != null) {
@@ -457,13 +470,17 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     );
   }
 
-  Future<bool> _saveDraftNow() async {
-    if (!_draftReady || _mengirim) return false;
+  Future<({bool saved, String? photoPath})> _saveDraftNow({
+    bool ignoreBusy = false,
+  }) async {
+    if (!_draftReady || (!ignoreBusy && (_mengirim || _menyimpanAntrean))) {
+      return (saved: false, photoPath: _foto?.path);
+    }
     try {
       if (!_adaIsian) {
         await _draftStorage.clearDraftPrefs();
         await _draftStorage.deleteDraftPhoto(currentPhotoPath: _foto?.path);
-        return true;
+        return (saved: true, photoPath: null);
       }
       final photoPath = _foto == null
           ? null
@@ -478,7 +495,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
         photoPath: photoPath,
       );
       _draftSaveErrorShown = false;
-      return true;
+      return (saved: true, photoPath: photoPath);
     } catch (_) {
       if (mounted && !_draftSaveErrorShown) {
         _draftSaveErrorShown = true;
@@ -488,7 +505,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
           ),
         );
       }
-      return false;
+      return (saved: false, photoPath: _foto?.path);
     }
   }
 
@@ -665,7 +682,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   }
 
   Future<void> _kirim() async {
-    if (_mengirim) return; // cegah submit ganda (slide 26)
+    if (_mengirim || _menyimpanAntrean) return; // cegah submit ganda (slide 26)
     // Tutup keyboard supaya pesan error dan tombol tidak tertutup.
     FocusScope.of(context).unfocus();
     final kategori = _kategoriTerpilih;
@@ -694,10 +711,6 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
 
-    _draftSaveTimer?.cancel();
-    final draftTersimpan = await _saveDraftNow();
-    if (!mounted) return;
-
     setState(() {
       _mengirim = true;
       _kirimGagal = false;
@@ -705,12 +718,18 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     });
 
     var saatUpload = true;
+    var draftTersimpan = false;
     try {
+      _draftSaveTimer?.cancel();
+      final draftResult = await _saveDraftNow(ignoreBusy: true);
+      draftTersimpan = draftResult.saved;
+      if (!mounted) return;
+
       var ref = _fotoRef;
       if (ref == null) {
         // Kompresi otomatis di dalam uploadPhoto; layar tidak mengompres.
         ref = await photoStore
-            .uploadPhoto(File(foto.path))
+            .uploadPhoto(File(draftResult.photoPath ?? foto.path))
             .timeout(_batasWaktu);
         _fotoRef = ref;
       }
@@ -735,14 +754,17 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
         await _draftStorage.clearDraftPrefs();
         await _draftStorage.deleteDraftPhoto(currentPhotoPath: _foto?.path);
       } catch (_) {
-        messenger.showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Laporan terkirim, tetapi draf lokal belum dapat dihapus.',
+        if (mounted) {
+          messenger.showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Laporan terkirim, tetapi draf lokal belum dapat dihapus.',
+              ),
             ),
-          ),
-        );
+          );
+        }
       }
+      if (!mounted) return;
 
       // pushReplacement: form dikeluarkan dari tumpukan, jadi back dari layar
       // hasil tidak kembali ke form yang sudah terkirim.
@@ -788,7 +810,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   }
 
   Future<void> _simpanKeAntreanOffline() async {
-    if (_mengirim) return;
+    if (_mengirim || _menyimpanAntrean) return;
     FocusScope.of(context).unfocus();
     final foto = _foto;
     final kategori = _kategoriTerpilih;
@@ -811,34 +833,54 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     }
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    await _saveDraftNow();
-    final item = QueuedReport(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
-      location: widget.location,
-      category: kategori,
-      deskripsi: _deskripsi.text.trim(),
-      fotoPath: foto.path,
-      aiSuggestedPriority: prioritasUntukDikirim(_saran, kategori.id),
-      uploadedPhotoRef: _fotoRef,
-      createdAt: DateTime.now(),
-    );
-    await const OfflineReportQueue().enqueue(widget.user.uid, item);
+    setState(() => _menyimpanAntrean = true);
     try {
-      await _draftStorage.clearDraftPrefs();
-    } catch (_) {
-      // Draf tetap aman jika gagal dihapus.
-    }
-    if (!mounted) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Laporan disimpan ke antrean offline. Akan dikirim saat koneksi tersedia.',
-          ),
-        ),
+      _draftSaveTimer?.cancel();
+      final draftResult = await _saveDraftNow(ignoreBusy: true);
+      final item = QueuedReport(
+        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        location: widget.location,
+        category: kategori,
+        deskripsi: _deskripsi.text.trim(),
+        fotoPath: draftResult.photoPath ?? foto.path,
+        aiSuggestedPriority: prioritasUntukDikirim(_saran, kategori.id),
+        uploadedPhotoRef: _fotoRef,
+        createdAt: DateTime.now(),
       );
-    navigator.pop(false);
+      await const OfflineReportQueue().enqueue(widget.user.uid, item);
+      try {
+        await _draftStorage.clearDraftPrefs();
+      } catch (_) {
+        // Draf tetap aman jika gagal dihapus.
+      }
+      if (!mounted) return;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Laporan disimpan ke antrean offline. Akan dikirim saat koneksi tersedia.',
+            ),
+          ),
+        );
+      navigator.pop(false);
+    } catch (e) {
+      if (!mounted) return;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              friendlyErrorMessage(
+                e,
+                fallback: 'Gagal menyimpan ke antrean offline. Coba lagi.',
+              ),
+            ),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _menyimpanAntrean = false);
+    }
   }
 
   /// Dipanggil [PopScope] setiap kali layar akan ditutup: tombol back
@@ -846,7 +888,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
   Future<void> _onPop(bool didPop, Object? result) async {
     // Selama mengirim, back diabaikan: bila layar ditutup, laporan tetap
     // terkirim di belakang tanpa pelapor melihat hasilnya.
-    if (didPop || _mengirim) return;
+    if (didPop || _mengirim || _menyimpanAntrean) return;
     final keluar = !_adaIsian || await _konfirmasiBuang();
     if (!keluar || !mounted) return;
     if (_adaIsian) await _saveDraftNow();
@@ -915,7 +957,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                     // nonaktif menyembunyikan nilainya (menampilkan
                     // disabledHint), padahal pelapor perlu tetap melihatnya.
                     child: AbsorbPointer(
-                      absorbing: _mengirim,
+                      absorbing: _mengirim || _menyimpanAntrean,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -1052,8 +1094,12 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                             AppButton(
                               variant: AppButtonVariant.outline,
                               icon: Icons.cloud_upload_outlined,
-                              label: 'Simpan ke antrean offline',
-                              onPressed: _simpanKeAntreanOffline,
+                              label: _menyimpanAntrean
+                                  ? 'Menyimpan ke antrean…'
+                                  : 'Simpan ke antrean offline',
+                              onPressed: _menyimpanAntrean
+                                  ? null
+                                  : _simpanKeAntreanOffline,
                             ),
                           ],
                         ],

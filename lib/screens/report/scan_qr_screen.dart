@@ -195,13 +195,14 @@ class _ScanQrScreenState extends State<ScanQrScreen>
 
   Future<void> _bukaFormLaporan(CampusLocation location) async {
     final draftPhotoFileSystem = context.read<DraftPhotoFileSystem?>();
+    final navigator = Navigator.of(context);
     // Matikan kamera selama form terbuka agar tidak menyala di belakang layar.
     _isCoveredByOtherRoute = true;
     await _controller.stop();
     if (!mounted) return;
 
-    await Navigator.of(context).push(
-      MaterialPageRoute(
+    final result = await navigator.push<bool>(
+      MaterialPageRoute<bool>(
         builder: (_) => CreateReportScreen(
           user: widget.user,
           location: location,
@@ -211,6 +212,10 @@ class _ScanQrScreenState extends State<ScanQrScreen>
       ),
     );
     if (!mounted) return;
+    if (result == false && navigator.canPop()) {
+      navigator.pop();
+      return;
+    }
 
     // Kembali dari form (mis. tombol "Ubah" lokasi) berarti pengguna ingin
     // memilih ruangan lain, jadi panel lama ditutup dan pemindaian dimulai lagi.

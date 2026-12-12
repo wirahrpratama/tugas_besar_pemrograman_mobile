@@ -12,6 +12,7 @@ import 'package:sifasilitas/screens/report/create_report_screen.dart';
 import 'package:sifasilitas/screens/report/report_submitted_screen.dart';
 import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 import 'package:sifasilitas/services/ai_classifier_service.dart';
+import 'package:sifasilitas/services/offline_report_queue.dart';
 import 'package:sifasilitas/services/photo_store.dart';
 import 'package:sifasilitas/services/report_service.dart';
 import 'package:sifasilitas/widgets/loading_button.dart';
@@ -97,6 +98,7 @@ void main() {
   Future<void> pumpForm(
     WidgetTester tester, {
     String? initialCategoryId,
+    DraftPhotoFileSystem? draftPhotoFileSystem,
   }) async {
     await tester.pumpWidget(
       MultiProvider(
@@ -118,11 +120,13 @@ void main() {
                       location: _gda201,
                       initialCategoryId: initialCategoryId,
                       draftDirectoryProvider: () async => draftRoot,
-                      draftPhotoFileSystem: DraftPhotoFileSystem(
-                        copy: (source, _) async => source,
-                        exists: (_) async => true,
-                        delete: (_) async {},
-                      ),
+                      draftPhotoFileSystem:
+                          draftPhotoFileSystem ??
+                          DraftPhotoFileSystem(
+                            copy: (source, _) async => source,
+                            exists: (_) async => true,
+                            delete: (_) async {},
+                          ),
                     ),
                   ),
                 ),
@@ -779,6 +783,89 @@ void main() {
       expect(repo.watchCategoriesCalls, 2);
       expect(find.textContaining('Gagal memuat'), findsNothing);
     });
+
+    testWidgets(
+      'saran AI teks otomatis memeriksa tiket aktif duplikat',
+      (tester) async {
+        repo.activeTicket = const Report(
+          id: 'rep-dup-ai',
+          ticketNumber: 'TKT-DUP-AI',
+          reporterUid: 'u2',
+          reporterName: 'Pelapor lain',
+          reporterSubRole: 'mahasiswa',
+          locationId: 'loc_gda_201',
+          kodeRuangan: 'QR-GDA-201',
+          namaGedung: 'Gedung A',
+          namaRuangan: 'Ruang Kelas 201',
+          categoryId: 'cat_proyektor',
+          namaObjek: 'Proyektor',
+          prioritas: 'tinggi',
+          prioritasRank: 2,
+          targetSlaJam: 4,
+          deskripsi: 'Proyektor mati.',
+          fotoSebelumUrl: 'photo:existing',
+          status: ReportStatus.reported,
+          upvotesCount: 1,
+          supporterUids: ['u2'],
+          confirmedByReporter: false,
+        );
+
+        await pumpForm(tester);
+        await tester.enterText(deskripsi(), _valid);
+        await selesaiMengetik(tester);
+
+        expect(
+          find.text('Kerusakan ini sudah memiliki tiket aktif'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('TKT-DUP-AI · ${ReportStatus.reported.label}'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'pemulihan draf otomatis memeriksa tiket aktif duplikat',
+      (tester) async {
+        repo.activeTicket = const Report(
+          id: 'rep-dup-draft',
+          ticketNumber: 'TKT-DUP-DRAFT',
+          reporterUid: 'u2',
+          reporterName: 'Pelapor lain',
+          reporterSubRole: 'mahasiswa',
+          locationId: 'loc_gda_201',
+          kodeRuangan: 'QR-GDA-201',
+          namaGedung: 'Gedung A',
+          namaRuangan: 'Ruang Kelas 201',
+          categoryId: 'cat_proyektor',
+          namaObjek: 'Proyektor',
+          prioritas: 'tinggi',
+          prioritasRank: 2,
+          targetSlaJam: 4,
+          deskripsi: 'Proyektor mati.',
+          fotoSebelumUrl: 'photo:existing',
+          status: ReportStatus.reported,
+          upvotesCount: 1,
+          supporterUids: ['u2'],
+          confirmedByReporter: false,
+        );
+
+        SharedPreferences.setMockInitialValues({
+          'report_draft_u1_loc_gda_201':
+              '{"description":"Proyektor mati total","category_id":"cat_proyektor","photo_path":null}',
+        });
+        await pumpForm(tester);
+        expect(
+          find.text('Kerusakan ini sudah memiliki tiket aktif'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('TKT-DUP-DRAFT · ${ReportStatus.reported.label}'),
+          findsOneWidget,
+        );
+      },
+    );
   });
 
   group('tata letak & tipografi', () {
@@ -1015,5 +1102,107 @@ void main() {
         isFalse,
       );
     });
+
+    testWidgets(
+      'simpan antrean offline mencegah tap ganda dan memakai path foto persisten',
+      (tester) async {
+        final persistedPath =
+            '${draftRoot.path}${Platform.pathSeparator}report_drafts${Platform.pathSeparator}persisted.jpg';
+        Completer<File>? antreanCopy;
+        var holdAntreanCopy = false;
+
+        await pumpForm(
+          tester,
+          draftPhotoFileSystem: DraftPhotoFileSystem(
+            copy: (source, _) async {
+              if (holdAntreanCopy) {
+                antreanCopy ??= Completer<File>();
+                return antreanCopy!.future;
+              }
+              return source;
+            },
+            exists: (_) async => true,
+            delete: (_) async {},
+          ),
+        );
+        await isiLengkap(tester);
+
+        photos.error = FirebaseException(
+          plugin: 'cloud_firestore',
+          code: 'unavailable',
+        );
+        await tapKirim(tester);
+        ScaffoldMessenger.of(
+          tester.element(find.byType(CreateReportScreen)),
+        ).hideCurrentSnackBar();
+        await tester.pumpAndSettle();
+
+        holdAntreanCopy = true;
+        final queueBtn = find.text('Simpan ke antrean offline');
+        await tester.ensureVisible(queueBtn);
+        await tester.tap(queueBtn);
+        await tester.pump();
+
+        expect(find.text('Menyimpan ke antrean…'), findsOneWidget);
+        await tester.tap(
+          find.text('Menyimpan ke antrean…'),
+          warnIfMissed: false,
+        );
+        await tester.pump();
+
+        antreanCopy!.complete(File(persistedPath));
+        await tester.pumpAndSettle();
+
+        final items = await const OfflineReportQueue().loadQueue(_user.uid);
+        expect(items, hasLength(1));
+        expect(items.single.fotoPath, persistedPath);
+        expect(find.byType(CreateReportScreen), findsNothing);
+        expect(find.text('pemindai'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'kirim mencegah tap ganda saat simpan draf sebelum upload masih menunggu',
+      (tester) async {
+        Completer<File>? pendingCopy;
+        var holdCopy = false;
+
+        await pumpForm(
+          tester,
+          draftPhotoFileSystem: DraftPhotoFileSystem(
+            copy: (source, _) async {
+              if (holdCopy) {
+                pendingCopy ??= Completer<File>();
+                return pendingCopy!.future;
+              }
+              return source;
+            },
+            exists: (_) async => true,
+            delete: (_) async {},
+          ),
+        );
+        await isiLengkap(tester);
+
+        holdCopy = true;
+        await tester.ensureVisible(find.text(_kirim));
+        await tester.tap(find.text(_kirim));
+        await tester.pump();
+
+        expect(
+          tester.widget<LoadingButton>(find.byType(LoadingButton)).loading,
+          isTrue,
+        );
+
+        await tester.tap(find.byType(LoadingButton), warnIfMissed: false);
+        await tester.pump();
+
+        pendingCopy!.complete(File(savedDraftPhotoPath()));
+        await tester.pumpAndSettle();
+
+        expect(photos.uploads, hasLength(1));
+        expect(service.calls, hasLength(1));
+        expect(find.byType(ReportSubmittedScreen), findsOneWidget);
+      },
+    );
   });
 }

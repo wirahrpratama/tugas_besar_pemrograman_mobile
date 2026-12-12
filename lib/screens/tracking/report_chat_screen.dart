@@ -52,6 +52,7 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
   XFile? _pendingPhoto;
   String? _uploadedPhotoRef;
   bool _sending = false;
+  bool _pickingPhoto = false;
   String? _lastReadMessageId;
 
   String get _resolvedReportId => widget.report?.id ?? widget.reportId!;
@@ -186,7 +187,8 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
   }
 
   Future<void> _pickPhoto() async {
-    if (_sending) return;
+    if (_sending || _pickingPhoto) return;
+    setState(() => _pickingPhoto = true);
     try {
       final photo = widget.pickPhoto == null
           ? await _picker.pickImage(
@@ -200,7 +202,10 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
           _uploadedPhotoRef = null;
         });
       }
-    } on PlatformException {
+    } on PlatformException catch (e) {
+      if (e.code == 'already_active' || e.code == 'multiple_request') {
+        return;
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Galeri foto tidak dapat dibuka.')),
@@ -212,6 +217,8 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
           const SnackBar(content: Text('Foto gagal dipilih. Coba lagi.')),
         );
       }
+    } finally {
+      if (mounted) setState(() => _pickingPhoto = false);
     }
   }
 
@@ -403,7 +410,9 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
                       children: [
                         IconButton(
                           tooltip: 'Lampirkan foto',
-                          onPressed: _sending ? null : _pickPhoto,
+                          onPressed: (_sending || _pickingPhoto)
+                              ? null
+                              : _pickPhoto,
                           icon: const Icon(Icons.attach_file_rounded),
                         ),
                         Expanded(

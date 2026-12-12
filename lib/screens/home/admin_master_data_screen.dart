@@ -411,8 +411,12 @@ class _LocationEditorState extends State<_LocationEditor> {
     super.dispose();
   }
 
-  String? _required(String? value) =>
-      value == null || value.trim().isEmpty ? 'Wajib diisi.' : null;
+  String? _required(String? value) {
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.isEmpty) return 'Wajib diisi.';
+    if (trimmed.length > 150) return 'Maksimal 150 karakter.';
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -448,10 +452,11 @@ class _LocationEditorState extends State<_LocationEditor> {
                 decoration: const InputDecoration(labelText: 'Lantai'),
                 keyboardType: TextInputType.number,
                 validator: (value) {
-                  final floor = int.tryParse(value ?? '');
-                  return floor == null || floor < 0
-                      ? 'Masukkan nomor lantai yang valid.'
-                      : null;
+                  final floor = int.tryParse((value ?? '').trim());
+                  if (floor == null || floor < 0 || floor > 200) {
+                    return 'Masukkan nomor lantai 0 sampai 200.';
+                  }
+                  return null;
                 },
               ),
             ],
@@ -494,6 +499,8 @@ class _CategoryEditor extends StatefulWidget {
 }
 
 class _CategoryEditorState extends State<_CategoryEditor> {
+  static const _validPriorities = {'rendah', 'sedang', 'tinggi', 'darurat'};
+
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _name;
   late final TextEditingController _sla;
@@ -506,7 +513,12 @@ class _CategoryEditorState extends State<_CategoryEditor> {
     _sla = TextEditingController(
       text: '${widget.category?.targetSlaJam ?? 12}',
     );
-    _priority = widget.category?.prioritasDefault ?? 'sedang';
+    final rawPriority = (widget.category?.prioritasDefault ?? 'sedang')
+        .trim()
+        .toLowerCase();
+    _priority = _validPriorities.contains(rawPriority)
+        ? rawPriority
+        : 'sedang';
   }
 
   @override
@@ -531,9 +543,12 @@ class _CategoryEditorState extends State<_CategoryEditor> {
               TextFormField(
                 controller: _name,
                 decoration: const InputDecoration(labelText: 'Nama fasilitas'),
-                validator: (value) => value == null || value.trim().isEmpty
-                    ? 'Wajib diisi.'
-                    : null,
+                validator: (value) {
+                  final trimmed = value?.trim() ?? '';
+                  if (trimmed.isEmpty) return 'Wajib diisi.';
+                  if (trimmed.length > 150) return 'Maksimal 150 karakter.';
+                  return null;
+                },
               ),
               const SizedBox(height: AppSpacing.md),
               TextFormField(
@@ -543,10 +558,10 @@ class _CategoryEditorState extends State<_CategoryEditor> {
                 ),
                 keyboardType: TextInputType.number,
                 validator: (value) {
-                  final hours = int.tryParse(value ?? '');
-                  return hours == null || hours < 1
-                      ? 'SLA minimal 1 jam.'
-                      : null;
+                  final hours = int.tryParse((value ?? '').trim());
+                  if (hours == null || hours < 1) return 'SLA minimal 1 jam.';
+                  if (hours > 720) return 'SLA maksimal 720 jam.';
+                  return null;
                 },
               ),
               const SizedBox(height: AppSpacing.md),

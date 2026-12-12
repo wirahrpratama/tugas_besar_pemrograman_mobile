@@ -101,6 +101,28 @@ class OfflineReportQueue {
     >
   >
   _inFlight = {};
+  static final Map<String, Future<void>> _storageLocks = {};
+
+  static Future<T> _withStorageLock<T>(
+    String uid,
+    Future<T> Function() action,
+  ) async {
+    final previous = _storageLocks[uid] ?? Future<void>.value();
+    final completer = Completer<void>();
+    final current = previous.whenComplete(() => completer.future);
+    _storageLocks[uid] = current;
+    try {
+      await previous;
+    } catch (_) {}
+    try {
+      return await action();
+    } finally {
+      completer.complete();
+      if (identical(_storageLocks[uid], current)) {
+        _storageLocks.remove(uid);
+      }
+    }
+  }
 
   Future<List<QueuedReport>> loadQueue(String uid) async {
     final prefs = await SharedPreferences.getInstance();
@@ -130,15 +152,53 @@ class OfflineReportQueue {
     );
   }
 
-  Future<void> enqueue(String uid, QueuedReport item) async {
+  Future<void> enqueue(String uid, QueuedReport item) => _withStorageLock(uid, () async {
     final current = await loadQueue(uid);
-    await _saveQueue(uid, [...current, item]);
-  }
+    final updated = <QueuedReport>[];
+    var replaced = false;
+    for (final existing in current) {
+      if (existing.id == item.id) {
+        if (!replaced) {
+          updated.add(item);
+          replaced = true;
+        }
+      } else {
+        updated.add(existing);
+      }
+    }
+    if (!replaced) updated.add(item);
+    await _saveQueue(uid, updated);
+  });
 
-  Future<void> remove(String uid, String id) async {
-    final current = await loadQueue(uid);
-    await _saveQueue(uid, current.where((item) => item.id != id).toList());
-  }
+  Future<void> remove(String uid, String id) => _removeItem(uid, id);
+
+  Future<void> _updateItem(String uid, QueuedReport updated) =>
+      _withStorageLock(uid, () async {
+        final current = await loadQueue(uid);
+        var changed = false;
+        final next = [
+          for (final existing in current)
+            if (existing.id == updated.id)
+              () {
+                changed = true;
+                return updated;
+              }()
+            else
+              existing,
+        ];
+        if (changed) {
+          await _saveQueue(uid, next);
+        }
+      });
+
+  Future<void> _removeItem(String uid, String id) =>
+      _withStorageLock(uid, () async {
+        final current = await loadQueue(uid);
+        final next = current.where((item) => item.id != id).toList();
+        if (next.length != current.length) {
+          await _saveQueue(uid, next);
+        }
+      });
 
   static bool _isPermanentError(Object error) {
     if (error is ArgumentError || error is FormatException) {
@@ -208,7 +268,10 @@ class OfflineReportQueue {
     required PhotoStore photoStore,
     required ReportService reportService,
   }) async {
-    final items = await loadQueue(reporter.uid);
+    final items = await _withStorageLock(
+      reporter.uid,
+      () => loadQueue(reporter.uid),
+    );
     if (items.isEmpty) {
       return (sent: 0, remaining: 0, droppedMissingPhoto: 0, lastError: null);
     }
@@ -216,12 +279,15 @@ class OfflineReportQueue {
     var sent = 0;
     var droppedMissingPhoto = 0;
     String? lastError;
-    final queueById = <String, QueuedReport>{
-      for (final item in items) item.id: item,
-    };
 
     for (final initialItem in items) {
-      var current = queueById[initialItem.id];
+      final current = await _withStorageLock(reporter.uid, () async {
+        final latest = await loadQueue(reporter.uid);
+        for (final item in latest) {
+          if (item.id == initialItem.id) return item;
+        }
+        return null;
+      });
       if (current == null) continue;
       final itemId = current.id;
       var activeItem = current;
@@ -232,8 +298,7 @@ class OfflineReportQueue {
       final file = File(activeItem.fotoPath);
       if (!hasUploadedRef && !file.existsSync()) {
         droppedMissingPhoto++;
-        queueById.remove(itemId);
-        await _saveQueue(reporter.uid, queueById.values.toList());
+        await _removeItem(reporter.uid, itemId);
         continue;
       }
 
@@ -245,8 +310,7 @@ class OfflineReportQueue {
             uploadedPhotoRef: photoRef,
             clearLastError: true,
           );
-          queueById[itemId] = activeItem;
-          await _saveQueue(reporter.uid, queueById.values.toList());
+          await _updateItem(reporter.uid, activeItem);
         }
 
         await reportService
@@ -261,8 +325,7 @@ class OfflineReportQueue {
             .timeout(_timeout);
 
         sent++;
-        queueById.remove(itemId);
-        await _saveQueue(reporter.uid, queueById.values.toList());
+        await _removeItem(reporter.uid, itemId);
         _deleteManagedDraftFile(activeItem.fotoPath);
       } catch (error) {
         final friendly = friendlyErrorMessage(
@@ -270,8 +333,7 @@ class OfflineReportQueue {
           fallback: 'Gagal mengirim laporan dari antrean.',
         );
         lastError = friendly;
-        queueById[itemId] = activeItem.copyWith(lastError: friendly);
-        await _saveQueue(reporter.uid, queueById.values.toList());
+        await _updateItem(reporter.uid, activeItem.copyWith(lastError: friendly));
 
         if (!_isPermanentError(error)) {
           // Gangguan sementara (offline/timeout): hentikan sisa batch untuk retry nanti.
@@ -281,9 +343,13 @@ class OfflineReportQueue {
       }
     }
 
+    final remaining = (await _withStorageLock(
+      reporter.uid,
+      () => loadQueue(reporter.uid),
+    )).length;
     return (
       sent: sent,
-      remaining: queueById.length,
+      remaining: remaining,
       droppedMissingPhoto: droppedMissingPhoto,
       lastError: lastError,
     );

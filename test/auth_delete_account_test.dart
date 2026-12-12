@@ -9,13 +9,15 @@ import 'package:sifasilitas/services/report_repository.dart';
 class _FakeUserCredential extends Fake implements UserCredential {}
 
 class _FakeUser extends Fake implements User {
-  _FakeUser({required this.uid, this.email});
+  _FakeUser({required this.uid, this.email, this.throwOnDelete});
 
   @override
   final String uid;
 
   @override
   final String? email;
+
+  final Object? throwOnDelete;
 
   int reauthCalls = 0;
   int deleteCalls = 0;
@@ -31,6 +33,9 @@ class _FakeUser extends Fake implements User {
   @override
   Future<void> delete() async {
     deleteCalls++;
+    if (throwOnDelete != null) {
+      throw throwOnDelete!;
+    }
   }
 }
 
@@ -38,9 +43,15 @@ class _FakeFirebaseAuth extends Fake implements FirebaseAuth {
   _FakeFirebaseAuth(this.user);
 
   final _FakeUser user;
+  int signOutCalls = 0;
 
   @override
   User? get currentUser => user;
+
+  @override
+  Future<void> signOut() async {
+    signOutCalls++;
+  }
 }
 
 // ignore: subtype_of_sealed_class
@@ -266,6 +277,36 @@ void main() {
 
       final visibleTeknisi = await repo.listTeknisi();
       expect(visibleTeknisi, isEmpty);
+    },
+  );
+
+  test(
+    'deleteOwnAccount keluar sesi saat user.delete() gagal setelah profil terhapus',
+    () async {
+      final firestore = _FakeUsersFirestore()
+        ..docs['u-partial'] = {
+          'nama': 'Pelapor Parsial',
+          'identity_number': '241402019',
+          'email': 'parsial@students.usu.ac.id',
+          'sub_role': 'mahasiswa',
+          'role': 'pelapor',
+        };
+      final fakeUser = _FakeUser(
+        uid: 'u-partial',
+        email: 'parsial@students.usu.ac.id',
+        throwOnDelete: FirebaseAuthException(code: 'network-request-failed'),
+      );
+      final fakeAuth = _FakeFirebaseAuth(fakeUser);
+      final authService = AuthService(auth: fakeAuth, firestore: firestore);
+
+      await expectLater(
+        () => authService.deleteOwnAccount(currentPassword: 'Password1'),
+        throwsA(isA<AuthException>()),
+      );
+
+      expect(firestore.docs.containsKey('u-partial'), isFalse);
+      expect(fakeUser.deleteCalls, 1);
+      expect(fakeAuth.signOutCalls, 1);
     },
   );
 }

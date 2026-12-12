@@ -156,7 +156,20 @@ class AuthService {
           rethrow;
         }
       }
-      await user.delete();
+      try {
+        await user.delete();
+      } catch (e) {
+        FirestorePhotoStore.shared.clearCache();
+        try {
+          await _auth.signOut();
+        } catch (_) {}
+        if (e is FirebaseAuthException) {
+          throw AuthException(
+            'Profil dihapus, tetapi penghapusan sesi login gagal (${_messageFor(e)}). Sesi telah dikeluarkan.',
+          );
+        }
+        rethrow;
+      }
       FirestorePhotoStore.shared.clearCache();
     } on FirebaseAuthException catch (e) {
       throw AuthException(_messageFor(e));
@@ -277,11 +290,12 @@ class AuthService {
       if (refreshed == null || authEmail == null || authEmail.isEmpty) {
         return false;
       }
-      final changed = await _syncEmailIfNeeded(uid, authEmail);
-      if (changed) {
-        await refreshed.getIdToken(true);
-      }
-      return changed;
+      await refreshed.getIdToken(true);
+      return await _syncEmailIfNeeded(
+        uid,
+        authEmail,
+        rethrowOnError: true,
+      );
     } on FirebaseAuthException catch (e) {
       throw AuthException(_messageFor(e));
     } on FirebaseException catch (e) {
@@ -289,7 +303,11 @@ class AuthService {
     }
   }
 
-  Future<bool> _syncEmailIfNeeded(String uid, String authEmail) async {
+  Future<bool> _syncEmailIfNeeded(
+    String uid,
+    String authEmail, {
+    bool rethrowOnError = false,
+  }) async {
     try {
       final snap = await _userDoc(uid).get();
       final data = snap.data();
@@ -308,6 +326,7 @@ class AuthService {
       }
       return false;
     } catch (_) {
+      if (rethrowOnError) rethrow;
       return false;
     }
   }

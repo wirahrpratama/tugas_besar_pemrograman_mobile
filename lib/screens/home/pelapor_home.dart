@@ -42,12 +42,14 @@ class PelaporHome extends StatefulWidget {
   State<PelaporHome> createState() => _PelaporHomeState();
 }
 
-class _PelaporHomeState extends State<PelaporHome> {
+class _PelaporHomeState extends State<PelaporHome>
+    with WidgetsBindingObserver {
   late PelaporTab _currentTab;
   late final TextEditingController _searchController;
   late final PageController _heroController;
   _ReplayStreamHolder<List<FacilityCategory>>? _categoriesHolder;
   _ReplayStreamHolder<List<Report>>? _reportsHolder;
+  StreamSubscription<List<Report>>? _queueAutoFlushSub;
   ReportRepository? _reportRepo;
   String? _trackedUid;
   bool _syncedOnce = false;
@@ -58,14 +60,23 @@ class _PelaporHomeState extends State<PelaporHome> {
   int _heroPage = 0;
   int _queuedReportsCount = 0;
   bool _flushingQueue = false;
+  DateTime? _lastAutoFlushAt;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _currentTab = widget.initialTab;
     _searchController = TextEditingController();
     _heroController = PageController();
     unawaited(_refreshAndFlushQueue());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(_refreshAndFlushQueue());
+    }
   }
 
   Future<void> _refreshAndFlushQueue({bool notifyOnFailure = false}) async {
@@ -88,6 +99,7 @@ class _PelaporHomeState extends State<PelaporHome> {
     if (photoStore == null || reportService == null) return;
 
     setState(() => _flushingQueue = true);
+    _lastAutoFlushAt = DateTime.now();
     late final ({
       int sent,
       int remaining,
@@ -172,6 +184,7 @@ class _PelaporHomeState extends State<PelaporHome> {
       reportsStream = null;
     }
 
+    _queueAutoFlushSub?.cancel();
     _categoriesHolder?.dispose();
     _reportsHolder?.dispose();
     _categoriesHolder = categoriesStream == null
@@ -180,6 +193,15 @@ class _PelaporHomeState extends State<PelaporHome> {
     _reportsHolder = reportsStream == null
         ? null
         : _ReplayStreamHolder<List<Report>>(reportsStream);
+    _queueAutoFlushSub = _reportsHolder?.stream.listen((_) {
+      if (!mounted || _queuedReportsCount == 0 || _flushingQueue) return;
+      final last = _lastAutoFlushAt;
+      if (last != null &&
+          DateTime.now().difference(last) < const Duration(seconds: 5)) {
+        return;
+      }
+      unawaited(_refreshAndFlushQueue());
+    }, onError: (_) {});
   }
 
   @override
@@ -193,11 +215,14 @@ class _PelaporHomeState extends State<PelaporHome> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.user.uid != widget.user.uid) {
       _syncDependencies(force: true);
+      unawaited(_refreshAndFlushQueue());
     }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _queueAutoFlushSub?.cancel();
     _categoriesHolder?.dispose();
     _reportsHolder?.dispose();
     _searchController.dispose();
@@ -583,40 +608,56 @@ class _PelaporHomeState extends State<PelaporHome> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.sm,
-                  vertical: AppSpacing.xs,
-                ),
-                decoration: BoxDecoration(
-                  color: statusStyle.bgColor,
-                  borderRadius: BorderRadius.circular(AppRadius.xxxl),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(statusStyle.icon, size: 14, color: statusStyle.color),
-                    const SizedBox(width: AppSpacing.xs),
-                    Text(
-                      statusStyle.label,
-                      style: theme.textTheme.labelSmall?.copyWith(
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                    vertical: AppSpacing.xs,
+                  ),
+                  decoration: BoxDecoration(
+                    color: statusStyle.bgColor,
+                    borderRadius: BorderRadius.circular(AppRadius.xxxl),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        statusStyle.icon,
+                        size: 14,
                         color: statusStyle.color,
-                        fontWeight: FontWeight.w700,
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              const Spacer(),
-              if (report.ticketNumber.isNotEmpty)
-                Text(
-                  '#${report.ticketNumber}',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: AppColors.muted,
-                    fontWeight: FontWeight.w600,
+                      const SizedBox(width: AppSpacing.xs),
+                      Flexible(
+                        child: Text(
+                          statusStyle.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: statusStyle.color,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
+              ),
+              if (report.ticketNumber.isNotEmpty) ...[
+                const SizedBox(width: AppSpacing.sm),
+                Flexible(
+                  child: Text(
+                    '#${report.ticketNumber}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: AppColors.muted,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: AppSpacing.md),

@@ -89,16 +89,23 @@ class ResolutionConfirmationCard extends StatefulWidget {
 class _ResolutionConfirmationCardState
     extends State<ResolutionConfirmationCard> {
   bool _submitting = false;
+  bool _dialogOpen = false;
 
-  Future<String?> _askRejectionReason() {
-    return showDialog<String>(
-      context: context,
-      builder: (context) => const _RejectionReasonDialog(),
-    );
+  Future<String?> _askRejectionReason() async {
+    _dialogOpen = true;
+    try {
+      return await showDialog<String>(
+        context: context,
+        builder: (context) => const _RejectionReasonDialog(),
+      );
+    } finally {
+      _dialogOpen = false;
+    }
   }
 
   Future<void> _submitResolution({required bool accepted}) async {
-    if (_submitting) return;
+    if (_submitting || _dialogOpen) return;
+    final messenger = ScaffoldMessenger.of(context);
     final note = accepted ? null : await _askRejectionReason();
     if (!accepted && (note == null || note.trim().isEmpty)) return;
     if (!mounted) return;
@@ -112,8 +119,8 @@ class _ResolutionConfirmationCardState
         diterima: accepted,
         catatan: note,
       );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+      if (messenger.mounted) {
+        messenger.showSnackBar(
           SnackBar(
             content: Text(
               accepted
@@ -124,8 +131,8 @@ class _ResolutionConfirmationCardState
         );
       }
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+      if (messenger.mounted) {
+        messenger.showSnackBar(
           SnackBar(
             content: Text(
               'Konfirmasi gagal disimpan: ${friendlyErrorMessage(error)}',
@@ -260,75 +267,86 @@ class ReporterCancellationCard extends StatefulWidget {
 
 class _ReporterCancellationCardState extends State<ReporterCancellationCard> {
   bool _submitting = false;
+  bool _dialogOpen = false;
 
   Future<void> _cancelReport() async {
-    if (_submitting) return;
+    if (_submitting || _dialogOpen) return;
+    final messenger = ScaffoldMessenger.of(context);
     var reasonText = '';
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Batalkan laporan?'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Tiket hanya dapat dibatalkan sebelum diverifikasi. '
-                'Pembatalan tidak dapat dibatalkan kembali.',
-              ),
-              const SizedBox(height: AppSpacing.md),
-              TextField(
-                maxLength: 500,
-                maxLines: 3,
-                onChanged: (value) => reasonText = value,
-                decoration: const InputDecoration(
-                  labelText: 'Alasan (opsional)',
-                  hintText: 'Contoh: laporan terkirim pada lokasi yang salah',
-                  alignLabelWithHint: true,
+    _dialogOpen = true;
+    bool? confirmed;
+    try {
+      confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Batalkan laporan?'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Tiket hanya dapat dibatalkan sebelum diverifikasi. '
+                  'Pembatalan tidak dapat dibatalkan kembali.',
                 ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Kembali'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.danger,
-              foregroundColor: AppColors.surface,
+                const SizedBox(height: AppSpacing.md),
+                TextField(
+                  maxLength: 500,
+                  maxLines: 3,
+                  onChanged: (value) => reasonText = value,
+                  decoration: const InputDecoration(
+                    labelText: 'Alasan (opsional)',
+                    hintText: 'Contoh: laporan terkirim pada lokasi yang salah',
+                    alignLabelWithHint: true,
+                  ),
+                ),
+              ],
             ),
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Batalkan tiket'),
           ),
-        ],
-      ),
-    );
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Kembali'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.danger,
+                foregroundColor: AppColors.surface,
+              ),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Batalkan tiket'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      _dialogOpen = false;
+    }
     if (confirmed != true || !mounted) return;
 
+    final service = context.read<ReportService>();
     setState(() => _submitting = true);
     try {
-      await context.read<ReportService>().cancelUnverifiedReport(
+      await service.cancelUnverifiedReport(
         reportId: widget.report.id,
         reporterUid: widget.user.uid,
         reason: reasonText.trim(),
       );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Laporan berhasil dibatalkan.')),
-      );
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Laporan berhasil dibatalkan.')),
+        );
+      }
     } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Laporan gagal dibatalkan: ${friendlyErrorMessage(error)}',
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              'Laporan gagal dibatalkan: ${friendlyErrorMessage(error)}',
+            ),
           ),
-        ),
-      );
+        );
+      }
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -474,8 +492,9 @@ class _ReporterFeedbackCardState extends State<ReporterFeedbackCard> {
 
   Future<void> _submitFeedback() async {
     if (_submitting) return;
+    final messenger = ScaffoldMessenger.of(context);
     if (_rating == 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         const SnackBar(content: Text('Pilih rating 1 sampai 5 bintang.')),
       );
       return;
@@ -489,16 +508,16 @@ class _ReporterFeedbackCardState extends State<ReporterFeedbackCard> {
         rating: _rating,
         comment: _commentController.text.trim(),
       );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+      if (messenger.mounted) {
+        messenger.showSnackBar(
           const SnackBar(
             content: Text('Penilaian berhasil dikirim. Terima kasih!'),
           ),
         );
       }
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+      if (messenger.mounted) {
+        messenger.showSnackBar(
           SnackBar(
             content: Text(
               'Umpan balik gagal dikirim: ${friendlyErrorMessage(error)}',

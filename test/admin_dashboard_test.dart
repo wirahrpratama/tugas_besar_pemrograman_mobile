@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:sifasilitas/models/report_models.dart';
 import 'package:sifasilitas/screens/home/admin_dashboard.dart';
+import 'package:sifasilitas/screens/home/widgets/user_role_management_sheet.dart';
 import 'package:sifasilitas/screens/tracking/photo_preview_dialog.dart';
 import 'package:sifasilitas/services/photo_store.dart';
 import 'package:sifasilitas/services/report_repository.dart';
@@ -244,6 +245,51 @@ void main() {
       expect(repository.roleUpdates, [
         (uid: 'user-target', role: UserRole.admin, subRole: 'admin'),
       ]);
+      expect(
+        find.descendant(
+          of: find.byType(UserRoleManagementSheet),
+          matching: find.text('Peran Dewi Lestari diubah ke ADMIN.'),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'UserRoleManagementSheet bebas overflow saat keyboard muncul di layar 360x640',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+      addTearDown(tester.view.reset);
+
+      final repository = _FakeReportRepository(
+        const [],
+        users: const [
+          AppUser(
+            uid: 'user-target',
+            nama: 'Dewi Lestari',
+            identityNumber: '241402088',
+            email: 'dewi@usu.ac.id',
+            subRole: 'mahasiswa',
+            role: UserRole.pelapor,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        Provider<ReportRepository>.value(
+          value: repository,
+          child: const MaterialApp(home: AdminDashboard(user: _admin)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Kelola peran pengguna'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Dewi Lestari'), findsOneWidget);
     },
   );
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -6,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:sifasilitas/models/report_models.dart';
 import 'package:sifasilitas/screens/profile/profile_screen.dart';
+import 'package:sifasilitas/screens/profile/reporter_privacy_screen.dart';
 import 'package:sifasilitas/services/auth_service.dart';
 import 'package:sifasilitas/services/photo_store.dart';
 import 'package:sifasilitas/services/report_repository.dart';
@@ -351,6 +353,136 @@ void main() {
     expect(authWithPhoto.updatedPhotoUrls, [null]);
     expect(find.text('Foto profil berhasil dihapus.'), findsOneWidget);
   });
+
+  testWidgets('upload foto profil menggantung (offline) berhenti setelah 30 detik', (
+    tester,
+  ) async {
+    final auth = _FakeAuthService(
+      const AppUser(
+        uid: 'tek-1',
+        nama: 'Budi Santoso',
+        identityNumber: '198801012015011001',
+        email: 'budi@email.com',
+        subRole: '',
+        role: UserRole.teknisi,
+      ),
+    );
+    final photoStore = _FakePhotoStore({'avatar-1': _tinyPngBytes})
+      ..uploadCompleter = Completer<String>();
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          Provider<AuthService>.value(value: auth),
+          Provider<PhotoStore>.value(value: photoStore),
+          Provider<ReportRepository>.value(value: _FakeReportRepo(const [])),
+        ],
+        child: MaterialApp(
+          home: ProfileScreen(
+            uid: 'tek-1',
+            pickImage: (_) async => File('avatar.jpg'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Ubah foto profil'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pilih dari galeri'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 31));
+    await tester.pump();
+
+    expect(
+      find.text('Koneksi habis waktu. Periksa jaringan Anda lalu coba lagi.'),
+      findsOneWidget,
+    );
+    expect(auth.updatedPhotoUrls, isEmpty);
+  });
+
+  testWidgets(
+    'ReporterPrivacyScreen menampilkan loading dan menangani error umum saat hapus akun',
+    (tester) async {
+      const pelapor = AppUser(
+        uid: 'rep-1',
+        nama: 'Pelapor',
+        identityNumber: '241402053',
+        email: 'pelapor@email.com',
+        subRole: 'mahasiswa',
+        role: UserRole.pelapor,
+      );
+      final completer = Completer<void>();
+      final auth = _FakeAuthService(pelapor)..deleteCompleter = completer;
+
+      await tester.pumpWidget(
+        Provider<AuthService>.value(
+          value: auth,
+          child: const MaterialApp(home: ReporterPrivacyScreen(user: pelapor)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Hapus akun sekarang'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Hapus akun sekarang'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextFormField), 'Password1');
+      await tester.tap(find.text('Hapus akun'));
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Menghapus akun…'), findsOneWidget);
+
+      completer.completeError(StateError('unexpected-failure'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Hapus akun sekarang'), findsOneWidget);
+      expect(find.text('unexpected-failure'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'dialog hapus akun bebas overflow saat keyboard muncul di layar 360x640',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+      addTearDown(tester.view.reset);
+
+      const pelapor = AppUser(
+        uid: 'rep-1',
+        nama: 'Pelapor',
+        identityNumber: '241402053',
+        email: 'pelapor@email.com',
+        subRole: 'mahasiswa',
+        role: UserRole.pelapor,
+      );
+
+      await tester.pumpWidget(
+        Provider<AuthService>.value(
+          value: _FakeAuthService(pelapor),
+          child: const MaterialApp(home: ReporterPrivacyScreen(user: pelapor)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Hapus akun sekarang'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Hapus akun sekarang'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Hapus akun permanen?'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 Report _report(String ticket, ReportStatus status) => Report(
@@ -382,6 +514,7 @@ class _FakeAuthService implements AuthService {
 
   final AppUser? _user;
   final bool _error;
+  Completer<void>? deleteCompleter;
   String? lastRequestedEmail;
   String? lastRequestedPassword;
   int syncEmailCalls = 0;
@@ -413,6 +546,12 @@ class _FakeAuthService implements AuthService {
   }
 
   @override
+  Future<void> deleteOwnAccount({required String currentPassword}) async {
+    final pending = deleteCompleter;
+    if (pending != null) return pending.future;
+  }
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -420,6 +559,7 @@ class _FakePhotoStore implements PhotoStore {
   _FakePhotoStore(this.photos);
 
   final Map<String, Uint8List> photos;
+  Completer<String>? uploadCompleter;
   int uploadCalls = 0;
 
   @override
@@ -441,6 +581,8 @@ class _FakePhotoStore implements PhotoStore {
     String? reportId,
   }) async {
     uploadCalls++;
+    final pending = uploadCompleter;
+    if (pending != null) return pending.future;
     return 'photo:avatar-1';
   }
 

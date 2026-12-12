@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sifasilitas/models/report_models.dart';
+import 'package:sifasilitas/services/report_repository.dart';
 import 'package:sifasilitas/services/report_service.dart';
 
 // ignore: subtype_of_sealed_class
@@ -33,6 +34,24 @@ class _FakeDocRef extends Fake
   final _InMemoryStore _store;
 
   @override
+  Future<DocumentSnapshot<Map<String, dynamic>>> get([
+    GetOptions? options,
+  ]) async {
+    if (_store.throwPermissionDeniedOnReadPaths.contains(path)) {
+      throw FirebaseException(
+        plugin: 'cloud_firestore',
+        code: 'permission-denied',
+        message: 'Simulated read denial for $path.',
+      );
+    }
+    final data = _store.docs[path];
+    return _FakeSnap<Map<String, dynamic>>(
+      id,
+      data == null ? null : Map<String, dynamic>.from(data),
+    );
+  }
+
+  @override
   CollectionReference<Map<String, dynamic>> collection(String collectionPath) =>
       _FakeColRef('$path/$collectionPath', _store);
 }
@@ -59,6 +78,7 @@ class _InMemoryStore {
   final List<({String op, String path, Map<String, dynamic> data})> ops = [];
   int _seq = 0;
   String? throwPermissionDeniedIfUpdateHasKey;
+  final Set<String> throwPermissionDeniedOnReadPaths = {};
 
   String nextId() => 'doc_${++_seq}_abcdef';
 }
@@ -72,6 +92,15 @@ class _FakeTx extends Fake implements Transaction {
   Future<DocumentSnapshot<T>> get<T extends Object?>(
     DocumentReference<T> documentReference,
   ) async {
+    if (_store.throwPermissionDeniedOnReadPaths.contains(
+      documentReference.path,
+    )) {
+      throw FirebaseException(
+        plugin: 'cloud_firestore',
+        code: 'permission-denied',
+        message: 'Simulated read denial for ${documentReference.path}.',
+      );
+    }
     final data = _store.docs[documentReference.path];
     return _FakeSnap<T>(
       documentReference.id,
@@ -791,6 +820,91 @@ void main() {
           isFalse,
         );
         expect(db.store.docs['active_tickets/loc_r101_cat_ac'], isNull);
+      },
+    );
+
+    test(
+      'submitReport memakai nama dan sub_role terbaru dari Firestore serta menolak peran server non-pelapor',
+      () async {
+        db.store.docs['users/u_pelapor'] = {
+          ...pelapor.toMap(),
+          'nama': 'Aldi Nama Terbaru',
+          'sub_role': 'dosen',
+        };
+
+        final created = await service.submitReport(
+          reporter: pelapor,
+          location: lokasi,
+          category: kategori,
+          deskripsi: 'AC mati di ruangan lab utama',
+          fotoSebelumUrl: 'photo:fresh1',
+        );
+        final reportId = created['report_id'] as String;
+
+        expect(
+          db.store.docs['reports/$reportId']?['reporter_name'],
+          'Aldi Nama Terbaru',
+        );
+        expect(db.store.docs['reports/$reportId']?['reporter_sub_role'], 'dosen');
+        expect(
+          db.store.docs['reports/$reportId/supporters/${pelapor.uid}']?['nama'],
+          'Aldi Nama Terbaru',
+        );
+        final logOp = db.store.ops.lastWhere(
+          (o) => o.path.startsWith('reports/$reportId/logs/'),
+        );
+        expect(logOp.data['actor_nama'], 'Aldi Nama Terbaru');
+
+        db.store.docs['users/u_pelapor'] = {
+          ...pelapor.toMap(),
+          'role': 'teknisi',
+          'sub_role': 'teknisi',
+        };
+        await expectLater(
+          service.submitReport(
+            reporter: pelapor,
+            location: lokasi,
+            category: kategori,
+            deskripsi: 'Coba kirim setelah peran berubah di server',
+            fotoSebelumUrl: 'photo:fresh2',
+          ),
+          throwsA(predicate((e) => e.toString().contains('403 Forbidden'))),
+        );
+      },
+    );
+
+    test(
+      'stale lock active_tickets ke laporan permission-denied diabaikan pada getActiveReport & submitReport',
+      () async {
+        db.store.docs['reports/rep_old_resolved'] = {
+          'reporter_uid': 'u_pelapor',
+          'status': 'resolved',
+        };
+        db.store.docs['active_tickets/loc_r101_cat_ac'] = {
+          'report_id': 'rep_old_resolved',
+          'location_id': 'loc_r101',
+          'category_id': 'cat_ac',
+        };
+        db.store.throwPermissionDeniedOnReadPaths.add(
+          'reports/rep_old_resolved',
+        );
+
+        final repo = ReportRepository(firestore: db);
+        final active = await repo.getActiveReport('loc_r101', 'cat_ac');
+        expect(active, isNull);
+
+        final created = await service.submitReport(
+          reporter: pendukung,
+          location: lokasi,
+          category: kategori,
+          deskripsi: 'AC mati kembali setelah perbaikan sebelumnya.',
+          fotoSebelumUrl: 'photo:new_ticket',
+        );
+        expect(created['merged'], isFalse);
+        expect(
+          db.store.docs['active_tickets/loc_r101_cat_ac']?['report_id'],
+          created['report_id'],
+        );
       },
     );
   });

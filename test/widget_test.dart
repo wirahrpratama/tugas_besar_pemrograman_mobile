@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import 'package:sifasilitas/screens/auth/forgot_password_screen.dart';
 import 'package:sifasilitas/screens/auth/login_screen.dart';
 import 'package:sifasilitas/screens/auth/register_screen.dart';
 import 'package:sifasilitas/services/auth_service.dart';
@@ -78,4 +81,134 @@ void main() {
 
     expect(find.text('Format email tidak valid.'), findsOneWidget);
   });
+
+  testWidgets(
+    'Login, Register, dan Lupa Password mengabaikan submit keyboard ganda saat loading',
+    (tester) async {
+      final loginCompleter = Completer<void>();
+      final registerCompleter = Completer<void>();
+      final resetCompleter = Completer<void>();
+      final fakeAuth = _FakeAuthSubmitService(
+        loginCompleter: loginCompleter,
+        registerCompleter: registerCompleter,
+        resetCompleter: resetCompleter,
+      );
+
+      await tester.pumpWidget(
+        Provider<AuthService>.value(
+          value: fakeAuth,
+          child: const MaterialApp(home: LoginScreen()),
+        ),
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Email'),
+        'user@usu.ac.id',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password'),
+        'Password1',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(fakeAuth.signInCalls, 1);
+      loginCompleter.complete();
+      await tester.pumpAndSettle();
+
+      await tester.pumpWidget(
+        Provider<AuthService>.value(
+          value: fakeAuth,
+          child: const MaterialApp(home: RegisterScreen()),
+        ),
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Nama Lengkap'),
+        'Budi Uji',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'NIM'),
+        '241402001',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Email'),
+        'budi@students.usu.ac.id',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password'),
+        'Password1',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Konfirmasi Password'),
+        'Password1',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(fakeAuth.registerCalls, 1);
+      registerCompleter.complete();
+      await tester.pumpAndSettle();
+
+      await tester.pumpWidget(
+        Provider<AuthService>.value(
+          value: fakeAuth,
+          child: const MaterialApp(home: ForgotPasswordScreen()),
+        ),
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Email'),
+        'budi@students.usu.ac.id',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(fakeAuth.resetCalls, 1);
+      resetCompleter.complete();
+      await tester.pumpAndSettle();
+    },
+  );
+}
+
+class _FakeAuthSubmitService implements AuthService {
+  _FakeAuthSubmitService({
+    required this.loginCompleter,
+    required this.registerCompleter,
+    required this.resetCompleter,
+  });
+
+  final Completer<void> loginCompleter;
+  final Completer<void> registerCompleter;
+  final Completer<void> resetCompleter;
+  int signInCalls = 0;
+  int registerCalls = 0;
+  int resetCalls = 0;
+
+  @override
+  Future<void> signIn({required String email, required String password}) {
+    signInCalls++;
+    return loginCompleter.future;
+  }
+
+  @override
+  Future<void> register({
+    required String nama,
+    required String identityNumber,
+    required String email,
+    required String password,
+    required String subRole,
+  }) {
+    registerCalls++;
+    return registerCompleter.future;
+  }
+
+  @override
+  Future<void> sendPasswordReset(String email) {
+    resetCalls++;
+    return resetCompleter.future;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

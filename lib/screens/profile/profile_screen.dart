@@ -44,7 +44,10 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
+  static const _requestTimeout = Duration(seconds: 30);
+
   bool _uploadingPhoto = false;
+  bool _sheetOpen = false;
   bool _syncingEmail = false;
 
   AuthService? _auth;
@@ -173,53 +176,61 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final picked = await ImagePicker().pickImage(
       source: source,
       imageQuality: 100,
+      requestFullMetadata: false,
     );
     return picked == null ? null : File(picked.path);
   }
 
   void _showSnack(ScaffoldMessengerState messenger, String message) {
+    if (!messenger.mounted) return;
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _editFotoProfil(AppUser user) async {
-    if (_uploadingPhoto) return;
+    if (_uploadingPhoto || _sheetOpen) return;
     final hasPhoto = user.photoUrl != null && user.photoUrl!.trim().isNotEmpty;
 
-    final action = await showModalBottomSheet<_PhotoAction>(
-      context: context,
-      builder: (sheetContext) => SafeArea(
-        child: Wrap(
-          children: [
-            ListTile(
-              leading: const Icon(Icons.camera_alt_outlined),
-              title: const Text('Ambil dari kamera'),
-              onTap: () => Navigator.pop(sheetContext, _PhotoAction.camera),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('Pilih dari galeri'),
-              onTap: () => Navigator.pop(sheetContext, _PhotoAction.gallery),
-            ),
-            if (hasPhoto)
+    _sheetOpen = true;
+    _PhotoAction? action;
+    try {
+      action = await showModalBottomSheet<_PhotoAction>(
+        context: context,
+        builder: (sheetContext) => SafeArea(
+          child: Wrap(
+            children: [
               ListTile(
-                leading: const Icon(
-                  Icons.delete_outline_rounded,
-                  color: AppColors.danger,
-                ),
-                title: Text(
-                  'Hapus foto profil',
-                  style: Theme.of(
-                    sheetContext,
-                  ).textTheme.bodyMedium?.copyWith(color: AppColors.danger),
-                ),
-                onTap: () => Navigator.pop(sheetContext, _PhotoAction.remove),
+                leading: const Icon(Icons.camera_alt_outlined),
+                title: const Text('Ambil dari kamera'),
+                onTap: () => Navigator.pop(sheetContext, _PhotoAction.camera),
               ),
-          ],
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Pilih dari galeri'),
+                onTap: () => Navigator.pop(sheetContext, _PhotoAction.gallery),
+              ),
+              if (hasPhoto)
+                ListTile(
+                  leading: const Icon(
+                    Icons.delete_outline_rounded,
+                    color: AppColors.danger,
+                  ),
+                  title: Text(
+                    'Hapus foto profil',
+                    style: Theme.of(
+                      sheetContext,
+                    ).textTheme.bodyMedium?.copyWith(color: AppColors.danger),
+                  ),
+                  onTap: () => Navigator.pop(sheetContext, _PhotoAction.remove),
+                ),
+            ],
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      _sheetOpen = false;
+    }
     if (action == null || !mounted) return;
 
     final auth = context.read<AuthService>();
@@ -229,7 +240,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     setState(() => _uploadingPhoto = true);
     try {
       if (action == _PhotoAction.remove) {
-        await auth.updatePhotoUrl(widget.uid, null);
+        await auth.updatePhotoUrl(widget.uid, null).timeout(_requestTimeout);
         _showSnack(messenger, 'Foto profil berhasil dihapus.');
         return;
       }
@@ -240,8 +251,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final file = await _pickImageFile(source);
       if (file == null || !mounted) return;
 
-      final photoRef = await photoStore.uploadPhoto(file, scope: 'avatar');
-      await auth.updatePhotoUrl(widget.uid, photoRef);
+      final photoRef = await photoStore
+          .uploadPhoto(file, scope: 'avatar')
+          .timeout(_requestTimeout);
+      await auth.updatePhotoUrl(widget.uid, photoRef).timeout(_requestTimeout);
       _showSnack(messenger, 'Foto profil berhasil diperbarui.');
     } on AuthException catch (e) {
       _showSnack(messenger, e.message);

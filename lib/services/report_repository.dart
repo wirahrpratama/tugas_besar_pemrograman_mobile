@@ -57,7 +57,15 @@ class ReportRepository {
         .get();
     final reportId = lock.data()?['report_id'];
     if (!lock.exists || reportId is! String || reportId.isEmpty) return null;
-    final doc = await _db.collection('reports').doc(reportId).get();
+    final DocumentSnapshot<Map<String, dynamic>> doc;
+    try {
+      doc = await _db.collection('reports').doc(reportId).get();
+    } on FirebaseException catch (e) {
+      // Kunci basi menunjuk ke laporan terminal milik pelapor lain ditolak
+      // firestore.rules saat read, artinya tiket tersebut sudah tidak aktif.
+      if (e.code == 'permission-denied') return null;
+      rethrow;
+    }
     if (!doc.exists || doc.data() == null) return null;
     final report = Report.fromDoc(doc);
     if (!const {

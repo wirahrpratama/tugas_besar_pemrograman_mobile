@@ -347,6 +347,44 @@ void main() {
       expect(find.text('Galeri foto tidak dapat dibuka.'), findsOneWidget);
     });
 
+    testWidgets(
+      'mencegah tap ganda saat picker terbuka dan mengabaikan already_active',
+      (tester) async {
+        final repo = FakeTrackingRepository();
+        final pickerPending = Completer<XFile?>();
+        var pickCalls = 0;
+
+        await pumpChat(
+          tester,
+          reportId: 'rep-double-pick',
+          repo: repo,
+          pickPhoto: () {
+            pickCalls++;
+            return pickerPending.future;
+          },
+        );
+        await tester.pumpAndSettle();
+
+        final attachBtn = find.widgetWithIcon(
+          IconButton,
+          Icons.attach_file_rounded,
+        );
+        await tester.tap(attachBtn);
+        await tester.pump();
+
+        expect(tester.widget<IconButton>(attachBtn).onPressed, isNull);
+        await tester.tap(attachBtn, warnIfMissed: false);
+        await tester.pump();
+        expect(pickCalls, 1);
+
+        pickerPending.completeError(PlatformException(code: 'already_active'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Galeri foto tidak dapat dibuka.'), findsNothing);
+        expect(tester.widget<IconButton>(attachBtn).onPressed, isNotNull);
+      },
+    );
+
     testWidgets('menangani Exception umum saat memilih foto', (tester) async {
       final repo = FakeTrackingRepository();
 

@@ -212,6 +212,7 @@ class ReportService {
     final lockRef = _db
         .collection('active_tickets')
         .doc(activeTicketKey(location.id, category.id));
+    final reporterRef = _db.collection('users').doc(reporter.uid);
     final reportRef = _db.collection('reports').doc();
     final ticketNumber = ticketNumberFor(now, reportRef.id);
     final logRef = reportRef.collection('logs').doc();
@@ -220,6 +221,24 @@ class ReportService {
     return _db.runTransaction<Map<String, dynamic>>((transaction) async {
       // ---- Semua pembacaan dilakukan lebih dulu (syarat transaksi Firestore) ----
       final lockSnap = await transaction.get(lockRef);
+      final reporterSnap = await transaction.get(reporterRef);
+      final reporterData = reporterSnap.data();
+      var effectiveReporterName = reporter.nama.trim();
+      var effectiveReporterSubRole = reporter.subRole.trim();
+      if (reporterSnap.exists && reporterData != null) {
+        final serverRole = (reporterData['role'] ?? '').toString().trim();
+        if (serverRole.isNotEmpty && serverRole != UserRole.pelapor.name) {
+          throw Exception(
+            '403 Forbidden: Hanya akun pelapor yang dapat membuat laporan.',
+          );
+        }
+        final serverNama = (reporterData['nama'] ?? '').toString().trim();
+        final serverSubRole = (reporterData['sub_role'] ?? '')
+            .toString()
+            .trim();
+        if (serverNama.isNotEmpty) effectiveReporterName = serverNama;
+        if (serverSubRole.isNotEmpty) effectiveReporterSubRole = serverSubRole;
+      }
 
       DocumentReference<Map<String, dynamic>>? existingRef;
       Map<String, dynamic>? existingData;
@@ -229,11 +248,19 @@ class ReportService {
         final existingId = lockSnap.data()?['report_id'];
         if (existingId is String && existingId.isNotEmpty) {
           final candidateRef = _db.collection('reports').doc(existingId);
-          final candidateSnap = await transaction.get(candidateRef);
-          final candidateData = candidateSnap.data();
+          DocumentSnapshot<Map<String, dynamic>>? candidateSnap;
+          try {
+            candidateSnap = await transaction.get(candidateRef);
+          } on FirebaseException catch (e) {
+            // Kunci basi yang menunjuk ke laporan terminal milik pengguna lain
+            // ditolak read oleh rules; perlakukan sebagai basi dan timpa lock.
+            if (e.code != 'permission-denied') rethrow;
+          }
+          final candidateData = candidateSnap?.data();
           // Kunci basi (laporan hilang / sudah resolved / rejected) diabaikan,
           // lalu ditimpa oleh tiket baru di bawah.
-          if (candidateSnap.exists &&
+          if (candidateSnap != null &&
+              candidateSnap.exists &&
               candidateData != null &&
               _activeStatusValues.contains(candidateData['status'])) {
             existingRef = candidateRef;
@@ -262,7 +289,7 @@ class ReportService {
         transaction
             .set(existingRef.collection('supporters').doc(reporter.uid), {
               'user_uid': reporter.uid,
-              'nama': reporter.nama,
+              'nama': effectiveReporterName,
               'created_at': FieldValue.serverTimestamp(),
             });
 
@@ -286,8 +313,8 @@ class ReportService {
       transaction.set(reportRef, {
         'ticket_number': ticketNumber,
         'reporter_uid': reporter.uid,
-        'reporter_name': reporter.nama,
-        'reporter_sub_role': reporter.subRole,
+        'reporter_name': effectiveReporterName,
+        'reporter_sub_role': effectiveReporterSubRole,
         'location_id': location.id,
         'kode_ruangan': location.kodeRuangan,
         'nama_gedung': location.namaGedung,
@@ -313,13 +340,13 @@ class ReportService {
 
       transaction.set(supporterRef, {
         'user_uid': reporter.uid,
-        'nama': reporter.nama,
+        'nama': effectiveReporterName,
         'created_at': FieldValue.serverTimestamp(),
       });
 
       transaction.set(logRef, {
         'actor_uid': reporter.uid,
-        'actor_nama': reporter.nama,
+        'actor_nama': effectiveReporterName,
         'actor_role': reporter.role.name,
         'status_lama': null,
         'status_baru': ReportStatus.reported.value,

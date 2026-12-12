@@ -1,18 +1,23 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sifasilitas/models/report_models.dart';
 import 'package:sifasilitas/screens/home/pelapor_home.dart';
 import 'package:sifasilitas/screens/report/scan_qr_screen.dart';
 import 'package:sifasilitas/screens/tracking/report_chat_screen.dart';
 import 'package:sifasilitas/screens/tracking/report_tracking_screen.dart';
+import 'package:sifasilitas/services/offline_report_queue.dart';
 import 'package:sifasilitas/services/photo_store.dart';
 import 'package:sifasilitas/services/report_repository.dart';
 import 'package:sifasilitas/services/report_service.dart';
 import 'package:sifasilitas/theme/app_theme.dart';
 
 import 'report/fake_photo_store.dart';
+import 'report/fake_report_service.dart';
 
 void main() {
   const pelapor = AppUser(
@@ -596,6 +601,110 @@ void main() {
     expect(find.text('Kelistrikan'), findsOneWidget);
     expect(find.text('Semua Layanan'), findsOneWidget);
   });
+
+  testWidgets(
+    'antrean offline otomatis ter-flush sekali saat aplikasi resumed dan banner hilang',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final tempDir = Directory.systemTemp.createTempSync('pelapor_home_q_');
+      addTearDown(() {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+      final photoFile = File('${tempDir.path}/offline.jpg')
+        ..writeAsBytesSync([1, 2, 3]);
+
+      const queue = OfflineReportQueue();
+      await queue.enqueue(
+        pelapor.uid,
+        QueuedReport(
+          id: 'q-resume-1',
+          location: const CampusLocation(
+            id: 'loc-1',
+            kodeRuangan: 'QR-101',
+            namaGedung: 'Gedung A',
+            namaRuangan: 'Ruang 101',
+            lantai: 1,
+          ),
+          category: const FacilityCategory(
+            id: 'cat_ac',
+            namaObjek: 'AC & Pendingin Ruangan',
+            prioritasDefault: 'tinggi',
+            targetSlaJam: 6,
+          ),
+          deskripsi: 'AC tidak menyala sama sekali sejak pagi hari.',
+          fotoPath: photoFile.path,
+          createdAt: DateTime(2026, 12, 10),
+        ),
+      );
+
+      final repo = _FakePelaporRepo(const []);
+      final photos = FakePhotoStore()..error = StateError('offline');
+      final service = FakeReportService();
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            Provider<ReportRepository>.value(value: repo),
+            Provider<PhotoStore>.value(value: photos),
+            Provider<ReportService>.value(value: service),
+          ],
+          child: const MaterialApp(home: PelaporHome(user: pelapor)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('1 laporan menunggu koneksi untuk dikirim.'),
+        findsOneWidget,
+      );
+      expect(service.calls, isEmpty);
+
+      photos.error = null;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      expect(service.calls, hasLength(1));
+      expect(
+        find.text('1 laporan menunggu koneksi untuk dikirim.'),
+        findsNothing,
+      );
+      expect(
+        find.text('1 laporan dari antrean offline berhasil dikirim.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'quick detail riwayat bebas overflow pada layar 360x640 dengan tiket panjang',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final repo = _FakePelaporRepo([
+        makeReport('TKT-20261204-PANJANG99', ReportStatus.reported),
+      ]);
+
+      await tester.pumpWidget(
+        Provider<ReportRepository>.value(
+          value: repo,
+          child: const MaterialApp(home: PelaporHome(user: pelapor)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Riwayat'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('#TKT-20261204-PANJANG99'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Lihat Tracking'), findsOneWidget);
+      expect(find.text('#TKT-20261204-PANJANG99'), findsWidgets);
+      expect(find.text('Menunggu Verifikasi'), findsWidgets);
+    },
+  );
 }
 
 class _FakeCancellationService implements ReportService {

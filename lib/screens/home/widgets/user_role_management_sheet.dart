@@ -27,6 +27,8 @@ class _UserRoleManagementSheetState extends State<UserRoleManagementSheet> {
   late Stream<List<AppUser>> _usersStream;
   String _search = '';
   final Set<String> _updatingUids = {};
+  String? _statusMessage;
+  bool _statusIsError = false;
 
   @override
   void initState() {
@@ -81,8 +83,11 @@ class _UserRoleManagementSheetState extends State<UserRoleManagementSheet> {
             ? target.subRole
             : 'mahasiswa',
     };
-    setState(() => _updatingUids.add(target.uid));
-    final messenger = ScaffoldMessenger.of(context);
+    setState(() {
+      _updatingUids.add(target.uid);
+      _statusMessage = null;
+      _statusIsError = false;
+    });
     try {
       await widget.repository.updateUserRole(
         uid: target.uid,
@@ -90,26 +95,21 @@ class _UserRoleManagementSheetState extends State<UserRoleManagementSheet> {
         subRole: newSubRole,
       );
       if (mounted) {
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(
-              'Peran ${target.nama} diubah ke ${newRole.name.toUpperCase()}.',
-            ),
-          ),
-        );
+        setState(() {
+          _statusMessage =
+              'Peran ${target.nama} diubah ke ${newRole.name.toUpperCase()}.';
+          _statusIsError = false;
+        });
       }
     } catch (e) {
       if (mounted) {
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(
-              friendlyErrorMessage(
-                e,
-                fallback: 'Gagal mengubah peran pengguna.',
-              ),
-            ),
-          ),
-        );
+        setState(() {
+          _statusMessage = friendlyErrorMessage(
+            e,
+            fallback: 'Gagal mengubah peran pengguna.',
+          );
+          _statusIsError = true;
+        });
       }
     } finally {
       if (mounted) setState(() => _updatingUids.remove(target.uid));
@@ -119,42 +119,102 @@ class _UserRoleManagementSheetState extends State<UserRoleManagementSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return SafeArea(
-      child: DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.72,
-        minChildSize: 0.45,
-        maxChildSize: 0.92,
-        builder: (context, scrollController) => Padding(
-          padding: AppSpacing.paddingAllLg,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Kelola Peran Pengguna',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.ink,
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SafeArea(
+        child: DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.72,
+          minChildSize: 0.45,
+          maxChildSize: 0.92,
+          builder: (context, scrollController) => Padding(
+            padding: AppSpacing.paddingAllLg,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Kelola Peran Pengguna',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                'Ubah peran akun terdaftar menjadi Pelapor, Teknisi, atau Admin.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: AppColors.muted,
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  'Ubah peran akun terdaftar menjadi Pelapor, Teknisi, atau Admin.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppColors.muted,
+                  ),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              TextField(
-                decoration: const InputDecoration(
-                  hintText: 'Cari nama atau email…',
-                  prefixIcon: Icon(Icons.search_rounded),
+                const SizedBox(height: AppSpacing.md),
+                TextField(
+                  decoration: const InputDecoration(
+                    hintText: 'Cari nama atau email…',
+                    prefixIcon: Icon(Icons.search_rounded),
+                  ),
+                  onChanged: (value) =>
+                      setState(() => _search = value.trim().toLowerCase()),
                 ),
-                onChanged: (value) =>
-                    setState(() => _search = value.trim().toLowerCase()),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Expanded(
+                if (_statusMessage case final statusMsg?) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                      vertical: AppSpacing.sm,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _statusIsError
+                          ? AppColors.dangerContainer
+                          : AppColors.successContainer,
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          _statusIsError
+                              ? Icons.error_outline_rounded
+                              : Icons.check_circle_outline_rounded,
+                          size: 18,
+                          color: _statusIsError
+                              ? AppColors.dangerOnContainer
+                              : AppColors.primaryOnContainer,
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            statusMsg,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: _statusIsError
+                                  ? AppColors.dangerOnContainer
+                                  : AppColors.primaryOnContainer,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Tutup pesan',
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 28,
+                            minHeight: 28,
+                          ),
+                          onPressed: () =>
+                              setState(() => _statusMessage = null),
+                          icon: Icon(
+                            Icons.close_rounded,
+                            size: 16,
+                            color: _statusIsError
+                                ? AppColors.dangerOnContainer
+                                : AppColors.primaryOnContainer,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: AppSpacing.md),
+                Expanded(
                 child: StreamBuilder<List<AppUser>>(
                   stream: _usersStream,
                   builder: (context, snapshot) {
@@ -271,6 +331,7 @@ class _UserRoleManagementSheetState extends State<UserRoleManagementSheet> {
           ),
         ),
       ),
+    ),
     );
   }
 }

@@ -3,13 +3,18 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:sifasilitas/models/report_models.dart';
 import 'package:sifasilitas/screens/home/teknisi_dashboard.dart';
 import 'package:sifasilitas/screens/tracking/photo_preview_dialog.dart';
+import 'package:sifasilitas/services/ai_classifier_service.dart';
 import 'package:sifasilitas/services/photo_store.dart';
 import 'package:sifasilitas/services/report_repository.dart';
+import 'package:sifasilitas/services/report_service.dart';
 import 'package:sifasilitas/widgets/report_photo.dart';
+
+import 'report/fake_image_picker.dart';
 
 void main() {
   testWidgets('technician can filter assigned and in-progress tasks', (
@@ -132,6 +137,61 @@ void main() {
         ),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'teknisi tetap dapat menutup tiket lewat override saat AI menolak kesesuaian foto',
+    (tester) async {
+      final tempFile = File('${Directory.systemTemp.path}/tek_override.jpg')
+        ..writeAsBytesSync(_FakePhotoStore._png);
+      addTearDown(() async {
+        if (await tempFile.exists()) await tempFile.delete();
+      });
+
+      final repository = _FakeReportRepository([
+        _report(
+          'TKT-AI-OVERRIDE',
+          ReportStatus.inProgress,
+          fotoSebelumUrl: 'photo:tek-before-1',
+        ),
+      ]);
+      final service = _FakeTeknisiReportService();
+      final picker = FakeImagePicker()..hasil = XFile(tempFile.path);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            Provider<ReportRepository>.value(value: repository),
+            Provider<PhotoStore>.value(value: _FakePhotoStore()),
+            Provider<ReportService>.value(value: service),
+            Provider<ImagePicker>.value(value: picker),
+            Provider<AiClassifierService?>.value(value: _UnverifiedPhotoAi()),
+          ],
+          child: const MaterialApp(home: TeknisiDashboard(user: _technician)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('TKT-AI-OVERRIDE'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Selesaikan dengan Foto'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Selesaikan dengan Foto'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pilih dari galeri'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.text('Bukti perlu diperiksa ulang'), findsOneWidget);
+      expect(find.text('Pilih foto lain'), findsOneWidget);
+      expect(find.text('Tetap tutup tiket'), findsOneWidget);
+
+      await tester.tap(find.text('Tetap tutup tiket'));
+      await tester.pumpAndSettle();
+
+      expect(service.resolvedReportIds, ['TKT-AI-OVERRIDE']);
+      expect(find.text('Tiket berhasil diselesaikan.'), findsOneWidget);
     },
   );
 }
@@ -277,6 +337,42 @@ class _FakeReportRepository implements ReportRepository {
   @override
   Stream<List<Report>> watchReportsForTeknisi(String uid) =>
       Stream.value(reports);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeTeknisiReportService implements ReportService {
+  final List<String> resolvedReportIds = [];
+
+  @override
+  Future<void> updateReportStatus({
+    required String reportId,
+    required String actorUid,
+    required ReportStatus newStatus,
+    required String catatan,
+    String? assignedTeknisiUid,
+    String? fotoSesudahUrl,
+  }) async {
+    if (newStatus == ReportStatus.resolved) {
+      resolvedReportIds.add(reportId);
+    }
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _UnverifiedPhotoAi implements AiClassifierService {
+  @override
+  Future<RepairPhotoAssessment?> compareRepairPhotos({
+    required Uint8List before,
+    required Uint8List after,
+  }) async => const RepairPhotoAssessment(
+    sameFacility: false,
+    repaired: false,
+    summary: 'Kerusakan Wi-Fi tidak terlihat secara visual.',
+  );
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

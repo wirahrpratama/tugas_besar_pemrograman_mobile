@@ -409,27 +409,34 @@ class _TechnicianReportCard extends StatefulWidget {
 }
 
 class _TechnicianReportCardState extends State<_TechnicianReportCard> {
-  bool _loading = false;
+  static const _requestTimeout = Duration(seconds: 30);
 
-  void _notify(String message) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+  bool _loading = false;
+  bool _choosingSource = false;
+
+  void _notify(ScaffoldMessengerState messenger, String message) {
+    if (!messenger.mounted) return;
+    messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _startWork() async {
+    if (_loading || _choosingSource) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final reportService = context.read<ReportService>();
     setState(() => _loading = true);
     try {
-      await context.read<ReportService>().updateReportStatus(
-        reportId: widget.report.id,
-        actorUid: widget.actorUid,
-        newStatus: ReportStatus.inProgress,
-        catatan: 'Teknisi mulai mengerjakan tiket.',
-      );
-      _notify('Pengerjaan dimulai.');
+      await reportService
+          .updateReportStatus(
+            reportId: widget.report.id,
+            actorUid: widget.actorUid,
+            newStatus: ReportStatus.inProgress,
+            catatan: 'Teknisi mulai mengerjakan tiket.',
+          )
+          .timeout(_requestTimeout);
+      _notify(messenger, 'Pengerjaan dimulai.');
     } catch (error) {
       _notify(
+        messenger,
         friendlyErrorMessage(error, fallback: 'Gagal memulai pengerjaan.'),
       );
     } finally {
@@ -438,44 +445,59 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
   }
 
   Future<void> _resolveWithPhoto() async {
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      builder: (sheetContext) => SafeArea(
-        child: Wrap(
-          children: [
-            ListTile(
-              leading: const Icon(Icons.camera_alt_outlined),
-              title: const Text('Ambil dari kamera'),
-              onTap: () => Navigator.pop(sheetContext, ImageSource.camera),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('Pilih dari galeri'),
-              onTap: () => Navigator.pop(sheetContext, ImageSource.gallery),
-            ),
-          ],
+    if (_loading || _choosingSource) return;
+    _choosingSource = true;
+    ImageSource? source;
+    try {
+      source = await showModalBottomSheet<ImageSource>(
+        context: context,
+        builder: (sheetContext) => SafeArea(
+          child: Wrap(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.camera_alt_outlined),
+                title: const Text('Ambil dari kamera'),
+                onTap: () => Navigator.pop(sheetContext, ImageSource.camera),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Pilih dari galeri'),
+                onTap: () => Navigator.pop(sheetContext, ImageSource.gallery),
+              ),
+            ],
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      _choosingSource = false;
+    }
     if (source == null || !mounted) return;
 
+    final messenger = ScaffoldMessenger.of(context);
     PhotoStore photoStore;
     try {
       photoStore = context.read<PhotoStore>();
     } on ProviderNotFoundException {
       photoStore = FirestorePhotoStore.shared;
     }
+    ImagePicker picker;
+    try {
+      picker = context.read<ImagePicker?>() ?? ImagePicker();
+    } catch (_) {
+      picker = ImagePicker();
+    }
     final reportService = context.read<ReportService>();
     final ai = context.read<AiClassifierService?>();
 
     setState(() => _loading = true);
     try {
-      final picked = await ImagePicker().pickImage(
+      final picked = await picker.pickImage(
         source: source,
         imageQuality: 100,
+        requestFullMetadata: false,
       );
       if (picked == null) {
-        _notify('Foto bukti belum dipilih.');
+        _notify(messenger, 'Foto bukti belum dipilih.');
         return;
       }
 
@@ -486,20 +508,21 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
         RepairPhotoAssessment? assessment;
         if (PhotoStore.isPhotoRef(widget.report.fotoSebelumUrl)) {
           try {
-            final before = await photoStore.loadPhoto(
-              widget.report.fotoSebelumUrl,
-            );
-            assessment = await ai.compareRepairPhotos(
-              before: before,
-              after: afterBytes,
-            );
+            final before = await photoStore
+                .loadPhoto(widget.report.fotoSebelumUrl)
+                .timeout(_requestTimeout);
+            assessment = await ai
+                .compareRepairPhotos(before: before, after: afterBytes)
+                .timeout(_requestTimeout);
           } catch (_) {
             _notify(
+              messenger,
               'AI belum dapat membandingkan foto. Periksa bukti secara manual sebelum melanjutkan.',
             );
           }
         } else {
           _notify(
+            messenger,
             'Foto awal berbentuk tautan eksternal; periksa bukti perbaikan secara manual sebelum menutup tiket.',
           );
         }
@@ -508,21 +531,26 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
         if (!approved || !mounted) return;
       }
 
-      final photoRef = await photoStore.uploadCompressedBytes(
-        afterBytes,
-        scope: 'report',
-        reportId: widget.report.id,
-      );
-      await reportService.updateReportStatus(
-        reportId: widget.report.id,
-        actorUid: widget.actorUid,
-        newStatus: ReportStatus.resolved,
-        catatan: 'Perbaikan selesai dan bukti foto dilampirkan.',
-        fotoSesudahUrl: photoRef,
-      );
-      _notify('Tiket berhasil diselesaikan.');
+      final photoRef = await photoStore
+          .uploadCompressedBytes(
+            afterBytes,
+            scope: 'report',
+            reportId: widget.report.id,
+          )
+          .timeout(_requestTimeout);
+      await reportService
+          .updateReportStatus(
+            reportId: widget.report.id,
+            actorUid: widget.actorUid,
+            newStatus: ReportStatus.resolved,
+            catatan: 'Perbaikan selesai dan bukti foto dilampirkan.',
+            fotoSesudahUrl: photoRef,
+          )
+          .timeout(_requestTimeout);
+      _notify(messenger, 'Tiket berhasil diselesaikan.');
     } catch (error) {
       _notify(
+        messenger,
         friendlyErrorMessage(error, fallback: 'Gagal menyelesaikan tiket.'),
       );
     } finally {
@@ -550,21 +578,27 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
               verified ? Icons.verified_outlined : Icons.warning_amber_rounded,
             ),
             title: Text(title),
-            content: Text(message),
+            content: SingleChildScrollView(child: Text(message)),
             actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext, false),
-                child: Text(
-                  assessment != null && !verified
-                      ? 'Pilih foto lain'
-                      : 'Periksa lagi',
+              if (assessment != null && !verified) ...[
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, true),
+                  child: const Text('Tetap tutup tiket'),
                 ),
-              ),
-              if (verified || assessment == null)
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: const Text('Pilih foto lain'),
+                ),
+              ] else ...[
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: const Text('Periksa lagi'),
+                ),
                 FilledButton(
                   onPressed: () => Navigator.pop(dialogContext, true),
                   child: const Text('Tutup tiket'),
                 ),
+              ],
             ],
           ),
         ) ??

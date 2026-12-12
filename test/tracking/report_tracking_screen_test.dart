@@ -493,6 +493,46 @@ void main() {
     );
 
     testWidgets(
+      'SnackBar konfirmasi tetap tampil meski kartu ter-unmount oleh update stream saat await',
+      (tester) async {
+        final report = makeTrackingReport(status: ReportStatus.resolved);
+        final controller = StreamController<Report?>();
+        addTearDown(controller.close);
+        final repo = FakeTrackingRepository(initialReport: report)
+          ..reportStreamOverride = controller.stream;
+        final confirmPending = Completer<void>();
+        final service = FakeTrackingService()..confirmPending = confirmPending;
+
+        await pumpTracking(
+          tester,
+          report: report,
+          repo: repo,
+          service: service,
+        );
+        controller.add(report);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Ya, perbaikan selesai'));
+        await tester.pump();
+
+        // Stream memancarkan status sudah dikonfirmasi sebelum confirmResolution selesai.
+        controller.add(
+          makeTrackingReport(
+            status: ReportStatus.resolved,
+            confirmedByReporter: true,
+          ),
+        );
+        await tester.pump();
+        expect(find.text('Ya, perbaikan selesai'), findsNothing);
+
+        confirmPending.complete();
+        await tester.pumpAndSettle();
+
+        expect(find.text('Perbaikan berhasil dikonfirmasi.'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
       'kartu penilaian memvalidasi bintang, tidak re-subscribe stream, dan menampilkan feedback tersimpan',
       (tester) async {
         final report = makeTrackingReport(

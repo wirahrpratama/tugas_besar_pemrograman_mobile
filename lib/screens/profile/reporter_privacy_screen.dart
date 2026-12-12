@@ -10,12 +10,20 @@ import '../../theme/app_spacing.dart';
 import '../../utils/error_messages.dart';
 import '../../widgets/app_top_bar.dart';
 
-class ReporterPrivacyScreen extends StatelessWidget {
+class ReporterPrivacyScreen extends StatefulWidget {
   const ReporterPrivacyScreen({super.key, required this.user});
 
   final AppUser user;
 
-  Future<void> _requestAccountDeletion(BuildContext context) async {
+  @override
+  State<ReporterPrivacyScreen> createState() => _ReporterPrivacyScreenState();
+}
+
+class _ReporterPrivacyScreenState extends State<ReporterPrivacyScreen> {
+  bool _deleting = false;
+  bool _dialogOpen = false;
+
+  Future<void> _requestAccountDeletion() async {
     final messenger = ScaffoldMessenger.of(context);
     final uri = Uri(
       scheme: 'mailto',
@@ -24,16 +32,16 @@ class ReporterPrivacyScreen extends StatelessWidget {
         'subject': 'Permintaan penghapusan akun SiFasilitas',
         'body':
             'Saya mengajukan permintaan penghapusan akun SiFasilitas.\n\n'
-            'Nama: ${user.nama}\n'
-            'Email: ${user.email}\n'
-            'UID: ${user.uid}\n\n'
+            'Nama: ${widget.user.nama}\n'
+            'Email: ${widget.user.email}\n'
+            'UID: ${widget.user.uid}\n\n'
             'Mohon verifikasi dan proses permintaan ini. Saya memahami '
             'permintaan diproses oleh Admin dan tidak langsung menghapus data.',
       },
     );
     try {
       final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      if (!context.mounted) return;
+      if (!mounted) return;
       if (!opened) {
         messenger.showSnackBar(
           const SnackBar(
@@ -44,12 +52,12 @@ class ReporterPrivacyScreen extends StatelessWidget {
         );
       }
     } on PlatformException {
-      if (!context.mounted) return;
+      if (!mounted) return;
       messenger.showSnackBar(
         const SnackBar(content: Text('Aplikasi email gagal dibuka.')),
       );
     } catch (error) {
-      if (!context.mounted) return;
+      if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(
           content: Text(
@@ -63,7 +71,8 @@ class ReporterPrivacyScreen extends StatelessWidget {
     }
   }
 
-  Future<void> _deleteAccountNow(BuildContext context) async {
+  Future<void> _deleteAccountNow() async {
+    if (_deleting || _dialogOpen) return;
     AuthService? auth;
     try {
       auth = context.read<AuthService?>();
@@ -72,25 +81,50 @@ class ReporterPrivacyScreen extends StatelessWidget {
     }
     if (auth == null) return;
 
-    final password = await showDialog<String>(
-      context: context,
-      builder: (_) => const _ConfirmDeleteAccountDialog(),
-    );
-    if (password == null || !context.mounted) return;
+    _dialogOpen = true;
+    String? password;
+    try {
+      password = await showDialog<String>(
+        context: context,
+        builder: (_) => const _ConfirmDeleteAccountDialog(),
+      );
+    } finally {
+      _dialogOpen = false;
+    }
+    if (password == null || !mounted) return;
 
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
+    setState(() => _deleting = true);
     try {
       await auth.deleteOwnAccount(currentPassword: password);
-      if (!context.mounted) return;
-      navigator.popUntil((route) => route.isFirst);
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Akun Anda berhasil dihapus.')),
-      );
+      if (mounted) {
+        navigator.popUntil((route) => route.isFirst);
+      }
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Akun Anda berhasil dihapus.')),
+        );
+      }
     } on AuthException catch (e) {
-      if (context.mounted) {
+      if (messenger.mounted) {
         messenger.showSnackBar(SnackBar(content: Text(e.message)));
       }
+    } catch (e) {
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              friendlyErrorMessage(
+                e,
+                fallback: 'Gagal menghapus akun. Silakan coba lagi.',
+              ),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _deleting = false);
     }
   }
 
@@ -101,9 +135,9 @@ class ReporterPrivacyScreen extends StatelessWidget {
       backgroundColor: AppColors.surfaceVariant,
       appBar: AppTopBar(
         title: 'Privasi & Data',
-        profileUid: user.uid,
-        userName: user.nama,
-        photoUrl: user.photoUrl,
+        profileUid: widget.user.uid,
+        userName: widget.user.nama,
+        photoUrl: widget.user.photoUrl,
       ),
       body: SafeArea(
         child: Column(
@@ -187,8 +221,9 @@ class ReporterPrivacyScreen extends StatelessWidget {
                             SizedBox(
                               width: double.infinity,
                               child: FilledButton.icon(
-                                onPressed: () =>
-                                    _requestAccountDeletion(context),
+                                onPressed: _deleting
+                                    ? null
+                                    : _requestAccountDeletion,
                                 icon: const Icon(Icons.email_outlined),
                                 label: const Text('Minta penghapusan akun'),
                               ),
@@ -197,7 +232,9 @@ class ReporterPrivacyScreen extends StatelessWidget {
                             SizedBox(
                               width: double.infinity,
                               child: OutlinedButton.icon(
-                                onPressed: () => _deleteAccountNow(context),
+                                onPressed: _deleting
+                                    ? null
+                                    : _deleteAccountNow,
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: AppColors.danger,
                                   side: BorderSide(
@@ -206,8 +243,19 @@ class ReporterPrivacyScreen extends StatelessWidget {
                                     ),
                                   ),
                                 ),
-                                icon: const Icon(Icons.delete_forever_outlined),
-                                label: const Text('Hapus akun sekarang'),
+                                icon: _deleting
+                                    ? const SizedBox.square(
+                                        dimension: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(Icons.delete_forever_outlined),
+                                label: Text(
+                                  _deleting
+                                      ? 'Menghapus akun…'
+                                      : 'Hapus akun sekarang',
+                                ),
                               ),
                             ),
                             const SizedBox(height: AppSpacing.xs),
@@ -306,35 +354,37 @@ class _ConfirmDeleteAccountDialogState
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('Hapus akun permanen?'),
-      content: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text(
-              'Akses login akun Anda akan dihapus permanen. '
-              'Riwayat laporan tetap tersimpan untuk arsip fasilitas kampus.',
-            ),
-            const SizedBox(height: AppSpacing.md),
-            TextFormField(
-              controller: _passwordController,
-              obscureText: _obscure,
-              decoration: InputDecoration(
-                labelText: 'Konfirmasi password',
-                suffixIcon: IconButton(
-                  onPressed: () => setState(() => _obscure = !_obscure),
-                  icon: Icon(
-                    _obscure
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Akses login akun Anda akan dihapus permanen. '
+                'Riwayat laporan tetap tersimpan untuk arsip fasilitas kampus.',
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextFormField(
+                controller: _passwordController,
+                obscureText: _obscure,
+                decoration: InputDecoration(
+                  labelText: 'Konfirmasi password',
+                  suffixIcon: IconButton(
+                    onPressed: () => setState(() => _obscure = !_obscure),
+                    icon: Icon(
+                      _obscure
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
                   ),
                 ),
+                validator: (v) =>
+                    (v == null || v.isEmpty) ? 'Password wajib diisi.' : null,
               ),
-              validator: (v) =>
-                  (v == null || v.isEmpty) ? 'Password wajib diisi.' : null,
-            ),
-          ],
+            ],
+          ),
         ),
       ),
       actions: [

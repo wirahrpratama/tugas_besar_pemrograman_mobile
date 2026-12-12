@@ -376,4 +376,102 @@ void main() {
       expect(reportServiceTransient.submitCalls, 1);
     },
   );
+
+  test(
+    'enqueue saat flushQueue berjalan tidak hilang tertimpa overwrite batch',
+    () async {
+      const queue = OfflineReportQueue();
+      await queue.enqueue(
+        user.uid,
+        QueuedReport(
+          id: 'q-a',
+          location: location,
+          category: category,
+          deskripsi: 'Item A sedang dikirim',
+          fotoPath: tempPhoto.path,
+          createdAt: DateTime(2026, 12, 8),
+        ),
+      );
+
+      final uploadCompleter = Completer<String>();
+      final photoStore = _FakePhotoStore(uploadCompleter: uploadCompleter);
+      final reportService = _FakeReportService();
+
+      final flushFuture = queue.flushQueue(
+        reporter: user,
+        photoStore: photoStore,
+        reportService: reportService,
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      await queue.enqueue(
+        user.uid,
+        QueuedReport(
+          id: 'q-b',
+          location: location,
+          category: category,
+          deskripsi: 'Item B masuk saat flush berjalan',
+          fotoPath: tempPhoto.path,
+          createdAt: DateTime(2026, 12, 8, 1),
+        ),
+      );
+
+      uploadCompleter.complete('photo:queued-a');
+      final res = await flushFuture;
+
+      expect(res.sent, 1);
+      expect(res.remaining, 1);
+      final remainingItems = await queue.loadQueue(user.uid);
+      expect(remainingItems.map((e) => e.id).toList(), ['q-b']);
+    },
+  );
+
+  test(
+    'remove saat flushQueue berjalan mencegah item terhapus dikirim atau hidup kembali',
+    () async {
+      const queue = OfflineReportQueue();
+      await queue.enqueue(
+        user.uid,
+        QueuedReport(
+          id: 'q-a',
+          location: location,
+          category: category,
+          deskripsi: 'Item A dikirim',
+          fotoPath: tempPhoto.path,
+          createdAt: DateTime(2026, 12, 8),
+        ),
+      );
+      await queue.enqueue(
+        user.uid,
+        QueuedReport(
+          id: 'q-b',
+          location: location,
+          category: category,
+          deskripsi: 'Item B dihapus sebelum diproses',
+          fotoPath: tempPhoto.path,
+          createdAt: DateTime(2026, 12, 8, 1),
+        ),
+      );
+
+      final firstUploadCompleter = Completer<String>();
+      final photoStore = _FakePhotoStore(uploadCompleter: firstUploadCompleter);
+      final reportService = _FakeReportService();
+
+      final flushFuture = queue.flushQueue(
+        reporter: user,
+        photoStore: photoStore,
+        reportService: reportService,
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      await queue.remove(user.uid, 'q-b');
+      firstUploadCompleter.complete('photo:queued-a');
+
+      final res = await flushFuture;
+      expect(res.sent, 1);
+      expect(res.remaining, 0);
+      expect(reportService.submitCalls, 1);
+      expect(await queue.loadQueue(user.uid), isEmpty);
+    },
+  );
 }

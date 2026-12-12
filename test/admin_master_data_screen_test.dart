@@ -209,4 +209,94 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'menolak lantai > 200 dan SLA > 720 serta menormalisasi prioritas kategori tak dikenal',
+    (tester) async {
+      final repo = _FakeMasterDataRepository(
+        categories: const [
+          FacilityCategory(
+            id: 'cat_upper',
+            namaObjek: 'Panel Listrik',
+            prioritasDefault: 'TINGGI',
+            targetSlaJam: 6,
+          ),
+          FacilityCategory(
+            id: 'cat_bad',
+            namaObjek: 'Mesin Fotokopi',
+            prioritasDefault: 'unknown',
+            targetSlaJam: 12,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        Provider<ReportRepository>.value(
+          value: repo,
+          child: const MaterialApp(home: AdminMasterDataScreen(user: admin)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Tambah ruangan'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Kode QR'),
+        'QR-LIMIT',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Nama gedung'),
+        'Gedung Z',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Nama ruangan'),
+        'Atap',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Lantai'),
+        '201',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Simpan'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Masukkan nomor lantai 0 sampai 200.'),
+        findsOneWidget,
+      );
+      expect(repo.createdLocations, isEmpty);
+      await tester.tap(find.text('Batal'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Kategori'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Tambah kategori'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Nama fasilitas'),
+        'Lift',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Target SLA (jam)'),
+        '721',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Simpan'));
+      await tester.pumpAndSettle();
+      expect(find.text('SLA maksimal 720 jam.'), findsOneWidget);
+      expect(repo.createdCategories, isEmpty);
+      await tester.tap(find.text('Batal'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Edit kategori').first);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Tinggi'), findsOneWidget);
+      await tester.tap(find.text('Batal'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Edit kategori').last);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Sedang'), findsOneWidget);
+    },
+  );
 }
