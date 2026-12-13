@@ -189,7 +189,11 @@ class _StepRow extends StatelessWidget {
             borderRadius: BorderRadius.circular(AppRadius.lg),
             border: Border.all(color: step.accentColor.withValues(alpha: 0.25)),
           ),
-          child: Icon(step.icon, color: step.accentColor, size: 22),
+          child: Icon(
+            step.icon,
+            color: step.accentColor,
+            size: AppIconSize.small,
+          ),
         ),
         const SizedBox(width: AppSpacing.md),
         Expanded(

@@ -131,101 +131,116 @@ class _PelaporNavItemState extends State<_PelaporNavItem> {
     final isSelected = widget.isSelected;
     final isHovered = _isHovered;
 
-    final Color activeColor = AppColors.primary;
-    final Color inactiveColor = AppColors.muted;
-    final Color currentColor = (isSelected || isHovered)
-        ? activeColor
-        : inactiveColor;
-
-    // Warna kapsul latar belakang (pill)
-    Color pillColor = Colors.transparent;
-    if (isSelected) {
-      pillColor = AppColors.highlight;
-    } else if (isHovered) {
-      pillColor = AppColors.primary.withValues(alpha: 0.08); // hover glow
-    }
-
-    // Skala animasi ikon (membal saat aktif, membesar halus saat hover)
-    final double iconScale = isSelected ? 1.15 : (isHovered ? 1.08 : 1.0);
-
     return Semantics(
       button: true,
       selected: isSelected,
       label: widget.tab.label,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _isHovered = true),
-        onExit: (_) => setState(() => _isHovered = false),
+        onEnter: (_) {
+          if (mounted) setState(() => _isHovered = true);
+        },
+        onExit: (_) {
+          if (mounted) setState(() => _isHovered = false);
+        },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () {
             HapticFeedback.selectionClick();
             widget.onTap();
           },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                // Kapsul animasi untuk ikon
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 260),
-                  curve: Curves.easeOutCubic,
-                  padding: EdgeInsets.symmetric(
-                    horizontal: isSelected
-                        ? AppSpacing.lg
-                        : (isHovered ? AppSpacing.md : AppSpacing.sm),
-                    vertical: AppSpacing.xs,
-                  ),
-                  decoration: BoxDecoration(
-                    color: pillColor,
-                    borderRadius: BorderRadius.circular(AppRadius.xxxl),
-                  ),
-                  child: AnimatedScale(
-                    scale: iconScale,
-                    duration: const Duration(milliseconds: 260),
-                    curve: Curves.easeOutBack,
-                    child: Icon(
-                      isSelected ? widget.tab.activeIcon : widget.tab.icon,
-                      size: AppIconSize.small,
-                      color: currentColor,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                // Label teks dengan animasi transisi style
-                AnimatedDefaultTextStyle(
-                  duration: const Duration(milliseconds: 200),
-                  curve: Curves.easeOut,
-                  style: Theme.of(context).textTheme.labelSmall!.copyWith(
-                    fontWeight: isSelected
-                        ? FontWeight.w700
-                        : (isHovered ? FontWeight.w600 : FontWeight.w500),
-                    color: currentColor,
-                  ),
-                  child: Text(
-                    widget.tab.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                // Indikator garis bawah aktif
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 260),
-                  curve: Curves.easeOutCubic,
-                  width: isSelected ? 16 : 0,
-                  height: 3,
-                  decoration: BoxDecoration(
-                    color: isSelected ? activeColor : Colors.transparent,
-                    borderRadius: BorderRadius.circular(AppRadius.xs),
-                  ),
-                ),
-              ],
-            ),
+          child: _PelaporNavItemContent(
+            tab: widget.tab,
+            isSelected: isSelected,
+            isHovered: isHovered,
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _PelaporNavItemContent extends StatelessWidget {
+  const _PelaporNavItemContent({
+    required this.tab,
+    required this.isSelected,
+    required this.isHovered,
+  });
+
+  final PelaporTab tab;
+  final bool isSelected;
+  final bool isHovered;
+
+  @override
+  Widget build(BuildContext context) {
+    final currentColor = (isSelected || isHovered)
+        ? AppColors.primary
+        : AppColors.muted;
+    final pillColor = isSelected
+        ? AppColors.highlight
+        : isHovered
+        ? AppColors.primary.withValues(alpha: 0.08)
+        : Colors.transparent;
+    final iconScale = isSelected ? 1.15 : (isHovered ? 1.08 : 1.0);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            padding: EdgeInsets.symmetric(
+              horizontal: isSelected
+                  ? AppSpacing.lg
+                  : (isHovered ? AppSpacing.md : AppSpacing.sm),
+              vertical: AppSpacing.xs,
+            ),
+            decoration: BoxDecoration(
+              color: pillColor,
+              borderRadius: BorderRadius.circular(AppRadius.xxxl),
+            ),
+            child: AnimatedScale(
+              scale: iconScale,
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutBack,
+              child: Icon(
+                isSelected ? tab.activeIcon : tab.icon,
+                size: AppIconSize.small,
+                color: currentColor,
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          AnimatedDefaultTextStyle(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOut,
+            style: Theme.of(context).textTheme.labelSmall!.copyWith(
+              fontWeight: isSelected
+                  ? FontWeight.w700
+                  : (isHovered ? FontWeight.w600 : FontWeight.w500),
+              color: currentColor,
+            ),
+            child: Text(
+              tab.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            width: isSelected ? 16 : 0,
+            height: 3,
+            decoration: BoxDecoration(
+              color: isSelected ? AppColors.primary : Colors.transparent,
+              borderRadius: BorderRadius.circular(AppRadius.xs),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../models/report_models.dart';
 import '../../../theme/app_colors.dart';
+import '../../../theme/app_icon_size.dart';
 import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
 
@@ -57,7 +58,7 @@ class AdminFilters extends StatelessWidget {
             children: [
               const Icon(
                 Icons.tune_rounded,
-                size: 18,
+                size: AppIconSize.button,
                 color: AppColors.primary,
               ),
               const SizedBox(width: AppSpacing.sm),
@@ -72,112 +73,88 @@ class AdminFilters extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.sm),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _FilterDropdown<ReportStatus?>(
-                label: 'Status',
-                value: status,
-                items: [
-                  const DropdownMenuItem(
-                    value: null,
-                    child: Text(
-                      'Semua status',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  ...ReportStatus.values.map(
-                    (value) => DropdownMenuItem(
-                      value: value,
-                      child: Text(
-                        value.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                ],
-                onChanged: onStatusChanged,
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              _FilterDropdown<String?>(
-                label: 'Urgensi',
-                value: priority,
-                items: const [
-                  DropdownMenuItem(
-                    value: null,
-                    child: Text(
-                      'Semua urgensi',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: 'darurat',
-                    child: Text(
-                      'Darurat',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: 'tinggi',
-                    child: Text(
-                      'Tinggi',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: 'sedang',
-                    child: Text(
-                      'Sedang',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: 'rendah',
-                    child: Text(
-                      'Rendah',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-                onChanged: onPriorityChanged,
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              _FilterDropdown<String?>(
-                label: 'Kategori',
-                value: selectedCategoryId,
-                items: [
-                  const DropdownMenuItem(
-                    value: null,
-                    child: Text(
-                      'Semua kategori',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  ...categories.entries.map(
-                    (entry) => DropdownMenuItem(
-                      value: entry.key,
-                      child: Text(
-                        entry.value,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                ],
-                onChanged: onCategoryChanged,
-              ),
-            ],
+          _AdminFilterDropdownList(
+            status: status,
+            priority: priority,
+            selectedCategoryId: selectedCategoryId,
+            categories: categories,
+            onStatusChanged: onStatusChanged,
+            onPriorityChanged: onPriorityChanged,
+            onCategoryChanged: onCategoryChanged,
           ),
         ],
       ),
+    );
+  }
+}
+
+class _AdminFilterDropdownList extends StatelessWidget {
+  const _AdminFilterDropdownList({
+    required this.status,
+    required this.priority,
+    required this.selectedCategoryId,
+    required this.categories,
+    required this.onStatusChanged,
+    required this.onPriorityChanged,
+    required this.onCategoryChanged,
+  });
+
+  final ReportStatus? status;
+  final String? priority;
+  final String? selectedCategoryId;
+  final Map<String, String> categories;
+  final ValueChanged<ReportStatus?> onStatusChanged;
+  final ValueChanged<String?> onPriorityChanged;
+  final ValueChanged<String?> onCategoryChanged;
+
+  static DropdownMenuItem<T> _menuItem<T>(T value, String text) =>
+      DropdownMenuItem<T>(
+        value: value,
+        child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _FilterDropdown<ReportStatus?>(
+          label: 'Status',
+          value: status,
+          items: [
+            _menuItem(null, 'Semua status'),
+            ...ReportStatus.values.map(
+              (value) => _menuItem(value, value.label),
+            ),
+          ],
+          onChanged: onStatusChanged,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        _FilterDropdown<String?>(
+          label: 'Urgensi',
+          value: priority,
+          items: [
+            _menuItem(null, 'Semua urgensi'),
+            _menuItem('darurat', 'Darurat'),
+            _menuItem('tinggi', 'Tinggi'),
+            _menuItem('sedang', 'Sedang'),
+            _menuItem('rendah', 'Rendah'),
+          ],
+          onChanged: onPriorityChanged,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        _FilterDropdown<String?>(
+          label: 'Kategori',
+          value: selectedCategoryId,
+          items: [
+            _menuItem(null, 'Semua kategori'),
+            ...categories.entries.map(
+              (entry) => _menuItem(entry.key, entry.value),
+            ),
+          ],
+          onChanged: onCategoryChanged,
+        ),
+      ],
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
+import '../theme/app_icon_size.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 
@@ -48,7 +49,7 @@ class AppButton extends StatelessWidget {
         ? Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 18),
+              Icon(icon, size: AppIconSize.button),
               const SizedBox(width: AppSpacing.sm),
               Text(label),
             ],

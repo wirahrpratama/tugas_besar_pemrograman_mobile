@@ -59,6 +59,14 @@ class _AdminDashboardState extends State<AdminDashboard> {
     _reportsStream = repo?.watchReportsForAdmin();
   }
 
+  void _retryStream() {
+    final repo = _repository;
+    if (repo == null) return;
+    setState(() {
+      _reportsStream = repo.watchReportsForAdmin();
+    });
+  }
+
   String? _activeFilterSummary() {
     final parts = <String>[
       if (_status != null) 'Status: ${_status!.label}',
@@ -83,6 +91,20 @@ class _AdminDashboardState extends State<AdminDashboard> {
         repository: repository,
       ),
     );
+  }
+
+  List<Report> _filterReports(List<Report> allReports) {
+    return allReports
+        .where(
+          (report) =>
+              (_status == null || report.status == _status) &&
+              (_priority == null ||
+                  report.prioritas.toLowerCase() == _priority) &&
+              (_categoryId == null ||
+                  report.categoryId == _categoryId ||
+                  report.namaObjek == _categoryId),
+        )
+        .toList();
   }
 
   @override
@@ -120,10 +142,15 @@ class _AdminDashboardState extends State<AdminDashboard> {
         stream: _reportsStream,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return const EmptyStateCard(
+            return EmptyStateCard(
               icon: Icons.cloud_off_outlined,
               title: 'Antrean gagal dimuat',
               message: 'Periksa koneksi internet lalu coba lagi nanti.',
+              action: OutlinedButton.icon(
+                onPressed: _retryStream,
+                icon: const Icon(Icons.refresh_rounded, size: AppIconSize.md),
+                label: const Text('Coba lagi'),
+              ),
             );
           }
           if (!snapshot.hasData) {
@@ -131,183 +158,280 @@ class _AdminDashboardState extends State<AdminDashboard> {
           }
 
           final allReports = snapshot.data!;
-          final reports = allReports
-              .where(
-                (report) =>
-                    (_status == null || report.status == _status) &&
-                    (_priority == null ||
-                        report.prioritas.toLowerCase() == _priority) &&
-                    (_categoryId == null ||
-                        report.categoryId == _categoryId ||
-                        report.namaObjek == _categoryId),
-              )
-              .toList();
-          final urgentCount = reports
-              .where((report) => report.prioritas.toLowerCase() == 'darurat')
-              .length;
+          final reports = _filterReports(allReports);
+          return _AdminDashboardBody(
+            user: widget.user,
+            repository: repository,
+            allReports: allReports,
+            reports: reports,
+            status: _status,
+            priority: _priority,
+            categoryId: _categoryId,
+            filterSummary: _activeFilterSummary(),
+            onClearFilters: () => setState(() {
+              _status = null;
+              _priority = null;
+              _categoryId = null;
+            }),
+            onStatusChanged: (value) => setState(() => _status = value),
+            onPriorityChanged: (value) => setState(() => _priority = value),
+            onCategoryChanged: (value) => setState(() => _categoryId = value),
+          );
+        },
+      ),
+    );
+  }
+}
 
-          return Column(
-            children: [
-              Expanded(
-                child: CustomScrollView(
-                  slivers: [
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          AppSpacing.lg,
-                          AppSpacing.lg,
-                          AppSpacing.lg,
-                          AppSpacing.md,
-                        ),
-                        child: Column(
-                          children: [
-                            RoleWelcomeBanner(
-                              user: widget.user,
-                              roleBadge: 'Administrator',
-                              fallbackName: 'Admin',
-                              subtitle:
-                                  'Kelola laporan dan bantu percepat penanganan fasilitas.',
-                              icon: Icons.admin_panel_settings_outlined,
-                            ),
-                            const SizedBox(height: AppSpacing.md),
-                            AdminAnalyticsPanel(
-                              reports: allReports,
-                              repository: repository,
-                            ),
-                            const SizedBox(height: AppSpacing.md),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: RoleMetricCard(
-                                    icon: Icons.confirmation_number_outlined,
-                                    label: 'Tiket tampil',
-                                    count: reports.length,
-                                    color: AppColors.primaryOnContainer,
-                                    background: AppColors.primaryContainer,
-                                  ),
-                                ),
-                                const SizedBox(width: AppSpacing.sm),
-                                Expanded(
-                                  child: RoleMetricCard(
-                                    icon: Icons.priority_high_rounded,
-                                    label: 'Darurat',
-                                    count: urgentCount,
-                                    color: AppColors.dangerOnContainer,
-                                    background: AppColors.dangerContainer,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    SliverToBoxAdapter(
-                      child: AdminFilters(
-                        status: _status,
-                        priority: _priority,
-                        categoryId: _categoryId,
-                        reports: allReports,
-                        onClear: () => setState(() {
-                          _status = null;
-                          _priority = null;
-                          _categoryId = null;
-                        }),
-                        onStatusChanged: (value) =>
-                            setState(() => _status = value),
-                        onPriorityChanged: (value) =>
-                            setState(() => _priority = value),
-                        onCategoryChanged: (value) =>
-                            setState(() => _categoryId = value),
-                      ),
-                    ),
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          AppSpacing.lg,
-                          AppSpacing.md,
-                          AppSpacing.lg,
-                          AppSpacing.sm,
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Antrean tiket',
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                            ),
-                            Text(
-                              '${reports.length} tiket',
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(color: AppColors.muted),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          AppSpacing.lg,
-                          0,
-                          AppSpacing.lg,
-                          AppSpacing.sm,
-                        ),
-                        child: _AdminExportPdfButton(
-                          reports: reports,
-                          adminName: widget.user.nama,
-                          filterDescription: _activeFilterSummary(),
-                        ),
-                      ),
-                    ),
-                    if (reports.isEmpty)
-                      const SliverToBoxAdapter(
-                        child: EmptyStateCard(
-                          icon: Icons.inbox_outlined,
-                          title: 'Tidak ada tiket pada filter ini',
-                          message:
-                              'Tiket yang sesuai akan muncul di sini saat laporan baru masuk.',
-                        ),
-                      )
-                    else
-                      SliverPadding(
-                        padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                        sliver: SliverList.builder(
-                          itemCount: reports.length,
-                          itemBuilder: (context, index) {
-                            final report = reports[index];
-                            return Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                AppSpacing.lg,
-                                0,
-                                AppSpacing.lg,
-                                AppSpacing.sm,
-                              ),
-                              child: AdminReportCard(
-                                key: ValueKey(report.id),
-                                report: report,
-                                actorUid: widget.user.uid,
-                                user: widget.user,
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                  ],
+class _AdminDashboardBody extends StatelessWidget {
+  const _AdminDashboardBody({
+    required this.user,
+    required this.repository,
+    required this.allReports,
+    required this.reports,
+    required this.status,
+    required this.priority,
+    required this.categoryId,
+    required this.filterSummary,
+    required this.onClearFilters,
+    required this.onStatusChanged,
+    required this.onPriorityChanged,
+    required this.onCategoryChanged,
+  });
+
+  final AppUser user;
+  final ReportRepository repository;
+  final List<Report> allReports;
+  final List<Report> reports;
+  final ReportStatus? status;
+  final String? priority;
+  final String? categoryId;
+  final String? filterSummary;
+  final VoidCallback onClearFilters;
+  final ValueChanged<ReportStatus?> onStatusChanged;
+  final ValueChanged<String?> onPriorityChanged;
+  final ValueChanged<String?> onCategoryChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final urgentCount = reports
+        .where((report) => report.prioritas.toLowerCase() == 'darurat')
+        .length;
+
+    return Column(
+      children: [
+        Expanded(
+          child: CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(
+                child: _AdminSummaryHeader(
+                  user: user,
+                  repository: repository,
+                  allReports: allReports,
+                  visibleCount: reports.length,
+                  urgentCount: urgentCount,
                 ),
               ),
-              if (!kReleaseMode)
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    AppSpacing.lg,
-                    AppSpacing.sm,
-                    AppSpacing.lg,
-                    AppSpacing.xl,
-                  ),
-                  child: SeedMasterDataButton(),
+              SliverToBoxAdapter(
+                child: AdminFilters(
+                  status: status,
+                  priority: priority,
+                  categoryId: categoryId,
+                  reports: allReports,
+                  onClear: onClearFilters,
+                  onStatusChanged: onStatusChanged,
+                  onPriorityChanged: onPriorityChanged,
+                  onCategoryChanged: onCategoryChanged,
                 ),
+              ),
+              SliverToBoxAdapter(
+                child: _AdminQueueHeader(
+                  reports: reports,
+                  adminName: user.nama,
+                  filterSummary: filterSummary,
+                ),
+              ),
+              _AdminTicketListSliver(reports: reports, user: user),
             ],
+          ),
+        ),
+        if (!kReleaseMode)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.sm,
+              AppSpacing.lg,
+              AppSpacing.xl,
+            ),
+            child: SeedMasterDataButton(),
+          ),
+      ],
+    );
+  }
+}
+
+class _AdminSummaryHeader extends StatelessWidget {
+  const _AdminSummaryHeader({
+    required this.user,
+    required this.repository,
+    required this.allReports,
+    required this.visibleCount,
+    required this.urgentCount,
+  });
+
+  final AppUser user;
+  final ReportRepository repository;
+  final List<Report> allReports;
+  final int visibleCount;
+  final int urgentCount;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.lg,
+        AppSpacing.lg,
+        AppSpacing.md,
+      ),
+      child: Column(
+        children: [
+          RoleWelcomeBanner(
+            user: user,
+            roleBadge: 'Administrator',
+            fallbackName: 'Admin',
+            subtitle: 'Kelola laporan dan bantu percepat penanganan fasilitas.',
+            icon: Icons.admin_panel_settings_outlined,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          AdminAnalyticsPanel(reports: allReports, repository: repository),
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              Expanded(
+                child: RoleMetricCard(
+                  icon: Icons.confirmation_number_outlined,
+                  label: 'Tiket tampil',
+                  count: visibleCount,
+                  color: AppColors.primaryOnContainer,
+                  background: AppColors.primaryContainer,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: RoleMetricCard(
+                  icon: Icons.priority_high_rounded,
+                  label: 'Darurat',
+                  count: urgentCount,
+                  color: AppColors.dangerOnContainer,
+                  background: AppColors.dangerContainer,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AdminQueueHeader extends StatelessWidget {
+  const _AdminQueueHeader({
+    required this.reports,
+    required this.adminName,
+    this.filterSummary,
+  });
+
+  final List<Report> reports;
+  final String adminName;
+  final String? filterSummary;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.md,
+            AppSpacing.lg,
+            AppSpacing.sm,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Antrean tiket',
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+              Text(
+                '${reports.length} tiket',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppColors.muted,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            0,
+            AppSpacing.lg,
+            AppSpacing.sm,
+          ),
+          child: _AdminExportPdfButton(
+            reports: reports,
+            adminName: adminName,
+            filterDescription: filterSummary,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _AdminTicketListSliver extends StatelessWidget {
+  const _AdminTicketListSliver({required this.reports, required this.user});
+
+  final List<Report> reports;
+  final AppUser user;
+
+  @override
+  Widget build(BuildContext context) {
+    if (reports.isEmpty) {
+      return const SliverToBoxAdapter(
+        child: EmptyStateCard(
+          icon: Icons.inbox_outlined,
+          title: 'Tidak ada tiket pada filter ini',
+          message:
+              'Tiket yang sesuai akan muncul di sini saat laporan baru masuk.',
+        ),
+      );
+    }
+
+    return SliverPadding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+      sliver: SliverList.builder(
+        itemCount: reports.length,
+        itemBuilder: (context, index) {
+          final report = reports[index];
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              0,
+              AppSpacing.lg,
+              AppSpacing.sm,
+            ),
+            child: AdminReportCard(
+              key: ValueKey(report.id),
+              report: report,
+              actorUid: user.uid,
+              user: user,
+            ),
           );
         },
       ),

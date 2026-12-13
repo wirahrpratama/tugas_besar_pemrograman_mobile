@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sifasilitas/models/report_models.dart';
 import 'package:sifasilitas/screens/home/pelapor_home.dart';
+import 'package:sifasilitas/screens/home/pelapor_updates_screen.dart';
 import 'package:sifasilitas/screens/report/scan_qr_screen.dart';
 import 'package:sifasilitas/screens/tracking/report_chat_screen.dart';
 import 'package:sifasilitas/screens/tracking/report_tracking_screen.dart';
@@ -705,6 +706,37 @@ void main() {
       expect(find.text('Menunggu Verifikasi'), findsWidgets);
     },
   );
+
+  testWidgets(
+    'Pusat Pembaruan tombol Coba lagi memuat ulang stream setelah error',
+    (tester) async {
+      final repo = _FakePelaporRepo([
+        makeReport('TKT-UPD-RETRY', ReportStatus.inProgress),
+      ])..reportsError = Exception('network error');
+
+      await tester.pumpWidget(
+        Provider<ReportRepository>.value(
+          value: repo,
+          child: const MaterialApp(home: PelaporUpdatesScreen(user: pelapor)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Pembaruan gagal dimuat. Periksa koneksi lalu coba lagi.'),
+        findsOneWidget,
+      );
+      expect(find.text('Coba lagi'), findsOneWidget);
+      expect(repo.watchReporterCalls, 1);
+
+      repo.reportsError = null;
+      await tester.tap(find.text('Coba lagi'));
+      await tester.pumpAndSettle();
+
+      expect(repo.watchReporterCalls, 2);
+      expect(find.text('Lihat tracking'), findsOneWidget);
+    },
+  );
 }
 
 class _FakeCancellationService implements ReportService {
@@ -727,6 +759,8 @@ class _FakePelaporRepo implements ReportRepository {
   _FakePelaporRepo(this.reports);
 
   final List<Report> reports;
+  Object? reportsError;
+  int watchReporterCalls = 0;
   final List<String> sentMessages = [];
   final List<String?> sentPhotoRefs = [];
   final List<String> markedReadReportIds = [];
@@ -776,8 +810,11 @@ class _FakePelaporRepo implements ReportRepository {
   Stream<List<FacilityCategory>> watchCategories() => Stream.value(_categories);
 
   @override
-  Stream<List<Report>> watchReportsForReporter(String uid) =>
-      Stream.value(reports);
+  Stream<List<Report>> watchReportsForReporter(String uid) {
+    watchReporterCalls++;
+    if (reportsError != null) return Stream.error(reportsError!);
+    return Stream.value(reports);
+  }
 
   @override
   Stream<Report?> watchReport(String id) {

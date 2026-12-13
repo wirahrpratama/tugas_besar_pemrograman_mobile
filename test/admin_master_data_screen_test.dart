@@ -258,10 +258,7 @@ void main() {
       );
       await tester.tap(find.widgetWithText(FilledButton, 'Simpan'));
       await tester.pumpAndSettle();
-      expect(
-        find.text('Masukkan nomor lantai 0 sampai 200.'),
-        findsOneWidget,
-      );
+      expect(find.text('Masukkan nomor lantai 0 sampai 200.'), findsOneWidget);
       expect(repo.createdLocations, isEmpty);
       await tester.tap(find.text('Batal'));
       await tester.pumpAndSettle();

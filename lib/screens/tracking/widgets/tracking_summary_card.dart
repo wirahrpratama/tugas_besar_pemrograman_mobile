@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../models/report_models.dart';
 import '../../../theme/app_colors.dart';
+import '../../../theme/app_icon_size.dart';
 import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
 import '../../../utils/date_formatting.dart';
@@ -32,15 +33,8 @@ class TrackingSummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final statusStyle = ReportStatusBadgeStyle.fromStatus(report.status);
-    final ticketNumber = report.ticketNumber.isEmpty
-        ? report.id
-        : report.ticketNumber;
     final beforePhotoRef = report.fotoSebelumUrl.trim();
     final afterPhotoRef = report.fotoSesudahUrl?.trim() ?? '';
-    final deadline = report.slaDeadline;
-    final isSlaOverdue =
-        deadline != null && _isActiveStatus && DateTime.now().isAfter(deadline);
 
     return Card(
       child: Padding(
@@ -48,156 +42,18 @@ class TrackingSummaryCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '#$ticketNumber',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: AppColors.muted,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
-                    vertical: AppSpacing.xs,
-                  ),
-                  decoration: BoxDecoration(
-                    color: statusStyle.bgColor,
-                    borderRadius: BorderRadius.circular(AppRadius.lg),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        statusStyle.icon,
-                        size: 14,
-                        color: statusStyle.color,
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      Text(
-                        statusStyle.label,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: statusStyle.color,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              report.namaObjek.isEmpty ? 'Laporan Fasilitas' : report.namaObjek,
-              style: theme.textTheme.titleLarge?.copyWith(
-                color: AppColors.ink,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Row(
-              children: [
-                const Icon(
-                  Icons.location_on_outlined,
-                  size: 18,
-                  color: AppColors.primary,
-                ),
-                const SizedBox(width: AppSpacing.xs),
-                Expanded(
-                  child: Text(
-                    '${report.namaRuangan}, ${report.namaGedung}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: AppColors.muted,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            _TrackingSummaryHeader(report: report),
             const SizedBox(height: AppSpacing.sm),
             Text(
               report.deskripsi,
               style: theme.textTheme.bodyMedium?.copyWith(color: AppColors.ink),
             ),
             const SizedBox(height: AppSpacing.md),
-            Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.xs,
-              children: [
-                _ReportInfoChip(
-                  icon: Icons.flag_outlined,
-                  label: 'Prioritas ${report.prioritas}',
-                ),
-                if (report.kodeRuangan.trim().isNotEmpty)
-                  _ReportInfoChip(
-                    icon: Icons.qr_code_2_rounded,
-                    label: report.kodeRuangan.trim(),
-                  ),
-                _ReportInfoChip(
-                  icon: Icons.schedule_rounded,
-                  label: 'Target SLA ${report.targetSlaJam} jam',
-                ),
-                if (deadline != null)
-                  _ReportInfoChip(
-                    icon: isSlaOverdue
-                        ? Icons.warning_amber_rounded
-                        : Icons.event_outlined,
-                    label: isSlaOverdue
-                        ? 'Melewati SLA ${formatDateTimeMedium(deadline)}'
-                        : 'Batas SLA ${formatDateTimeMedium(deadline)}',
-                    iconColor: isSlaOverdue
-                        ? AppColors.dangerOnContainer
-                        : null,
-                    backgroundColor: isSlaOverdue
-                        ? AppColors.dangerContainer
-                        : null,
-                    borderColor: isSlaOverdue ? AppColors.danger : null,
-                    textColor: isSlaOverdue
-                        ? AppColors.dangerOnContainer
-                        : null,
-                  ),
-                if (report.upvotesCount > 0)
-                  _ReportInfoChip(
-                    icon: Icons.thumb_up_alt_outlined,
-                    label: '${report.upvotesCount} dukungan',
-                  ),
-                if (report.assignedTeknisiNama?.trim().isNotEmpty ?? false)
-                  _ReportInfoChip(
-                    icon: Icons.engineering_outlined,
-                    label: report.assignedTeknisiNama!.trim(),
-                  ),
-                if (report.status == ReportStatus.resolved &&
-                    report.confirmedByReporter)
-                  const _ReportInfoChip(
-                    icon: Icons.verified_rounded,
-                    label: 'Dikonfirmasi selesai',
-                    iconColor: AppColors.primaryOnContainer,
-                    backgroundColor: AppColors.successContainer,
-                    borderColor: AppColors.success,
-                    textColor: AppColors.primaryOnContainer,
-                  ),
-              ],
+            _TrackingMetadataChips(
+              report: report,
+              isActiveStatus: _isActiveStatus,
             ),
-            if (report.createdAt case final createdAt?) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                'Dibuat ${formatDateTimeMedium(createdAt)}',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: AppColors.muted,
-                ),
-              ),
-            ],
-            if (report.updatedAt case final updatedAt?) ...[
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                'Pembaruan terakhir ${formatDateTimeMedium(updatedAt)}',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: AppColors.muted,
-                ),
-              ),
-            ],
+            _TrackingTimestamps(report: report),
             if (beforePhotoRef.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.lg),
               _TrackingPhotoSection(
@@ -225,6 +81,205 @@ class TrackingSummaryCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _TrackingSummaryHeader extends StatelessWidget {
+  const _TrackingSummaryHeader({required this.report});
+
+  final Report report;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final statusStyle = ReportStatusBadgeStyle.fromStatus(report.status);
+    final ticketNumber = report.ticketNumber.isEmpty
+        ? report.id
+        : report.ticketNumber;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '#$ticketNumber',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: AppColors.muted,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.xs,
+              ),
+              decoration: BoxDecoration(
+                color: statusStyle.bgColor,
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    statusStyle.icon,
+                    size: AppIconSize.compact,
+                    color: statusStyle.color,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Text(
+                    statusStyle.label,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: statusStyle.color,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Text(
+          report.namaObjek.isEmpty ? 'Laporan Fasilitas' : report.namaObjek,
+          style: theme.textTheme.titleLarge?.copyWith(
+            color: AppColors.ink,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Row(
+          children: [
+            const Icon(
+              Icons.location_on_outlined,
+              size: AppIconSize.button,
+              color: AppColors.primary,
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            Expanded(
+              child: Text(
+                '${report.namaRuangan}, ${report.namaGedung}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppColors.muted,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _TrackingMetadataChips extends StatelessWidget {
+  const _TrackingMetadataChips({
+    required this.report,
+    required this.isActiveStatus,
+  });
+
+  final Report report;
+  final bool isActiveStatus;
+
+  @override
+  Widget build(BuildContext context) {
+    final deadline = report.slaDeadline;
+    final isSlaOverdue =
+        deadline != null && isActiveStatus && DateTime.now().isAfter(deadline);
+
+    return Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.xs,
+      children: [
+        _ReportInfoChip(
+          icon: Icons.flag_outlined,
+          label: 'Prioritas ${report.prioritas}',
+        ),
+        if (report.kodeRuangan.trim().isNotEmpty)
+          _ReportInfoChip(
+            icon: Icons.qr_code_2_rounded,
+            label: report.kodeRuangan.trim(),
+          ),
+        _ReportInfoChip(
+          icon: Icons.schedule_rounded,
+          label: 'Target SLA ${report.targetSlaJam} jam',
+        ),
+        if (deadline != null)
+          _ReportInfoChip(
+            icon: isSlaOverdue
+                ? Icons.warning_amber_rounded
+                : Icons.event_outlined,
+            label: isSlaOverdue
+                ? 'Melewati SLA ${formatDateTimeMedium(deadline)}'
+                : 'Batas SLA ${formatDateTimeMedium(deadline)}',
+            iconColor: isSlaOverdue ? AppColors.dangerOnContainer : null,
+            backgroundColor: isSlaOverdue ? AppColors.dangerContainer : null,
+            borderColor: isSlaOverdue ? AppColors.danger : null,
+            textColor: isSlaOverdue ? AppColors.dangerOnContainer : null,
+          ),
+        if (report.upvotesCount > 0)
+          _ReportInfoChip(
+            icon: Icons.thumb_up_alt_outlined,
+            label: '${report.upvotesCount} dukungan',
+          ),
+        if (report.assignedTeknisiNama?.trim().isNotEmpty ?? false)
+          _ReportInfoChip(
+            icon: Icons.engineering_outlined,
+            label: report.assignedTeknisiNama!.trim(),
+          ),
+        if (report.status == ReportStatus.resolved &&
+            report.confirmedByReporter)
+          const _ReportInfoChip(
+            icon: Icons.verified_rounded,
+            label: 'Dikonfirmasi selesai',
+            iconColor: AppColors.primaryOnContainer,
+            backgroundColor: AppColors.successContainer,
+            borderColor: AppColors.success,
+            textColor: AppColors.primaryOnContainer,
+          ),
+      ],
+    );
+  }
+}
+
+class _TrackingTimestamps extends StatelessWidget {
+  const _TrackingTimestamps({required this.report});
+
+  final Report report;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (report.createdAt case final createdAt?) ...[
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            'Dibuat ${formatDateTimeMedium(createdAt)}',
+            style: theme.textTheme.labelSmall?.copyWith(color: AppColors.muted),
+          ),
+        ],
+        if (report.status == ReportStatus.cancelled)
+          if (report.cancelledAt case final cancelledAt?) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'Dibatalkan ${formatDateTimeMedium(cancelledAt)}',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: AppColors.muted,
+              ),
+            ),
+          ],
+        if (report.updatedAt case final updatedAt?) ...[
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'Pembaruan terakhir ${formatDateTimeMedium(updatedAt)}',
+            style: theme.textTheme.labelSmall?.copyWith(color: AppColors.muted),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -306,7 +361,11 @@ class _ReportInfoChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: iconColor ?? AppColors.primary),
+          Icon(
+            icon,
+            size: AppIconSize.compact,
+            color: iconColor ?? AppColors.primary,
+          ),
           const SizedBox(width: AppSpacing.xs),
           Flexible(
             child: Text(

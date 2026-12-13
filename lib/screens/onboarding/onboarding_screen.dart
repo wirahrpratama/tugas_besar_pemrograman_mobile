@@ -15,14 +15,12 @@ class OnboardingSlideData {
     required this.description,
     required this.icon,
     required this.accentColor,
-    this.badgeIcon,
   });
 
   final String title;
   final String description;
   final IconData icon;
   final Color accentColor;
-  final IconData? badgeIcon;
 }
 
 /// Halaman onboarding 3 slide dengan tata letak bersih terpusat (ilustrasi,
@@ -47,6 +45,7 @@ class OnboardingScreen extends StatefulWidget {
 class _OnboardingScreenState extends State<OnboardingScreen> {
   final _pageController = PageController();
   int _currentIndex = 0;
+  bool _finishing = false;
 
   List<OnboardingSlideData> get _slides =>
       widget.slides ??
@@ -94,14 +93,22 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   Future<void> _finish() async {
-    await _markCompleted();
-    if (!mounted) return;
-    if (widget.onCompleted != null) {
-      widget.onCompleted!();
-    } else {
-      Navigator.of(
-        context,
-      ).pushReplacement(MaterialPageRoute(builder: (_) => const AuthGate()));
+    if (_finishing) return;
+    _finishing = true;
+    try {
+      try {
+        await _markCompleted().timeout(const Duration(seconds: 5));
+      } catch (_) {}
+      if (!mounted) return;
+      if (widget.onCompleted != null) {
+        widget.onCompleted!();
+      } else {
+        Navigator.of(
+          context,
+        ).pushReplacement(MaterialPageRoute(builder: (_) => const AuthGate()));
+      }
+    } finally {
+      _finishing = false;
     }
   }
 
@@ -122,32 +129,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Baris atas: tombol Lewati (hilang di slide terakhir tanpa lompatan layout)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.lg,
-                AppSpacing.sm,
-                AppSpacing.lg,
-                0,
-              ),
-              child: SizedBox(
-                height: 44,
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: isLast
-                      ? const SizedBox.shrink()
-                      : TextButton(
-                          onPressed: _skip,
-                          style: TextButton.styleFrom(
-                            foregroundColor: AppColors.muted,
-                          ),
-                          child: const Text('Lewati'),
-                        ),
-                ),
-              ),
-            ),
-
-            // Area slide utama: ilustrasi terpusat + judul + deskripsi
+            _OnboardingSkipBar(isLast: isLast, onSkip: _skip),
             Expanded(
               child: PageView.builder(
                 controller: _pageController,
@@ -159,70 +141,120 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 ),
               ),
             ),
-
-            // Area bawah: indikator titik terpusat + tombol pill utama
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.xl,
-                AppSpacing.md,
-                AppSpacing.xl,
-                AppSpacing.xl,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(
-                      _slides.length,
-                      (index) => AnimatedContainer(
-                        duration: const Duration(milliseconds: 250),
-                        margin: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.xs,
-                        ),
-                        height: 8,
-                        width: _currentIndex == index ? 24 : 8,
-                        decoration: BoxDecoration(
-                          color: _currentIndex == index
-                              ? activeColor
-                              : AppColors.border,
-                          borderRadius: BorderRadius.circular(AppRadius.pill),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.xl),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: _next,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: activeColor,
-                        foregroundColor: AppColors.surface,
-                        minimumSize: const Size.fromHeight(52),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(AppRadius.pill),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(isLast ? 'Mulai' : 'Lanjut'),
-                          const SizedBox(width: AppSpacing.sm),
-                          const Icon(
-                            Icons.arrow_forward_rounded,
-                            size: AppIconSize.md,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+            _OnboardingBottomControls(
+              slideCount: _slides.length,
+              currentIndex: _currentIndex,
+              isLast: isLast,
+              activeColor: activeColor,
+              onNext: _next,
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _OnboardingSkipBar extends StatelessWidget {
+  const _OnboardingSkipBar({required this.isLast, required this.onSkip});
+
+  final bool isLast;
+  final VoidCallback onSkip;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.sm,
+        AppSpacing.lg,
+        0,
+      ),
+      child: SizedBox(
+        height: 44,
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: isLast
+              ? const SizedBox.shrink()
+              : TextButton(
+                  onPressed: onSkip,
+                  style: TextButton.styleFrom(foregroundColor: AppColors.muted),
+                  child: const Text('Lewati'),
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+class _OnboardingBottomControls extends StatelessWidget {
+  const _OnboardingBottomControls({
+    required this.slideCount,
+    required this.currentIndex,
+    required this.isLast,
+    required this.activeColor,
+    required this.onNext,
+  });
+
+  final int slideCount;
+  final int currentIndex;
+  final bool isLast;
+  final Color activeColor;
+  final VoidCallback onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        AppSpacing.md,
+        AppSpacing.xl,
+        AppSpacing.xl,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List.generate(
+              slideCount,
+              (index) => AnimatedContainer(
+                duration: const Duration(milliseconds: 250),
+                margin: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+                height: 8,
+                width: currentIndex == index ? 24 : 8,
+                decoration: BoxDecoration(
+                  color: currentIndex == index ? activeColor : AppColors.border,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: onNext,
+              style: FilledButton.styleFrom(
+                backgroundColor: activeColor,
+                foregroundColor: AppColors.surface,
+                minimumSize: const Size.fromHeight(52),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(isLast ? 'Mulai' : 'Lanjut'),
+                  const SizedBox(width: AppSpacing.sm),
+                  const Icon(Icons.arrow_forward_rounded, size: AppIconSize.md),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

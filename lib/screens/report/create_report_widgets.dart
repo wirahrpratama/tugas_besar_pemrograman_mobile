@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../models/report_models.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_icon_size.dart';
 import '../../theme/app_spacing.dart';
 
 /// Kartu ringkas ruangan yang dilaporkan + tombol "Ubah".
@@ -62,7 +63,7 @@ class PhotoAnalysisNotice extends StatelessWidget {
             photoSuitable == false
                 ? Icons.warning_amber_rounded
                 : Icons.auto_awesome_outlined,
-            size: 18,
+            size: AppIconSize.button,
           ),
         const SizedBox(width: AppSpacing.sm),
         Expanded(

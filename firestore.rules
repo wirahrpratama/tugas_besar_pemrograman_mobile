@@ -22,16 +22,16 @@ rules_version = '2';
 //   - updated_at: timestamp (optional)
 //
 // Collection: users/{uid}
-//   - nama: string (required, 3..100 chars)
-//   - identity_number: string (required on create 1..30 chars; immutable on update)
+//   - nama: string (required, trimmed 3..100 chars)
+//   - identity_number: string (required on create: 9 digits mahasiswa, 18 digits dosen/staf; immutable)
 //   - email: string (required, 3..254 chars, matches token email on create/change)
 //   - sub_role: string (required, 'mahasiswa'|'dosen'|'staf'|'admin'|'teknisi')
 //   - role: string (required, 'pelapor'|'admin'|'teknisi', paired with sub_role)
-//   - fcm_tokens: list (optional, max 20 entries)
+//   - fcm_tokens: list (optional empty [] on create; immutable on update)
 //   - created_at: timestamp (required on create == request.time, immutable)
-//   - photo_url: string|null (optional, max 2048 chars)
-//   - pending_email: string|null (optional, max 254 chars)
-//   - deleted: bool (optional, update-only soft-delete flag by pelapor)
+//   - photo_url: string|null (optional, valid photo URL max 2048 chars; photo:<id> must be owned avatar)
+//   - pending_email: string|null (optional, valid email max 254 chars)
+//   - deleted: bool (optional, update-only soft-delete flag by verified pelapor)
 //   - deleted_at: timestamp|null (optional, == request.time when soft-deleted)
 //
 // Collection: report_photos/{photoId} (immutable, list disabled)
@@ -51,7 +51,7 @@ rules_version = '2';
 // Collection: reports/{reportId} (no client delete)
 //   - ticket_number: string (required, 1..40 chars, immutable)
 //   - reporter_uid: string (required, 1..128 chars, == request.auth.uid, immutable)
-//   - reporter_name: string (required, 1..100 chars, immutable)
+//   - reporter_name: string (optional legacy, 1..100 chars, immutable; forbidden on new report creation so teknisi cannot read reporter personal name)
 //   - reporter_sub_role: string (required, 'mahasiswa'|'dosen'|'staf', immutable)
 //   - location_id: string (required, 1..128 chars, exists in locations, immutable)
 //   - kode_ruangan: string (required, 1..150 chars, immutable)
@@ -62,9 +62,9 @@ rules_version = '2';
 //   - prioritas: string (required, 'rendah'|'sedang'|'tinggi'|'darurat', immutable)
 //   - prioritas_rank: int (required, 1..4 matching prioritas, immutable)
 //   - target_sla_jam: int (required, 1..720, immutable)
-//   - deskripsi: string (required, 15..500 chars, immutable)
-//   - foto_sebelum_url: string (required, 1..2048 chars, immutable)
-//   - foto_sesudah_url: string|null (required null on create; 1..2048 chars on resolved)
+//   - deskripsi: string (required, trimmed >= 15, max 500 chars, immutable)
+//   - foto_sebelum_url: string (required, valid photo URL 1..2048 chars, immutable)
+//   - foto_sesudah_url: string|null (required null on create; valid photo URL != foto_sebelum_url on resolved)
 //   - status: string (required, state-machine validated)
 //   - assigned_teknisi_uid: string|null (null on create; valid teknisi on assigned)
 //   - assigned_teknisi_nama: string|null (null on create; matches teknisi nama)
@@ -155,11 +155,25 @@ service cloud.firestore {
           && request.resource.data[field].size() <= maxLen;
     }
 
+    function validTrimmedStringLength(field, minTrimLen, maxLen) {
+      return request.resource.data[field] is string
+          && request.resource.data[field].trim().size() >= minTrimLen
+          && request.resource.data[field].size() <= maxLen;
+    }
+
     function isValidEmail(email) {
       return email is string
           && email.size() >= 3
           && email.size() <= 254
-          && email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+          && email.matches('^[^@\\s]+@([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\\.)+[A-Za-z]{2,}$');
+    }
+
+    function isValidPhotoUrl(val) {
+      return val is string
+          && val.size() > 0
+          && val.size() <= 2048
+          && (val.matches('^photo:[A-Za-z0-9_-]+$')
+              || val.matches('^https?://\\S+$'));
     }
 
     function userPath(uid) {
@@ -170,9 +184,9 @@ service cloud.firestore {
       return /databases/$(database)/documents/reports/$(reportId);
     }
 
-    // Authority is derived from users/{uid} (never request.resource.data).
+    // Authority is derived from users/{uid} (never request.resource.data); fail closed if missing.
     function roleOf(uid) {
-      return get(userPath(uid)).data.get('role', 'pelapor');
+      return get(userPath(uid)).data.get('role', '');
     }
 
     function isNotDeletedUser(uid) {
@@ -184,8 +198,9 @@ service cloud.firestore {
           && exists(userPath(request.auth.uid))
           && isNotDeletedUser(request.auth.uid)
           && (
-            roleOf(request.auth.uid) != 'pelapor'
-            || request.auth.token.get('email_verified', false) == true
+            roleOf(request.auth.uid) in ['admin', 'teknisi']
+            || (roleOf(request.auth.uid) == 'pelapor'
+                && request.auth.token.get('email_verified', false) == true)
           );
     }
 
@@ -234,7 +249,7 @@ service cloud.firestore {
               'created_at', 'updated_at'
             ])
             && (!('id' in d) || (d.id is string && d.id == categoryId))
-            && validStringLength('nama_objek', 1, 150)
+            && validTrimmedStringLength('nama_objek', 1, 150)
             && d.prioritas_default in ['rendah', 'sedang', 'tinggi', 'darurat']
             && d.target_sla_jam is int
             && d.target_sla_jam >= 1
@@ -263,9 +278,9 @@ service cloud.firestore {
               'created_at', 'updated_at'
             ])
             && (!('id' in d) || (d.id is string && d.id == locationId))
-            && validStringLength('kode_ruangan', 1, 150)
-            && validStringLength('nama_gedung', 1, 150)
-            && validStringLength('nama_ruangan', 1, 150)
+            && validTrimmedStringLength('kode_ruangan', 1, 150)
+            && validTrimmedStringLength('nama_gedung', 1, 150)
+            && validTrimmedStringLength('nama_ruangan', 1, 150)
             && d.lantai is int
             && d.lantai >= 0
             && d.lantai <= 200
@@ -293,6 +308,17 @@ service cloud.firestore {
             || (role == 'pelapor' && subRole in ['mahasiswa', 'dosen', 'staf']);
       }
 
+      function isValidUserPhotoUrl(photoUrl) {
+        return isValidPhotoUrl(photoUrl)
+            && (!photoUrl.matches('^photo:.*')
+                || (photoUrl.matches('^photo:[A-Za-z0-9_-]+$')
+                    && exists(/databases/$(database)/documents/report_photos/$(photoUrl.split(':')[1]))
+                    && get(/databases/$(database)/documents/report_photos/$(photoUrl.split(':')[1])).data.get('owner_uid', '')
+                       == request.auth.uid
+                    && get(/databases/$(database)/documents/report_photos/$(photoUrl.split(':')[1])).data.get('scope', '')
+                       == 'avatar'));
+      }
+
       function isValidUser(d) {
         return d.keys().hasAll(['nama', 'email', 'sub_role', 'role'])
             && d.keys().hasOnly([
@@ -301,7 +327,7 @@ service cloud.firestore {
               'deleted', 'deleted_at'
             ])
             && d.nama is string
-            && d.nama.size() >= 3
+            && d.nama.trim().size() >= 3
             && d.nama.size() <= 100
             && (!('identity_number' in d)
                 || (d.identity_number is string
@@ -313,10 +339,10 @@ service cloud.firestore {
             && (!('created_at' in d) || d.created_at is timestamp)
             && (!('photo_url' in d)
                 || d.photo_url == null
-                || (d.photo_url is string && d.photo_url.size() <= 2048))
+                || isValidPhotoUrl(d.photo_url))
             && (!('pending_email' in d)
                 || d.pending_email == null
-                || (d.pending_email is string && d.pending_email.size() <= 254))
+                || isValidEmail(d.pending_email))
             && (!('deleted' in d) || d.deleted is bool)
             && (!('deleted_at' in d)
                 || d.deleted_at == null
@@ -332,35 +358,32 @@ service cloud.firestore {
       function isOwnerUserUpdate() {
         let d = request.resource.data;
         return isOwner(uid)
+            && isVerifiedAccount()
             && resource.data.get('deleted', false) != true
             && areImmutableFieldsUnchanged([
-              'identity_number', 'created_at', 'role', 'sub_role'
+              'identity_number', 'created_at', 'role', 'sub_role', 'fcm_tokens'
             ])
             && changedKeys().hasOnly([
               'nama', 'photo_url', 'pending_email', 'email',
-              'fcm_tokens', 'deleted', 'deleted_at'
+              'deleted', 'deleted_at'
             ])
             && (!changedKeys().hasAny(['nama'])
                 || ('nama' in d
                     && d.nama is string
-                    && d.nama.size() >= 3
+                    && d.nama.trim().size() >= 3
                     && d.nama.size() <= 100))
             && (!changedKeys().hasAny(['photo_url'])
                 || ('photo_url' in d
                     && (d.photo_url == null
-                        || (d.photo_url is string && d.photo_url.size() <= 2048))))
+                        || isValidUserPhotoUrl(d.photo_url))))
             && (!changedKeys().hasAny(['pending_email'])
                 || ('pending_email' in d
                     && (d.pending_email == null
-                        || (d.pending_email is string && d.pending_email.size() <= 254))))
+                        || isValidEmail(d.pending_email))))
             && (!changedKeys().hasAny(['email'])
                 || ('email' in d
                     && isValidEmail(d.email)
                     && matchesAuthTokenEmail(d.email)))
-            && (!changedKeys().hasAny(['fcm_tokens'])
-                || ('fcm_tokens' in d
-                    && d.fcm_tokens is list
-                    && d.fcm_tokens.size() <= 20))
             && (!changedKeys().hasAny(['deleted', 'deleted_at'])
                 || (roleOf(uid) == 'pelapor'
                     && d.get('deleted', false) == true
@@ -395,10 +418,23 @@ service cloud.firestore {
           && validStringLength('identity_number', 1, 30)
           && request.resource.data.role == 'pelapor'
           && request.resource.data.sub_role in ['mahasiswa', 'dosen', 'staf']
+          && (
+            (request.resource.data.sub_role == 'mahasiswa'
+              && request.resource.data.identity_number.matches('^[0-9]{9}$'))
+            || (request.resource.data.sub_role in ['dosen', 'staf']
+              && request.resource.data.identity_number.matches('^[0-9]{18}$'))
+          )
+          && (!('fcm_tokens' in request.resource.data)
+              || (request.resource.data.fcm_tokens is list
+                  && request.resource.data.fcm_tokens.size() == 0))
+          && (!('photo_url' in request.resource.data)
+              || request.resource.data.photo_url == null
+              || isValidUserPhotoUrl(request.resource.data.photo_url))
           && matchesAuthTokenEmail(request.resource.data.email)
           && request.resource.data.created_at == request.time;
 
-      allow update: if isOwnerUserUpdate() || isAdminRoleUpdate();
+      allow update: if (isOwnerUserUpdate() || isAdminRoleUpdate())
+          && isValidUser(request.resource.data);
 
       allow delete: if isOwner(uid)
           && isVerifiedAccount()
@@ -430,7 +466,8 @@ service cloud.firestore {
             && scope in ['report', 'chat', 'avatar']
             && (
               (scope == 'chat'
-                && d.get('report_id', '') is string
+                && 'report_id' in d
+                && d.report_id is string
                 && d.report_id.size() > 0
                 && d.report_id.size() <= 128
                 && canAccessReportChat(d.report_id))
@@ -441,19 +478,25 @@ service cloud.firestore {
             );
       }
 
+      function canReadReportPhoto() {
+        let scope = resource.data.get('scope', 'report');
+        return (scope == 'avatar'
+                && (resource.data.get('owner_uid', '') == request.auth.uid
+                    || isAdmin()))
+            || (scope == 'chat'
+                && (isAdmin()
+                    || resource.data.get('owner_uid', '') == request.auth.uid
+                    || ('report_id' in resource.data
+                        && resource.data.report_id is string
+                        && resource.data.report_id.size() > 0
+                        && canAccessReportChat(resource.data.report_id))))
+            || scope == 'report';
+      }
+
       allow list: if false;
       allow get: if isVerifiedAccount()
           && resource != null
-          && (
-            resource.data.get('scope', 'report') != 'chat'
-            || isAdmin()
-            || resource.data.owner_uid == request.auth.uid
-            || (
-              resource.data.get('report_id', '') is string
-              && resource.data.report_id.size() > 0
-              && canAccessReportChat(resource.data.report_id)
-            )
-          );
+          && canReadReportPhoto();
       allow create: if isValidReportPhoto();
       allow update, delete: if false;
     }
@@ -510,12 +553,16 @@ service cloud.firestore {
       allow read: if isVerifiedAccount();
       allow create: if pointsToNewOwnReport() || pointsToReopenedOwnReport();
       allow update: if (pointsToNewOwnReport() || pointsToReopenedOwnReport())
-          && (!exists(reportDocPath(resource.data.get('report_id', '_')))
-              || get(reportDocPath(resource.data.get('report_id', '_'))).data.status
+          && (!('report_id' in resource.data)
+              || !(resource.data.report_id is string)
+              || resource.data.report_id.size() == 0
+              || !exists(reportDocPath(resource.data.report_id))
+              || get(reportDocPath(resource.data.report_id)).data.status
                  in ['resolved', 'rejected', 'cancelled']);
       allow delete: if isVerifiedAccount()
           && resource != null
-          && resource.data.get('report_id', '') is string
+          && 'report_id' in resource.data
+          && resource.data.report_id is string
           && resource.data.report_id.size() > 0
           && existsAfter(reportDocPath(resource.data.report_id))
           && getAfter(reportDocPath(resource.data.report_id)).data.status
@@ -535,6 +582,17 @@ service cloud.firestore {
         return /databases/$(database)/documents/reports/$(reportId)/supporters/$(uid);
       }
 
+      function activeTicketPath(locationId, categoryId) {
+        return /databases/$(database)/documents/active_tickets/$(locationId + '_' + categoryId);
+      }
+
+      function isLockReleasedFor(targetReportId, locationId, categoryId) {
+        let lockPath = activeTicketPath(locationId, categoryId);
+        return !exists(lockPath)
+            || get(lockPath).data.get('report_id', '') != targetReportId
+            || !existsAfter(lockPath);
+      }
+
       function isValidPriorityRankPair(prioritas, rank) {
         return (prioritas == 'darurat' && rank == 1)
             || (prioritas == 'tinggi' && rank == 2)
@@ -544,7 +602,7 @@ service cloud.firestore {
 
       function isValidReport(d) {
         return d.keys().hasAll([
-              'ticket_number', 'reporter_uid', 'reporter_name', 'reporter_sub_role',
+              'ticket_number', 'reporter_uid', 'reporter_sub_role',
               'location_id', 'kode_ruangan', 'nama_gedung', 'nama_ruangan',
               'category_id', 'nama_objek', 'prioritas', 'prioritas_rank',
               'target_sla_jam', 'deskripsi', 'foto_sebelum_url',
@@ -562,32 +620,33 @@ service cloud.firestore {
               'resolved_at', 'cancelled_at'
             ])
             && d.ticket_number is string
-            && d.ticket_number.size() >= 1
+            && d.ticket_number.trim().size() >= 1
             && d.ticket_number.size() <= 40
             && d.reporter_uid is string
             && d.reporter_uid.size() >= 1
             && d.reporter_uid.size() <= 128
-            && d.reporter_name is string
-            && d.reporter_name.size() >= 1
-            && d.reporter_name.size() <= 100
+            && (!('reporter_name' in d)
+                || (d.reporter_name is string
+                    && d.reporter_name.trim().size() >= 1
+                    && d.reporter_name.size() <= 100))
             && d.reporter_sub_role in ['mahasiswa', 'dosen', 'staf']
             && d.location_id is string
             && d.location_id.size() >= 1
             && d.location_id.size() <= 128
             && d.kode_ruangan is string
-            && d.kode_ruangan.size() >= 1
+            && d.kode_ruangan.trim().size() >= 1
             && d.kode_ruangan.size() <= 150
             && d.nama_gedung is string
-            && d.nama_gedung.size() >= 1
+            && d.nama_gedung.trim().size() >= 1
             && d.nama_gedung.size() <= 150
             && d.nama_ruangan is string
-            && d.nama_ruangan.size() >= 1
+            && d.nama_ruangan.trim().size() >= 1
             && d.nama_ruangan.size() <= 150
             && d.category_id is string
             && d.category_id.size() >= 1
             && d.category_id.size() <= 128
             && d.nama_objek is string
-            && d.nama_objek.size() >= 1
+            && d.nama_objek.trim().size() >= 1
             && d.nama_objek.size() <= 150
             && d.prioritas in ['rendah', 'sedang', 'tinggi', 'darurat']
             && d.prioritas_rank in [1, 2, 3, 4]
@@ -596,15 +655,11 @@ service cloud.firestore {
             && d.target_sla_jam >= 1
             && d.target_sla_jam <= 720
             && d.deskripsi is string
-            && d.deskripsi.size() >= 15
+            && d.deskripsi.trim().size() >= 15
             && d.deskripsi.size() <= 500
-            && d.foto_sebelum_url is string
-            && d.foto_sebelum_url.size() > 0
-            && d.foto_sebelum_url.size() <= 2048
+            && isValidPhotoUrl(d.foto_sebelum_url)
             && (d.get('foto_sesudah_url', null) == null
-                || (d.foto_sesudah_url is string
-                    && d.foto_sesudah_url.size() > 0
-                    && d.foto_sesudah_url.size() <= 2048))
+                || isValidPhotoUrl(d.foto_sesudah_url))
             && d.status in [
               'reported', 'verified', 'assigned', 'in_progress',
               'resolved', 'rejected', 'cancelled'
@@ -641,7 +696,7 @@ service cloud.firestore {
             && roleOf(request.auth.uid) == 'pelapor'
             && isValidReport(d)
             && hasRequiredFields([
-              'ticket_number', 'reporter_uid', 'reporter_name', 'reporter_sub_role',
+              'ticket_number', 'reporter_uid', 'reporter_sub_role',
               'location_id', 'kode_ruangan', 'nama_gedung', 'nama_ruangan',
               'category_id', 'nama_objek', 'prioritas', 'prioritas_rank',
               'target_sla_jam', 'deskripsi', 'foto_sebelum_url', 'foto_sesudah_url',
@@ -650,7 +705,7 @@ service cloud.firestore {
               'created_at', 'sla_deadline', 'updated_at'
             ])
             && hasOnlyAllowedFields([
-              'ticket_number', 'reporter_uid', 'reporter_name', 'reporter_sub_role',
+              'ticket_number', 'reporter_uid', 'reporter_sub_role',
               'location_id', 'kode_ruangan', 'nama_gedung', 'nama_ruangan',
               'category_id', 'nama_objek', 'prioritas', 'prioritas_rank',
               'target_sla_jam', 'deskripsi', 'foto_sebelum_url', 'foto_sesudah_url',
@@ -659,7 +714,6 @@ service cloud.firestore {
               'created_at', 'sla_deadline', 'updated_at'
             ])
             && d.reporter_uid == request.auth.uid
-            && d.reporter_name == get(userPath(request.auth.uid)).data.get('nama', '')
             && d.reporter_sub_role == get(userPath(request.auth.uid)).data.get('sub_role', '')
             && d.status == 'reported'
             && d.upvotes_count == 1
@@ -683,11 +737,14 @@ service cloud.firestore {
         return roleOf(request.auth.uid) == 'admin'
             && (
               (oldData.status == 'reported'
-                && newData.status in ['verified', 'rejected']
+                && newData.status == 'verified'
                 && changedKeys().hasOnly(['status', 'updated_at']))
-              || (oldData.status == 'verified'
+              || (oldData.status in ['reported', 'verified']
                 && newData.status == 'rejected'
-                && changedKeys().hasOnly(['status', 'updated_at']))
+                && changedKeys().hasOnly(['status', 'updated_at'])
+                && isLockReleasedFor(
+                  reportId, oldData.location_id, oldData.category_id
+                ))
               || (oldData.status == 'verified'
                 && newData.status == 'assigned'
                 && changedKeys().hasOnly([
@@ -717,10 +774,15 @@ service cloud.firestore {
                 && changedKeys().hasOnly([
                   'status', 'updated_at', 'foto_sesudah_url', 'resolved_at'
                 ])
-                && newData.get('foto_sesudah_url', null) is string
-                && newData.foto_sesudah_url.size() > 0
-                && newData.foto_sesudah_url.size() <= 2048
-                && newData.get('resolved_at', null) == request.time)
+                && changedKeys().hasAll([
+                  'status', 'updated_at', 'foto_sesudah_url', 'resolved_at'
+                ])
+                && isValidPhotoUrl(newData.get('foto_sesudah_url', null))
+                && newData.foto_sesudah_url != oldData.get('foto_sebelum_url', '')
+                && newData.get('resolved_at', null) == request.time
+                && isLockReleasedFor(
+                  reportId, oldData.location_id, oldData.category_id
+                ))
             );
       }
 
@@ -735,6 +797,7 @@ service cloud.firestore {
             && 'supporter_uids' in request.resource.data
             && newUids is list
             && newUids.size() <= 5000
+            && newUids.size() == request.resource.data.upvotes_count
             && !(request.auth.uid in oldUids)
             && newUids.hasAll(oldUids)
             && request.auth.uid in newUids
@@ -745,6 +808,10 @@ service cloud.firestore {
 
       function isReporterConfirmUpdate() {
         let newData = request.resource.data;
+        let lockPath = activeTicketPath(
+          resource.data.location_id,
+          resource.data.category_id
+        );
         return request.auth.uid == resource.data.reporter_uid
             && resource.data.status == 'resolved'
             && resource.data.get('confirmed_by_reporter', false) == false
@@ -755,13 +822,14 @@ service cloud.firestore {
                     'status', 'confirmed_by_reporter', 'updated_at'
                   ])
                 && newData.status == 'in_progress'
-                && newData.confirmed_by_reporter == false)
+                && newData.confirmed_by_reporter == false
+                && existsAfter(lockPath)
+                && getAfter(lockPath).data.get('report_id', '') == reportId)
             );
       }
 
       function isReporterCancelUpdate() {
         let newData = request.resource.data;
-        let lockPath = /databases/$(database)/documents/active_tickets/$(resource.data.location_id + '_' + resource.data.category_id);
         return request.auth.uid == resource.data.reporter_uid
             && roleOf(request.auth.uid) == 'pelapor'
             && resource.data.status == 'reported'
@@ -770,9 +838,9 @@ service cloud.firestore {
             && newData.status == 'cancelled'
             && newData.cancelled_at == request.time
             && changedKeys().hasOnly(['status', 'updated_at', 'cancelled_at'])
-            && (!exists(lockPath)
-                || get(lockPath).data.get('report_id', '') != reportId
-                || !existsAfter(lockPath));
+            && isLockReleasedFor(
+              reportId, resource.data.location_id, resource.data.category_id
+            );
       }
 
       allow read: if isVerifiedAccount()
@@ -782,9 +850,10 @@ service cloud.firestore {
                 && resource.data.get('assigned_teknisi_uid', null) == request.auth.uid)
             || resource.data.reporter_uid == request.auth.uid
             || request.auth.uid in resource.data.get('supporter_uids', [])
-            || resource.data.status in [
-              'reported', 'verified', 'assigned', 'in_progress'
-            ]
+            || (roleOf(request.auth.uid) == 'pelapor'
+                && resource.data.status in [
+                  'reported', 'verified', 'assigned', 'in_progress'
+                ])
           );
       allow create: if isValidNewReport();
       allow update: if isVerifiedAccount()
@@ -810,8 +879,9 @@ service cloud.firestore {
               && hasOnlyAllowedFields(['user_uid', 'nama', 'created_at'])
               && d.user_uid == request.auth.uid
               && d.nama is string
-              && d.nama.size() >= 1
+              && d.nama.trim().size() >= 1
               && d.nama.size() <= 100
+              && d.nama == get(userPath(request.auth.uid)).data.get('nama', '')
               && d.created_at == request.time
               && existsAfter(reportPath())
               && getAfter(reportPath()).data.status in [
@@ -848,6 +918,8 @@ service cloud.firestore {
               ])
               && d.actor_uid == request.auth.uid
               && d.actor_nama is string
+              && d.actor_nama.size() >= 1
+              && d.actor_nama.trim().size() >= 1
               && d.actor_nama.size() <= 100
               && d.actor_role == roleOf(request.auth.uid)
               && (d.status_lama == null
@@ -861,7 +933,7 @@ service cloud.firestore {
               ]
               && d.catatan is string
               && d.catatan.size() <= 500
-              && (d.status_baru != 'rejected' || d.catatan.size() > 0)
+              && (d.status_baru != 'rejected' || d.catatan.trim().size() > 0)
               && d.created_at == request.time;
         }
 
@@ -914,7 +986,7 @@ service cloud.firestore {
               && get(reportPath()).data.status == 'resolved'
               && get(reportPath()).data.get('confirmed_by_reporter', false) == false
               && d.status_lama == 'resolved'
-              && d.catatan.size() > 0
+              && d.catatan.trim().size() > 0
               && (
                 (d.status_baru == 'resolved'
                   && getAfter(reportPath()).data.confirmed_by_reporter == true)
@@ -928,9 +1000,6 @@ service cloud.firestore {
             && exists(reportPath())
             && (
               isAdmin()
-              || (isTeknisi()
-                  && get(reportPath()).data.get('assigned_teknisi_uid', null)
-                     == request.auth.uid)
               || get(reportPath()).data.reporter_uid == request.auth.uid
               || request.auth.uid in get(reportPath()).data.get('supporter_uids', [])
             );
@@ -971,7 +1040,9 @@ service cloud.firestore {
 
         allow read: if isVerifiedAccount()
             && exists(reportPath())
-            && (isAdmin() || isOwner(reporterUid));
+            && (isAdmin()
+                || (isOwner(reporterUid)
+                    && get(reportPath()).data.reporter_uid == reporterUid));
         allow create: if isValidFeedback();
         allow update, delete: if false;
       }
@@ -1003,13 +1074,23 @@ service cloud.firestore {
       // -------------------------------------------------------------
 
       match /messages/{messageId} {
+        function photoPath(photoId) {
+          return /databases/$(database)/documents/report_photos/$(photoId);
+        }
+
+        function isOwnedChatPhoto(photoId) {
+          let photo = get(photoPath(photoId));
+          return photo.data.get('owner_uid', '') == request.auth.uid
+              && photo.data.get('scope', '') == 'chat'
+              && photo.data.get('report_id', '') == reportId;
+        }
+
         function ownsPhotoReference(photoRef) {
           return photoRef is string
               && photoRef.size() <= 150
-              && photoRef.matches('photo:[A-Za-z0-9_-]+')
-              && exists(/databases/$(database)/documents/report_photos/$(photoRef.split(':')[1]))
-              && get(/databases/$(database)/documents/report_photos/$(photoRef.split(':')[1])).data.owner_uid
-                 == request.auth.uid;
+              && photoRef.matches('^photo:[A-Za-z0-9_-]+$')
+              && exists(photoPath(photoRef.split(':')[1]))
+              && isOwnedChatPhoto(photoRef.split(':')[1]);
         }
 
         function isValidMessage() {
@@ -1032,7 +1113,7 @@ service cloud.firestore {
               && d.sender_role == roleOf(request.auth.uid)
               && d.text is string
               && d.text.size() <= 2000
-              && (d.text.size() > 0
+              && (d.text.trim().size() > 0
                   || ownsPhotoReference(d.get('photo_ref', null)))
               && (d.get('photo_ref', null) == null
                   || ownsPhotoReference(d.photo_ref))

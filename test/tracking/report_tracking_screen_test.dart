@@ -101,7 +101,42 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(find.text('Coba lagi'), findsOneWidget);
     });
+
+    testWidgets(
+      'tombol Coba lagi berlangganan ulang stream tracking setelah error',
+      (tester) async {
+        final report = makeTrackingReport(
+          id: 'rep-retry',
+          ticketNumber: 'TKT-20261204-RETRY',
+        );
+        final repo = FakeTrackingRepository(initialReport: report)
+          ..reportStreamOverride = Stream<Report?>.error(
+            Exception('network error'),
+          );
+
+        await pumpTracking(tester, reportId: 'rep-retry', repo: repo);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            'Status laporan gagal dimuat. Periksa koneksi lalu coba lagi.',
+          ),
+          findsOneWidget,
+        );
+        expect(repo.watchReportCalls, 1);
+        expect(repo.watchLogsCalls, 1);
+
+        repo.reportStreamOverride = null;
+        await tester.tap(find.text('Coba lagi'));
+        await tester.pumpAndSettle();
+
+        expect(repo.watchReportCalls, 2);
+        expect(repo.watchLogsCalls, 2);
+        expect(find.text('#TKT-20261204-RETRY'), findsOneWidget);
+      },
+    );
 
     testWidgets(
       'cache stream agar rebuild tidak berlangganan ulang kecuali reportId berubah',
@@ -255,6 +290,22 @@ void main() {
 
         expect(find.text('Foto kerusakan awal'), findsNothing);
         expect(find.text('Bukti foto setelah perbaikan'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'menampilkan waktu pembatalan saat status cancelled dan cancelledAt terisi',
+      (tester) async {
+        final report = makeTrackingReport(
+          status: ReportStatus.cancelled,
+          cancelledAt: DateTime(2026, 12, 5, 11, 20),
+        );
+        final repo = FakeTrackingRepository(initialReport: report);
+
+        await pumpTracking(tester, report: report, repo: repo);
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('Dibatalkan 5 Des 2026'), findsOneWidget);
       },
     );
   });

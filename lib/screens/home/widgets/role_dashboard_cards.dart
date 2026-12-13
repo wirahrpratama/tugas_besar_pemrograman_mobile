@@ -52,7 +52,7 @@ class RoleWelcomeBanner extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.sm,
-                    vertical: 3,
+                    vertical: AppSpacing.xs,
                   ),
                   decoration: BoxDecoration(
                     color: AppColors.primaryDark,
@@ -91,7 +91,7 @@ class RoleWelcomeBanner extends StatelessWidget {
             radius: 25,
             backgroundColor: AppColors.surface,
             foregroundColor: AppColors.primaryDark,
-            child: Icon(icon, size: 28),
+            child: Icon(icon, size: AppIconSize.lg),
           ),
         ],
       ),

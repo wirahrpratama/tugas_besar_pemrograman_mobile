@@ -18,12 +18,12 @@ import '../../utils/error_messages.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_top_bar.dart';
 import '../../widgets/loading_button.dart';
+import '../../widgets/section_header.dart';
 import 'category_section.dart';
 import 'create_report_widgets.dart';
 import 'photo_picker_field.dart';
 import 'report_draft_storage.dart';
 import 'report_form_logic.dart';
-import 'report_section_header.dart';
 import 'report_submitted_screen.dart';
 
 export 'report_draft_storage.dart' show DraftPhotoFileSystem;
@@ -330,16 +330,15 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
       _activeDuplicate = null;
     });
     try {
-      final report = await repository.getActiveReport(
-        widget.location.id,
-        categoryId,
-      );
+      final report = await repository
+          .getActiveReport(widget.location.id, categoryId)
+          .timeout(const Duration(seconds: 20));
       if (!mounted || request != _duplicateLookupNumber) return;
       setState(() {
         _activeDuplicate = report;
         _checkingDuplicate = false;
       });
-    } on Exception {
+    } catch (_) {
       if (!mounted || request != _duplicateLookupNumber) return;
       setState(() {
         _checkingDuplicate = false;
@@ -364,10 +363,9 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _supportingDuplicate = true);
     try {
-      final result = await service.addSupport(
-        reportId: report.id,
-        reporter: widget.user,
-      );
+      final result = await service
+          .addSupport(reportId: report.id, reporter: widget.user)
+          .timeout(_batasWaktu);
       if (!mounted) return;
       unawaited(
         navigator.pushReplacement(
@@ -555,6 +553,8 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
         _photoRevision++;
         _fotoRef = null; // foto baru harus diunggah ulang
         _kirimGagal = false;
+        _nomorPermintaan++;
+        _memintaSaran = false;
       }
     });
     if (hasil != null) {
@@ -609,7 +609,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
     String? categoryToCheck;
     setState(() {
       _menganalisisFoto = false;
-      if (applySuggestions) _memintaSaran = false;
+      _memintaSaran = false;
       _fotoSesuai = analyzedResult?.photoSuitable;
       _catatanAnalisisFoto =
           analyzedResult?.photoAssessment ??
@@ -958,151 +958,46 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
                     // disabledHint), padahal pelapor perlu tetap melihatnya.
                     child: AbsorbPointer(
                       absorbing: _mengirim || _menyimpanAntrean,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const ReportSectionHeader(
-                            icon: Icons.place_outlined,
-                            title: 'Lokasi',
-                          ),
-                          CreateReportLocationCard(
-                            location: widget.location,
-                            // maybePop agar tetap lewat konfirmasi di _onPop.
-                            onChange: () => Navigator.of(context).maybePop(),
-                          ),
-                          const SizedBox(height: AppSpacing.xl),
-                          const ReportSectionHeader(
-                            icon: Icons.photo_camera_outlined,
-                            title: 'Foto kerusakan',
-                          ),
-                          // FormField agar foto ikut validate() dan
-                          // AutovalidateMode yang sama dengan deskripsi.
-                          // Nilai sebenarnya tetap _foto di State.
-                          FormField<XFile>(
-                            key: _fotoFieldKey,
-                            validator: (_) => validasiFoto(_foto),
-                            builder: (field) => PhotoPickerField(
-                              foto: _foto,
-                              previewRevision: _photoRevision,
-                              busy: _sedangMemilihFoto,
-                              errorText: field.errorText,
-                              onPick: _pilihFoto,
-                            ),
-                          ),
-                          if (_menganalisisFoto ||
-                              _catatanAnalisisFoto != null ||
-                              _fotoSesuai == false) ...[
-                            const SizedBox(height: AppSpacing.sm),
-                            PhotoAnalysisNotice(
-                              analyzing: _menganalisisFoto,
-                              photoSuitable: _fotoSesuai,
-                              note: _catatanAnalisisFoto,
-                            ),
-                          ],
-                          const SizedBox(height: AppSpacing.xl),
-                          const ReportSectionHeader(
-                            icon: Icons.notes_outlined,
-                            title: 'Deskripsi kerusakan',
-                          ),
-                          TextFormField(
-                            key: _deskripsiFieldKey,
-                            controller: _deskripsi,
-                            focusNode: _deskripsiFocus,
-                            readOnly: _mengirim,
-                            onChanged: (_) {
-                              if (_kirimGagal) {
-                                setState(() => _kirimGagal = false);
-                              }
-                            },
-                            validator: validasiDeskripsi,
-                            keyboardType: TextInputType.multiline,
-                            textInputAction: TextInputAction.done,
-                            textCapitalization: TextCapitalization.sentences,
-                            minLines: 3,
-                            maxLines: 5,
-                            maxLength: deskripsiMaksimal,
-                            decoration: const InputDecoration(
-                              labelText: 'Deskripsi',
-                              alignLabelWithHint: true,
-                              hintText:
-                                  'Contoh: Proyektor tidak menyala sejak '
-                                  'Senin pagi.',
-                              // Privasi (checklist slide 26): bila kunci
-                              // Gemini aktif, deskripsi dikirim ke layanan AI.
-                              helperText:
-                                  'Jelaskan apa yang rusak dan sejak kapan. '
-                                  'Jangan tulis data pribadi (nama, NIM, '
-                                  'nomor HP).',
-                              helperMaxLines: 3,
-                              errorMaxLines: 2,
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.xl),
-                          const ReportSectionHeader(
-                            icon: Icons.category_outlined,
-                            title: 'Fasilitas & prioritas',
-                          ),
-                          CategorySection(
-                            fieldKey: _kategoriFieldKey,
-                            hasPhoto: _foto != null,
-                            kategoriList: _kategoriList,
-                            gagalMemuatKategori: _gagalMemuatKategori,
-                            onMuatUlangKategori: _muatUlangKategori,
-                            kategoriId: _kategoriTerpilih?.id,
-                            onKategoriChanged: _onKategoriChanged,
-                            saran: _saran,
-                            memintaSaran: _memintaSaran,
-                            pesanSaranGagal: _pesanSaranGagal,
-                            onMintaSaran: _tekanMintaSaran,
-                          ),
-                          if (_checkingDuplicate)
-                            const Padding(
-                              padding: EdgeInsets.only(top: AppSpacing.md),
-                              child: LinearProgressIndicator(),
-                            ),
-                          if (_activeDuplicate case final duplicate?) ...[
-                            const SizedBox(height: AppSpacing.md),
-                            ActiveDuplicateCard(
-                              duplicate: duplicate,
-                              currentUserUid: widget.user.uid,
-                              supporting: _supportingDuplicate,
-                              onSupport: _supportActiveDuplicate,
-                            ),
-                          ],
-                          const SizedBox(height: AppSpacing.xl),
-                          // LoadingButton = AppButton tim + spinner; saat
-                          // loading tombol nonaktif (cegah submit ganda).
-                          LoadingButton(
-                            label: 'Kirim laporan',
-                            loading: _mengirim,
-                            onPressed: _kirim,
-                          ),
-                          if (_tahapKirim case final tahap?)
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                top: AppSpacing.sm,
-                              ),
-                              child: Text(
-                                tahap,
-                                textAlign: TextAlign.center,
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(color: AppColors.muted),
-                              ),
-                            ),
-                          if (_kirimGagal && !_mengirim) ...[
-                            const SizedBox(height: AppSpacing.sm),
-                            AppButton(
-                              variant: AppButtonVariant.outline,
-                              icon: Icons.cloud_upload_outlined,
-                              label: _menyimpanAntrean
-                                  ? 'Menyimpan ke antrean…'
-                                  : 'Simpan ke antrean offline',
-                              onPressed: _menyimpanAntrean
-                                  ? null
-                                  : _simpanKeAntreanOffline,
-                            ),
-                          ],
-                        ],
+                      child: _CreateReportFormBody(
+                        location: widget.location,
+                        userUid: widget.user.uid,
+                        foto: _foto,
+                        fotoFieldKey: _fotoFieldKey,
+                        photoRevision: _photoRevision,
+                        sedangMemilihFoto: _sedangMemilihFoto,
+                        validateFoto: () => validasiFoto(_foto),
+                        onPilihFoto: _pilihFoto,
+                        menganalisisFoto: _menganalisisFoto,
+                        fotoSesuai: _fotoSesuai,
+                        catatanAnalisisFoto: _catatanAnalisisFoto,
+                        deskripsiFieldKey: _deskripsiFieldKey,
+                        deskripsiController: _deskripsi,
+                        deskripsiFocus: _deskripsiFocus,
+                        mengirim: _mengirim,
+                        kirimGagal: _kirimGagal,
+                        onDeskripsiChanged: () {
+                          if (_kirimGagal) {
+                            setState(() => _kirimGagal = false);
+                          }
+                        },
+                        kategoriFieldKey: _kategoriFieldKey,
+                        kategoriList: _kategoriList,
+                        gagalMemuatKategori: _gagalMemuatKategori,
+                        onMuatUlangKategori: _muatUlangKategori,
+                        kategoriTerpilihId: _kategoriTerpilih?.id,
+                        onKategoriChanged: _onKategoriChanged,
+                        saran: _saran,
+                        memintaSaran: _memintaSaran,
+                        pesanSaranGagal: _pesanSaranGagal,
+                        onMintaSaran: _tekanMintaSaran,
+                        checkingDuplicate: _checkingDuplicate,
+                        activeDuplicate: _activeDuplicate,
+                        supportingDuplicate: _supportingDuplicate,
+                        onSupportDuplicate: _supportActiveDuplicate,
+                        tahapKirim: _tahapKirim,
+                        menyimpanAntrean: _menyimpanAntrean,
+                        onKirim: _kirim,
+                        onSimpanAntrean: _simpanKeAntreanOffline,
                       ),
                     ),
                   ),
@@ -1112,6 +1007,347 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _CreateReportFormBody extends StatelessWidget {
+  const _CreateReportFormBody({
+    required this.location,
+    required this.userUid,
+    required this.foto,
+    required this.fotoFieldKey,
+    required this.photoRevision,
+    required this.sedangMemilihFoto,
+    required this.validateFoto,
+    required this.onPilihFoto,
+    required this.menganalisisFoto,
+    required this.fotoSesuai,
+    required this.catatanAnalisisFoto,
+    required this.deskripsiFieldKey,
+    required this.deskripsiController,
+    required this.deskripsiFocus,
+    required this.mengirim,
+    required this.kirimGagal,
+    required this.onDeskripsiChanged,
+    required this.kategoriFieldKey,
+    required this.kategoriList,
+    required this.gagalMemuatKategori,
+    required this.onMuatUlangKategori,
+    required this.kategoriTerpilihId,
+    required this.onKategoriChanged,
+    required this.saran,
+    required this.memintaSaran,
+    required this.pesanSaranGagal,
+    required this.onMintaSaran,
+    required this.checkingDuplicate,
+    required this.activeDuplicate,
+    required this.supportingDuplicate,
+    required this.onSupportDuplicate,
+    required this.tahapKirim,
+    required this.menyimpanAntrean,
+    required this.onKirim,
+    required this.onSimpanAntrean,
+  });
+
+  final CampusLocation location;
+  final String userUid;
+  final XFile? foto;
+  final GlobalKey<FormFieldState<XFile>> fotoFieldKey;
+  final int photoRevision;
+  final bool sedangMemilihFoto;
+  final String? Function() validateFoto;
+  final ValueChanged<ImageSource> onPilihFoto;
+  final bool menganalisisFoto;
+  final bool? fotoSesuai;
+  final String? catatanAnalisisFoto;
+  final GlobalKey<FormFieldState<String>> deskripsiFieldKey;
+  final TextEditingController deskripsiController;
+  final FocusNode deskripsiFocus;
+  final bool mengirim;
+  final bool kirimGagal;
+  final VoidCallback onDeskripsiChanged;
+  final GlobalKey<FormFieldState<String>> kategoriFieldKey;
+  final List<FacilityCategory>? kategoriList;
+  final bool gagalMemuatKategori;
+  final VoidCallback onMuatUlangKategori;
+  final String? kategoriTerpilihId;
+  final ValueChanged<String?> onKategoriChanged;
+  final DamageClassificationResult? saran;
+  final bool memintaSaran;
+  final String? pesanSaranGagal;
+  final VoidCallback onMintaSaran;
+  final bool checkingDuplicate;
+  final Report? activeDuplicate;
+  final bool supportingDuplicate;
+  final VoidCallback onSupportDuplicate;
+  final String? tahapKirim;
+  final bool menyimpanAntrean;
+  final VoidCallback onKirim;
+  final VoidCallback onSimpanAntrean;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionHeader.compact(
+          icon: Icons.place_outlined,
+          title: 'Lokasi',
+        ),
+        CreateReportLocationCard(
+          location: location,
+          // maybePop agar tetap lewat konfirmasi di _onPop.
+          onChange: () => Navigator.of(context).maybePop(),
+        ),
+        const SizedBox(height: AppSpacing.xl),
+        _CreateReportPhotoSection(
+          foto: foto,
+          fotoFieldKey: fotoFieldKey,
+          photoRevision: photoRevision,
+          sedangMemilihFoto: sedangMemilihFoto,
+          validateFoto: validateFoto,
+          onPilihFoto: onPilihFoto,
+          menganalisisFoto: menganalisisFoto,
+          fotoSesuai: fotoSesuai,
+          catatanAnalisisFoto: catatanAnalisisFoto,
+        ),
+        const SizedBox(height: AppSpacing.xl),
+        _CreateReportDescriptionSection(
+          deskripsiFieldKey: deskripsiFieldKey,
+          controller: deskripsiController,
+          focusNode: deskripsiFocus,
+          mengirim: mengirim,
+          onChanged: onDeskripsiChanged,
+        ),
+        const SizedBox(height: AppSpacing.xl),
+        const SectionHeader.compact(
+          icon: Icons.category_outlined,
+          title: 'Fasilitas & prioritas',
+        ),
+        CategorySection(
+          fieldKey: kategoriFieldKey,
+          hasPhoto: foto != null,
+          kategoriList: kategoriList,
+          gagalMemuatKategori: gagalMemuatKategori,
+          onMuatUlangKategori: onMuatUlangKategori,
+          kategoriId: kategoriTerpilihId,
+          onKategoriChanged: onKategoriChanged,
+          saran: saran,
+          memintaSaran: memintaSaran,
+          pesanSaranGagal: pesanSaranGagal,
+          onMintaSaran: onMintaSaran,
+        ),
+        _CreateReportSubmitSection(
+          userUid: userUid,
+          checkingDuplicate: checkingDuplicate,
+          activeDuplicate: activeDuplicate,
+          supportingDuplicate: supportingDuplicate,
+          onSupportDuplicate: onSupportDuplicate,
+          mengirim: mengirim,
+          kirimGagal: kirimGagal,
+          tahapKirim: tahapKirim,
+          menyimpanAntrean: menyimpanAntrean,
+          onKirim: onKirim,
+          onSimpanAntrean: onSimpanAntrean,
+        ),
+      ],
+    );
+  }
+}
+
+class _CreateReportPhotoSection extends StatelessWidget {
+  const _CreateReportPhotoSection({
+    required this.foto,
+    required this.fotoFieldKey,
+    required this.photoRevision,
+    required this.sedangMemilihFoto,
+    required this.validateFoto,
+    required this.onPilihFoto,
+    required this.menganalisisFoto,
+    required this.fotoSesuai,
+    required this.catatanAnalisisFoto,
+  });
+
+  final XFile? foto;
+  final GlobalKey<FormFieldState<XFile>> fotoFieldKey;
+  final int photoRevision;
+  final bool sedangMemilihFoto;
+  final String? Function() validateFoto;
+  final ValueChanged<ImageSource> onPilihFoto;
+  final bool menganalisisFoto;
+  final bool? fotoSesuai;
+  final String? catatanAnalisisFoto;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionHeader.compact(
+          icon: Icons.photo_camera_outlined,
+          title: 'Foto kerusakan',
+        ),
+        // FormField agar foto ikut validate() dan AutovalidateMode yang sama
+        // dengan deskripsi. Nilai sebenarnya tetap _foto di State.
+        FormField<XFile>(
+          key: fotoFieldKey,
+          validator: (_) => validateFoto(),
+          builder: (field) => PhotoPickerField(
+            foto: foto,
+            previewRevision: photoRevision,
+            busy: sedangMemilihFoto,
+            errorText: field.errorText,
+            onPick: onPilihFoto,
+          ),
+        ),
+        if (menganalisisFoto ||
+            catatanAnalisisFoto != null ||
+            fotoSesuai == false) ...[
+          const SizedBox(height: AppSpacing.sm),
+          PhotoAnalysisNotice(
+            analyzing: menganalisisFoto,
+            photoSuitable: fotoSesuai,
+            note: catatanAnalisisFoto,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _CreateReportDescriptionSection extends StatelessWidget {
+  const _CreateReportDescriptionSection({
+    required this.deskripsiFieldKey,
+    required this.controller,
+    required this.focusNode,
+    required this.mengirim,
+    required this.onChanged,
+  });
+
+  final GlobalKey<FormFieldState<String>> deskripsiFieldKey;
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final bool mengirim;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionHeader.compact(
+          icon: Icons.notes_outlined,
+          title: 'Deskripsi kerusakan',
+        ),
+        TextFormField(
+          key: deskripsiFieldKey,
+          controller: controller,
+          focusNode: focusNode,
+          readOnly: mengirim,
+          onChanged: (_) => onChanged(),
+          validator: validasiDeskripsi,
+          keyboardType: TextInputType.multiline,
+          textInputAction: TextInputAction.done,
+          textCapitalization: TextCapitalization.sentences,
+          minLines: 3,
+          maxLines: 5,
+          maxLength: deskripsiMaksimal,
+          decoration: const InputDecoration(
+            labelText: 'Deskripsi',
+            alignLabelWithHint: true,
+            hintText: 'Contoh: Proyektor tidak menyala sejak Senin pagi.',
+            // Privasi (checklist slide 26): bila kunci Gemini aktif, deskripsi
+            // dikirim ke layanan AI.
+            helperText:
+                'Jelaskan apa yang rusak dan sejak kapan. Jangan tulis data '
+                'pribadi (nama, NIM, nomor HP).',
+            helperMaxLines: 3,
+            errorMaxLines: 2,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CreateReportSubmitSection extends StatelessWidget {
+  const _CreateReportSubmitSection({
+    required this.userUid,
+    required this.checkingDuplicate,
+    required this.activeDuplicate,
+    required this.supportingDuplicate,
+    required this.onSupportDuplicate,
+    required this.mengirim,
+    required this.kirimGagal,
+    required this.tahapKirim,
+    required this.menyimpanAntrean,
+    required this.onKirim,
+    required this.onSimpanAntrean,
+  });
+
+  final String userUid;
+  final bool checkingDuplicate;
+  final Report? activeDuplicate;
+  final bool supportingDuplicate;
+  final VoidCallback onSupportDuplicate;
+  final bool mengirim;
+  final bool kirimGagal;
+  final String? tahapKirim;
+  final bool menyimpanAntrean;
+  final VoidCallback onKirim;
+  final VoidCallback onSimpanAntrean;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (checkingDuplicate)
+          const Padding(
+            padding: EdgeInsets.only(top: AppSpacing.md),
+            child: LinearProgressIndicator(),
+          ),
+        if (activeDuplicate case final duplicate?) ...[
+          const SizedBox(height: AppSpacing.md),
+          ActiveDuplicateCard(
+            duplicate: duplicate,
+            currentUserUid: userUid,
+            supporting: supportingDuplicate,
+            onSupport: onSupportDuplicate,
+          ),
+        ],
+        const SizedBox(height: AppSpacing.xl),
+        // LoadingButton = AppButton tim + spinner; saat loading tombol
+        // nonaktif (cegah submit ganda).
+        LoadingButton(
+          label: 'Kirim laporan',
+          loading: mengirim,
+          onPressed: onKirim,
+        ),
+        if (tahapKirim case final tahap?)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm),
+            child: Text(
+              tahap,
+              textAlign: TextAlign.center,
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: AppColors.muted),
+            ),
+          ),
+        if (kirimGagal && !mengirim) ...[
+          const SizedBox(height: AppSpacing.sm),
+          AppButton(
+            variant: AppButtonVariant.outline,
+            icon: Icons.cloud_upload_outlined,
+            label: menyimpanAntrean
+                ? 'Menyimpan ke antrean…'
+                : 'Simpan ke antrean offline',
+            onPressed: menyimpanAntrean ? null : onSimpanAntrean,
+          ),
+        ],
+      ],
     );
   }
 }

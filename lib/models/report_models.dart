@@ -9,16 +9,21 @@ enum UserRole {
   admin,
   teknisi;
 
-  static UserRole fromString(String raw) {
-    switch (raw) {
+  static UserRole? tryFromString(String? raw) {
+    switch (raw?.trim()) {
       case 'admin':
         return UserRole.admin;
       case 'teknisi':
         return UserRole.teknisi;
-      default:
+      case 'pelapor':
         return UserRole.pelapor;
+      default:
+        return null;
     }
   }
+
+  static UserRole fromString(String raw) =>
+      tryFromString(raw) ?? UserRole.pelapor;
 }
 
 /// Status resmi laporan, termasuk penolakan Admin dan pembatalan Pelapor.
@@ -69,8 +74,10 @@ enum ReportStatus {
     }
   }
 
-  static ReportStatus fromString(String raw) {
-    switch (raw) {
+  static ReportStatus? tryFromString(String? raw) {
+    switch (raw?.trim()) {
+      case 'reported':
+        return ReportStatus.reported;
       case 'verified':
         return ReportStatus.verified;
       case 'assigned':
@@ -84,9 +91,12 @@ enum ReportStatus {
       case 'cancelled':
         return ReportStatus.cancelled;
       default:
-        return ReportStatus.reported;
+        return null;
     }
   }
+
+  static ReportStatus fromString(String raw) =>
+      tryFromString(raw) ?? ReportStatus.reported;
 }
 
 Map<String, dynamic> _requireDocData(
@@ -109,6 +119,18 @@ DateTime? _parseDateTime(dynamic value) {
   if (value is int) return DateTime.fromMillisecondsSinceEpoch(value);
   if (value is String) return DateTime.tryParse(value);
   return null;
+}
+
+int _parseInt(dynamic value, int fallback) {
+  if (value is num) return value.toInt();
+  if (value is String) {
+    final trimmed = value.trim();
+    final asInt = int.tryParse(trimmed);
+    if (asInt != null) return asInt;
+    final asDouble = double.tryParse(trimmed);
+    if (asDouble != null && asDouble.isFinite) return asDouble.toInt();
+  }
+  return fallback;
 }
 
 List<String> _parseStringList(dynamic value) {
@@ -197,7 +219,7 @@ class CampusLocation {
       kodeRuangan: (data['kode_ruangan'] ?? '').toString(),
       namaGedung: (data['nama_gedung'] ?? '').toString(),
       namaRuangan: (data['nama_ruangan'] ?? '').toString(),
-      lantai: (data['lantai'] as num?)?.toInt() ?? 1,
+      lantai: _parseInt(data['lantai'], 1),
     );
   }
 
@@ -232,7 +254,7 @@ class FacilityCategory {
       id: id,
       namaObjek: (data['nama_objek'] ?? '').toString(),
       prioritasDefault: (data['prioritas_default'] ?? 'sedang').toString(),
-      targetSlaJam: (data['target_sla_jam'] as num?)?.toInt() ?? 12,
+      targetSlaJam: _parseInt(data['target_sla_jam'], 12),
     );
   }
 
@@ -271,13 +293,14 @@ class Report {
   final DateTime? createdAt;
   final DateTime? slaDeadline;
   final DateTime? resolvedAt;
+  final DateTime? cancelledAt;
   final DateTime? updatedAt;
 
   const Report({
     required this.id,
     required this.ticketNumber,
     required this.reporterUid,
-    required this.reporterName,
+    this.reporterName = '',
     required this.reporterSubRole,
     required this.locationId,
     required this.kodeRuangan,
@@ -300,6 +323,7 @@ class Report {
     this.createdAt,
     this.slaDeadline,
     this.resolvedAt,
+    this.cancelledAt,
     this.updatedAt,
   });
 
@@ -344,10 +368,11 @@ class Report {
       categoryId: (data['category_id'] ?? '').toString(),
       namaObjek: (data['nama_objek'] ?? '').toString(),
       prioritas: prioritas,
-      prioritasRank:
-          (data['prioritas_rank'] as num?)?.toInt() ??
-          priorityRankFor(prioritas),
-      targetSlaJam: (data['target_sla_jam'] as num?)?.toInt() ?? 12,
+      prioritasRank: _parseInt(
+        data['prioritas_rank'],
+        priorityRankFor(prioritas),
+      ),
+      targetSlaJam: _parseInt(data['target_sla_jam'], 12),
       deskripsi: (data['deskripsi'] ?? '').toString(),
       fotoSebelumUrl: (data['foto_sebelum_url'] ?? '').toString(),
       fotoSesudahUrl: _nullableString(data['foto_sesudah_url']),
@@ -356,12 +381,13 @@ class Report {
       ),
       assignedTeknisiUid: _nullableString(data['assigned_teknisi_uid']),
       assignedTeknisiNama: _nullableString(data['assigned_teknisi_nama']),
-      upvotesCount: (data['upvotes_count'] as num?)?.toInt() ?? 1,
+      upvotesCount: _parseInt(data['upvotes_count'], 1),
       supporterUids: List<String>.unmodifiable(supporterUids),
       confirmedByReporter: data['confirmed_by_reporter'] == true,
       createdAt: _parseDateTime(data['created_at']),
       slaDeadline: _parseDateTime(data['sla_deadline']),
       resolvedAt: _parseDateTime(data['resolved_at']),
+      cancelledAt: _parseDateTime(data['cancelled_at']),
       updatedAt: _parseDateTime(data['updated_at']),
     );
   }
@@ -394,6 +420,9 @@ class Report {
         ? Timestamp.fromDate(slaDeadline!)
         : null,
     'resolved_at': resolvedAt != null ? Timestamp.fromDate(resolvedAt!) : null,
+    'cancelled_at': cancelledAt != null
+        ? Timestamp.fromDate(cancelledAt!)
+        : null,
     'updated_at': updatedAt != null ? Timestamp.fromDate(updatedAt!) : null,
   };
 }
@@ -524,7 +553,7 @@ class ReportFeedback {
   factory ReportFeedback.fromMap(Map<String, dynamic> data) {
     return ReportFeedback(
       reporterUid: (data['reporter_uid'] ?? '').toString(),
-      rating: (data['rating'] as num?)?.toInt() ?? 0,
+      rating: _parseInt(data['rating'], 0),
       comment: (data['comment'] ?? '').toString(),
       createdAt: _parseDateTime(data['created_at']),
     );

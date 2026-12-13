@@ -47,6 +47,9 @@ class AuthService {
     return _userDoc(uid).snapshots().map((snap) {
       final data = snap.data();
       if (data == null || data['deleted'] == true) return null;
+      if (UserRole.tryFromString(data['role']?.toString()) == null) {
+        return null;
+      }
       return AppUser.fromMap(snap.id, data);
     });
   }
@@ -95,12 +98,19 @@ class AuthService {
         // Hindari akun Auth tanpa profil Firestore.
         try {
           await user.delete();
-        } catch (_) {}
+        } catch (_) {
+          try {
+            await _auth.signOut();
+          } catch (_) {}
+        }
         throw const AuthException('Gagal menyimpan profil. Silakan coba lagi.');
       }
 
       try {
         await user.updateDisplayName(profile.nama);
+      } catch (_) {}
+
+      try {
         await user.sendEmailVerification();
       } on FirebaseAuthException {
         // Email verifikasi bisa dikirim ulang dari layar verifikasi.
@@ -196,8 +206,14 @@ class AuthService {
   }
 
   Future<void> resendEmailVerification() async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw const AuthException(
+        'Sesi login tidak ditemukan. Silakan masuk kembali.',
+      );
+    }
     try {
-      await _auth.currentUser?.sendEmailVerification();
+      await user.sendEmailVerification();
     } on FirebaseAuthException catch (e) {
       throw AuthException(_messageFor(e));
     }
@@ -299,11 +315,7 @@ class AuthService {
         return false;
       }
       await refreshed.getIdToken(true);
-      return await _syncEmailIfNeeded(
-        uid,
-        authEmail,
-        rethrowOnError: true,
-      );
+      return await _syncEmailIfNeeded(uid, authEmail, rethrowOnError: true);
     } on FirebaseAuthException catch (e) {
       throw AuthException(_messageFor(e));
     } on FirebaseException catch (e) {
@@ -365,5 +377,11 @@ class AuthService {
       default:
         return 'Terjadi kesalahan (${e.code}). Silakan coba lagi.';
     }
+  }
+
+  /// Membersihkan notifier internal saat service tidak lagi digunakan.
+  void dispose() {
+    registering.dispose();
+    refreshingVerification.dispose();
   }
 }

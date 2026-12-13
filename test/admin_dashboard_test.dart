@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -322,6 +323,36 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('secret-raw-stack-error'), findsNothing);
+      expect(find.text('Coba lagi'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'admin dashboard tombol Coba lagi berlangganan ulang stream setelah error',
+    (tester) async {
+      final repository = _FakeReportRepository([
+        _report('TKT-RETRY', 'tinggi'),
+      ], reportsError: StateError('transient-error'));
+
+      await tester.pumpWidget(
+        Provider<ReportRepository>.value(
+          value: repository,
+          child: const MaterialApp(home: AdminDashboard(user: _admin)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Antrean gagal dimuat'), findsOneWidget);
+      expect(repository.watchReportsCalls, 1);
+
+      repository.reportsError = null;
+      await tester.tap(find.text('Coba lagi'));
+      await tester.pumpAndSettle();
+
+      expect(repository.watchReportsCalls, 2);
+      expect(find.text('Antrean gagal dimuat'), findsNothing);
+      await tester.scrollUntilVisible(find.text('TKT-RETRY'), 200);
+      expect(find.text('TKT-RETRY'), findsOneWidget);
     },
   );
 
@@ -398,6 +429,85 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'aksi admin tetap aman saat kartu dan scaffold ter-unmount sebelum mutasi selesai',
+    (tester) async {
+      final repository = _FakeReportRepository([
+        _report('TKT-UNMOUNT', 'sedang', status: ReportStatus.reported),
+      ]);
+      final updateCompleter = Completer<void>();
+      final reportService = _FakeReportService()
+        ..updateCompleter = updateCompleter;
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            Provider<ReportRepository>.value(value: repository),
+            Provider<ReportService>.value(value: reportService),
+          ],
+          child: const MaterialApp(home: AdminDashboard(user: _admin)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(find.text('TKT-UNMOUNT'), 200);
+      await tester.tap(find.text('TKT-UNMOUNT'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Verifikasi'));
+      await tester.tap(find.text('Verifikasi'));
+      await tester.pump();
+
+      // Unmount seluruh AdminDashboard beserta ScaffoldMessenger sebelum mutasi selesai.
+      await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+      await tester.pump();
+
+      updateCompleter.complete();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'admin memuat nama pelapor melalui getReporterName saat reporterName kosong dan fallback jika tidak ditemukan',
+    (tester) async {
+      final newReport = _report('TKT-NO-PII', 'sedang', reporterName: '');
+      final missingNameReport = _report(
+        'TKT-NO-NAME',
+        'rendah',
+        reporterName: '',
+      );
+      final repository = _FakeReportRepository([newReport, missingNameReport])
+        ..reporterNames['TKT-NO-PII'] = 'Budi Santoso';
+
+      await tester.pumpWidget(
+        Provider<ReportRepository>.value(
+          value: repository,
+          child: const MaterialApp(home: AdminDashboard(user: _admin)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(find.text('TKT-NO-PII'), 200);
+      await tester.ensureVisible(find.text('TKT-NO-PII'));
+      await tester.tap(find.text('TKT-NO-PII'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Pelapor: Budi Santoso'), findsOneWidget);
+
+      await tester.tap(find.text('TKT-NO-PII'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('TKT-NO-NAME'), 200);
+      await tester.ensureVisible(find.text('TKT-NO-NAME'));
+      await tester.tap(find.text('TKT-NO-NAME'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Pelapor (mahasiswa) · 1 upvote'),
+        findsOneWidget,
+      );
+    },
+  );
 }
 
 const _admin = AppUser(
@@ -418,11 +528,12 @@ Report _report(
   String namaObjek = 'AC',
   String fotoSebelumUrl = '',
   String? fotoSesudahUrl,
+  String reporterName = 'Pelapor',
 }) => Report(
   id: ticketNumber,
   ticketNumber: ticketNumber,
   reporterUid: 'reporter-1',
-  reporterName: 'Pelapor',
+  reporterName: reporterName,
   reporterSubRole: 'mahasiswa',
   locationId: 'location-1',
   kodeRuangan: 'QR-101',
@@ -546,9 +657,11 @@ class _FakeReportRepository implements ReportRepository {
 
   final List<Report> reports;
   final List<AppUser> users;
-  final Object? reportsError;
+  Object? reportsError;
+  int watchReportsCalls = 0;
   final List<String> sentMessages = [];
   final Map<String, ReportFeedback> feedbacks = {};
+  final Map<String, String> reporterNames = {};
   final List<({String uid, UserRole role, String subRole})> roleUpdates = [];
 
   @override
@@ -556,6 +669,7 @@ class _FakeReportRepository implements ReportRepository {
     ReportStatus? status,
     String? prioritas,
   }) {
+    watchReportsCalls++;
     if (reportsError != null) return Stream.error(reportsError!);
     return Stream.value(
       reports
@@ -597,6 +711,13 @@ class _FakeReportRepository implements ReportRepository {
   }) async {}
 
   @override
+  Future<String?> getReporterName(Report report) async {
+    final inline = report.reporterName.trim();
+    if (inline.isNotEmpty) return inline;
+    return reporterNames[report.id];
+  }
+
+  @override
   Future<void> sendChatMessage({
     required String reportId,
     required AppUser sender,
@@ -621,6 +742,7 @@ class _FakeReportService implements ReportService {
     })
   >
   calls = [];
+  Completer<void>? updateCompleter;
 
   @override
   Future<void> updateReportStatus({
@@ -631,6 +753,8 @@ class _FakeReportService implements ReportService {
     String? assignedTeknisiUid,
     String? fotoSesudahUrl,
   }) async {
+    final pending = updateCompleter;
+    if (pending != null) await pending.future;
     calls.add((
       reportId: reportId,
       actorUid: actorUid,

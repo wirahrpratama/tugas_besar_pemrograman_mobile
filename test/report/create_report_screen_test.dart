@@ -784,84 +784,136 @@ void main() {
       expect(find.textContaining('Gagal memuat'), findsNothing);
     });
 
+    testWidgets('saran AI teks otomatis memeriksa tiket aktif duplikat', (
+      tester,
+    ) async {
+      repo.activeTicket = const Report(
+        id: 'rep-dup-ai',
+        ticketNumber: 'TKT-DUP-AI',
+        reporterUid: 'u2',
+        reporterName: 'Pelapor lain',
+        reporterSubRole: 'mahasiswa',
+        locationId: 'loc_gda_201',
+        kodeRuangan: 'QR-GDA-201',
+        namaGedung: 'Gedung A',
+        namaRuangan: 'Ruang Kelas 201',
+        categoryId: 'cat_proyektor',
+        namaObjek: 'Proyektor',
+        prioritas: 'tinggi',
+        prioritasRank: 2,
+        targetSlaJam: 4,
+        deskripsi: 'Proyektor mati.',
+        fotoSebelumUrl: 'photo:existing',
+        status: ReportStatus.reported,
+        upvotesCount: 1,
+        supporterUids: ['u2'],
+        confirmedByReporter: false,
+      );
+
+      await pumpForm(tester);
+      await tester.enterText(deskripsi(), _valid);
+      await selesaiMengetik(tester);
+
+      expect(
+        find.text('Kerusakan ini sudah memiliki tiket aktif'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('TKT-DUP-AI · ${ReportStatus.reported.label}'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('pemulihan draf otomatis memeriksa tiket aktif duplikat', (
+      tester,
+    ) async {
+      repo.activeTicket = const Report(
+        id: 'rep-dup-draft',
+        ticketNumber: 'TKT-DUP-DRAFT',
+        reporterUid: 'u2',
+        reporterName: 'Pelapor lain',
+        reporterSubRole: 'mahasiswa',
+        locationId: 'loc_gda_201',
+        kodeRuangan: 'QR-GDA-201',
+        namaGedung: 'Gedung A',
+        namaRuangan: 'Ruang Kelas 201',
+        categoryId: 'cat_proyektor',
+        namaObjek: 'Proyektor',
+        prioritas: 'tinggi',
+        prioritasRank: 2,
+        targetSlaJam: 4,
+        deskripsi: 'Proyektor mati.',
+        fotoSebelumUrl: 'photo:existing',
+        status: ReportStatus.reported,
+        upvotesCount: 1,
+        supporterUids: ['u2'],
+        confirmedByReporter: false,
+      );
+
+      SharedPreferences.setMockInitialValues({
+        'report_draft_u1_loc_gda_201':
+            '{"description":"Proyektor mati total","category_id":"cat_proyektor","photo_path":null}',
+      });
+      await pumpForm(tester);
+      expect(
+        find.text('Kerusakan ini sudah memiliki tiket aktif'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('TKT-DUP-DRAFT · ${ReportStatus.reported.label}'),
+        findsOneWidget,
+      );
+    });
+
     testWidgets(
-      'saran AI teks otomatis memeriksa tiket aktif duplikat',
+      'mengganti foto saat saran foto menunggu tidak membuat indikator AI macet',
       (tester) async {
-        repo.activeTicket = const Report(
-          id: 'rep-dup-ai',
-          ticketNumber: 'TKT-DUP-AI',
-          reporterUid: 'u2',
-          reporterName: 'Pelapor lain',
-          reporterSubRole: 'mahasiswa',
-          locationId: 'loc_gda_201',
-          kodeRuangan: 'QR-GDA-201',
-          namaGedung: 'Gedung A',
-          namaRuangan: 'Ruang Kelas 201',
-          categoryId: 'cat_proyektor',
-          namaObjek: 'Proyektor',
-          prioritas: 'tinggi',
-          prioritasRank: 2,
-          targetSlaJam: 4,
-          deskripsi: 'Proyektor mati.',
-          fotoSebelumUrl: 'photo:existing',
-          status: ReportStatus.reported,
-          upvotesCount: 1,
-          supporterUids: ['u2'],
-          confirmedByReporter: false,
-        );
-
         await pumpForm(tester);
-        await tester.enterText(deskripsi(), _valid);
-        await selesaiMengetik(tester);
+        await tapTombol(tester, 'Ambil foto');
 
-        expect(
-          find.text('Kerusakan ini sudah memiliki tiket aktif'),
-          findsOneWidget,
+        final saranFotoAPending = Completer<DamageClassificationResult>();
+        ai.photoHandler = (_, __) => saranFotoAPending.future;
+
+        await tester.ensureVisible(find.text('Ulangi saran foto'));
+        await tester.tap(find.text('Ulangi saran foto'));
+        await tester.pump();
+        expect(find.text('Meminta saran AI…'), findsOneWidget);
+
+        final fotoB = File(
+          '${draftRoot.path}${Platform.pathSeparator}picked-photo-b.jpg',
         );
-        expect(
-          find.text('TKT-DUP-AI · ${ReportStatus.reported.label}'),
-          findsOneWidget,
+        fotoB.writeAsBytesSync([4, 5, 6]);
+        picker.hasil = XFile(fotoB.path);
+        ai.photoHandler = null;
+
+        await tester.ensureVisible(find.text('Ambil ulang'));
+        await tester.tap(find.text('Ambil ulang'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Meminta saran AI…'), findsNothing);
+        final saranButton = tester.widget<OutlinedButton>(
+          find.widgetWithText(OutlinedButton, 'Ulangi saran foto'),
         );
+        expect(saranButton.onPressed, isNotNull);
+
+        saranFotoAPending.complete(ai.hasil);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
       },
     );
 
     testWidgets(
-      'pemulihan draf otomatis memeriksa tiket aktif duplikat',
+      'pemeriksaan tiket duplikat yang melempar StateError menghentikan loading',
       (tester) async {
-        repo.activeTicket = const Report(
-          id: 'rep-dup-draft',
-          ticketNumber: 'TKT-DUP-DRAFT',
-          reporterUid: 'u2',
-          reporterName: 'Pelapor lain',
-          reporterSubRole: 'mahasiswa',
-          locationId: 'loc_gda_201',
-          kodeRuangan: 'QR-GDA-201',
-          namaGedung: 'Gedung A',
-          namaRuangan: 'Ruang Kelas 201',
-          categoryId: 'cat_proyektor',
-          namaObjek: 'Proyektor',
-          prioritas: 'tinggi',
-          prioritasRank: 2,
-          targetSlaJam: 4,
-          deskripsi: 'Proyektor mati.',
-          fotoSebelumUrl: 'photo:existing',
-          status: ReportStatus.reported,
-          upvotesCount: 1,
-          supporterUids: ['u2'],
-          confirmedByReporter: false,
-        );
-
-        SharedPreferences.setMockInitialValues({
-          'report_draft_u1_loc_gda_201':
-              '{"description":"Proyektor mati total","category_id":"cat_proyektor","photo_path":null}',
-        });
+        repo.activeReportError = StateError('corrupt-lock');
         await pumpForm(tester);
+
+        await pilihKategori(tester, 'Proyektor');
+        expect(find.byType(LinearProgressIndicator), findsNothing);
         expect(
-          find.text('Kerusakan ini sudah memiliki tiket aktif'),
-          findsOneWidget,
-        );
-        expect(
-          find.text('TKT-DUP-DRAFT · ${ReportStatus.reported.label}'),
+          find.text(
+            'Tiket aktif belum dapat diperiksa. Anda tetap bisa mengirim laporan.',
+          ),
           findsOneWidget,
         );
       },

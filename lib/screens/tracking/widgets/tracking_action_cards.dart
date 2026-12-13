@@ -5,6 +5,7 @@ import '../../../models/report_models.dart';
 import '../../../services/report_repository.dart';
 import '../../../services/report_service.dart';
 import '../../../theme/app_colors.dart';
+import '../../../theme/app_icon_size.dart';
 import '../../../theme/app_spacing.dart';
 import '../../../utils/error_messages.dart';
 import '../report_chat_screen.dart';
@@ -88,6 +89,8 @@ class ResolutionConfirmationCard extends StatefulWidget {
 
 class _ResolutionConfirmationCardState
     extends State<ResolutionConfirmationCard> {
+  static const _requestTimeout = Duration(seconds: 30);
+
   bool _submitting = false;
   bool _dialogOpen = false;
 
@@ -113,12 +116,14 @@ class _ResolutionConfirmationCardState
     final service = context.read<ReportService>();
     setState(() => _submitting = true);
     try {
-      await service.confirmResolution(
-        widget.report.id,
-        widget.user.uid,
-        diterima: accepted,
-        catatan: note,
-      );
+      await service
+          .confirmResolution(
+            widget.report.id,
+            widget.user.uid,
+            diterima: accepted,
+            catatan: note,
+          )
+          .timeout(_requestTimeout);
       if (messenger.mounted) {
         messenger.showSnackBar(
           SnackBar(
@@ -266,6 +271,8 @@ class ReporterCancellationCard extends StatefulWidget {
 }
 
 class _ReporterCancellationCardState extends State<ReporterCancellationCard> {
+  static const _requestTimeout = Duration(seconds: 30);
+
   bool _submitting = false;
   bool _dialogOpen = false;
 
@@ -327,11 +334,13 @@ class _ReporterCancellationCardState extends State<ReporterCancellationCard> {
     final service = context.read<ReportService>();
     setState(() => _submitting = true);
     try {
-      await service.cancelUnverifiedReport(
-        reportId: widget.report.id,
-        reporterUid: widget.user.uid,
-        reason: reasonText.trim(),
-      );
+      await service
+          .cancelUnverifiedReport(
+            reportId: widget.report.id,
+            reporterUid: widget.user.uid,
+            reason: reasonText.trim(),
+          )
+          .timeout(_requestTimeout);
       if (messenger.mounted) {
         messenger.showSnackBar(
           const SnackBar(content: Text('Laporan berhasil dibatalkan.')),
@@ -457,6 +466,8 @@ class ReporterFeedbackCard extends StatefulWidget {
 }
 
 class _ReporterFeedbackCardState extends State<ReporterFeedbackCard> {
+  static const _requestTimeout = Duration(seconds: 30);
+
   final _commentController = TextEditingController();
   late Stream<ReportFeedback?> _feedbackStream;
   int _rating = 0;
@@ -502,12 +513,14 @@ class _ReporterFeedbackCardState extends State<ReporterFeedbackCard> {
 
     setState(() => _submitting = true);
     try {
-      await widget.repository.submitReportFeedback(
-        reportId: widget.report.id,
-        reporterUid: widget.user.uid,
-        rating: _rating,
-        comment: _commentController.text.trim(),
-      );
+      await widget.repository
+          .submitReportFeedback(
+            reportId: widget.report.id,
+            reporterUid: widget.user.uid,
+            rating: _rating,
+            comment: _commentController.text.trim(),
+          )
+          .timeout(_requestTimeout);
       if (messenger.mounted) {
         messenger.showSnackBar(
           const SnackBar(
@@ -532,7 +545,6 @@ class _ReporterFeedbackCardState extends State<ReporterFeedbackCard> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return StreamBuilder<ReportFeedback?>(
       stream: _feedbackStream,
       builder: (context, snapshot) {
@@ -544,7 +556,6 @@ class _ReporterFeedbackCardState extends State<ReporterFeedbackCard> {
             ),
           );
         }
-
         if (snapshot.connectionState == ConnectionState.waiting &&
             !snapshot.hasData) {
           return const Card(
@@ -557,100 +568,137 @@ class _ReporterFeedbackCardState extends State<ReporterFeedbackCard> {
 
         final feedback = snapshot.data;
         if (feedback != null) {
-          return Card(
-            child: Padding(
-              padding: AppSpacing.paddingAllLg,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Terima kasih atas penilaian Anda',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      color: AppColors.ink,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  _FeedbackStars(rating: feedback.rating),
-                  if (feedback.comment.isNotEmpty) ...[
-                    const SizedBox(height: AppSpacing.sm),
-                    Text(feedback.comment, style: theme.textTheme.bodyMedium),
-                  ],
-                ],
-              ),
-            ),
-          );
+          return _SubmittedFeedbackCard(feedback: feedback);
         }
-
-        return Card(
-          child: Padding(
-            padding: AppSpacing.paddingAllLg,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Bagaimana hasil perbaikannya?',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: AppColors.ink,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  'Beri rating untuk layanan fasilitas ini. Penilaian hanya dapat dikirim sekali.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppColors.muted,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                Row(
-                  children: List<Widget>.generate(5, (index) {
-                    final value = index + 1;
-                    return IconButton(
-                      tooltip: '$value bintang',
-                      onPressed: _submitting
-                          ? null
-                          : () => setState(() => _rating = value),
-                      icon: Icon(
-                        value <= _rating
-                            ? Icons.star_rounded
-                            : Icons.star_outline_rounded,
-                        color: AppColors.warning,
-                      ),
-                    );
-                  }),
-                ),
-                TextField(
-                  controller: _commentController,
-                  maxLength: 500,
-                  maxLines: 3,
-                  enabled: !_submitting,
-                  decoration: const InputDecoration(
-                    labelText: 'Komentar (opsional)',
-                    alignLabelWithHint: true,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: _submitting ? null : _submitFeedback,
-                    child: _submitting
-                        ? const SizedBox.square(
-                            dimension: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: AppColors.surface,
-                            ),
-                          )
-                        : const Text('Kirim penilaian'),
-                  ),
-                ),
-              ],
-            ),
-          ),
+        return _FeedbackFormCard(
+          rating: _rating,
+          submitting: _submitting,
+          commentController: _commentController,
+          onRatingChanged: (value) => setState(() => _rating = value),
+          onSubmit: _submitFeedback,
         );
       },
+    );
+  }
+}
+
+class _SubmittedFeedbackCard extends StatelessWidget {
+  const _SubmittedFeedbackCard({required this.feedback});
+
+  final ReportFeedback feedback;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: AppSpacing.paddingAllLg,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Terima kasih atas penilaian Anda',
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: AppColors.ink,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            _FeedbackStars(rating: feedback.rating),
+            if (feedback.comment.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Text(feedback.comment, style: theme.textTheme.bodyMedium),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FeedbackFormCard extends StatelessWidget {
+  const _FeedbackFormCard({
+    required this.rating,
+    required this.submitting,
+    required this.commentController,
+    required this.onRatingChanged,
+    required this.onSubmit,
+  });
+
+  final int rating;
+  final bool submitting;
+  final TextEditingController commentController;
+  final ValueChanged<int> onRatingChanged;
+  final VoidCallback onSubmit;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: AppSpacing.paddingAllLg,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Bagaimana hasil perbaikannya?',
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: AppColors.ink,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'Beri rating untuk layanan fasilitas ini. Penilaian hanya dapat dikirim sekali.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.muted,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Row(
+              children: List<Widget>.generate(5, (index) {
+                final value = index + 1;
+                return IconButton(
+                  tooltip: '$value bintang',
+                  onPressed: submitting ? null : () => onRatingChanged(value),
+                  icon: Icon(
+                    value <= rating
+                        ? Icons.star_rounded
+                        : Icons.star_outline_rounded,
+                    color: AppColors.warning,
+                  ),
+                );
+              }),
+            ),
+            TextField(
+              controller: commentController,
+              maxLength: 500,
+              maxLines: 3,
+              enabled: !submitting,
+              decoration: const InputDecoration(
+                labelText: 'Komentar (opsional)',
+                alignLabelWithHint: true,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: submitting ? null : onSubmit,
+                child: submitting
+                    ? const SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.surface,
+                        ),
+                      )
+                    : const Text('Kirim penilaian'),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -668,7 +716,7 @@ class _FeedbackStars extends StatelessWidget {
         (index) => Icon(
           index < rating ? Icons.star_rounded : Icons.star_outline_rounded,
           color: AppColors.warning,
-          size: 20,
+          size: AppIconSize.md,
         ),
       ),
     );

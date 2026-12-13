@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../models/report_models.dart';
 import '../../../theme/app_colors.dart';
+import '../../../theme/app_icon_size.dart';
 import '../../../theme/app_spacing.dart';
 import '../../../utils/date_formatting.dart';
 import '../../home/widgets/pelapor_active_reports.dart';
@@ -121,7 +122,7 @@ class _TrackingProgressStep extends StatelessWidget {
                   ),
                   child: Icon(
                     isComplete ? Icons.check_rounded : badge.icon,
-                    size: 15,
+                    size: AppIconSize.compact,
                     color: color,
                   ),
                 ),
@@ -300,7 +301,7 @@ class _ReportActivityItem extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 18, color: color),
+        Icon(icon, size: AppIconSize.button, color: color),
         const SizedBox(width: AppSpacing.sm),
         Expanded(
           child: Column(

@@ -251,4 +251,25 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Lanjut buat laporan'), findsOneWidget);
   });
+
+  testWidgets('pemeriksaan QR menggantung berhenti setelah 20 detik', (
+    tester,
+  ) async {
+    repo.pending = Completer<CampusLocation?>();
+    await pumpScreen(tester);
+
+    scanner.emitQr('QR-GDA-201');
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Memeriksa QR…'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 21));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Memeriksa QR…'), findsNothing);
+    expect(
+      find.text('Gagal memeriksa QR. Periksa koneksi internet lalu coba lagi.'),
+      findsOneWidget,
+    );
+  });
 }

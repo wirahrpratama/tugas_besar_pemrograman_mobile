@@ -285,8 +285,11 @@ Future<void> _editLocation(
     builder: (_) => _LocationEditor(location: location),
   );
   if (result == null || !context.mounted) return;
+  const timeout = Duration(seconds: 30);
   try {
-    final duplicate = await repository.getLocationByQr(result.kodeRuangan);
+    final duplicate = await repository
+        .getLocationByQr(result.kodeRuangan)
+        .timeout(timeout);
     if (duplicate != null && duplicate.id != location?.id) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -295,14 +298,16 @@ Future<void> _editLocation(
       return;
     }
     if (location == null) {
-      await repository.createLocation(
-        kodeRuangan: result.kodeRuangan,
-        namaGedung: result.namaGedung,
-        namaRuangan: result.namaRuangan,
-        lantai: result.lantai,
-      );
+      await repository
+          .createLocation(
+            kodeRuangan: result.kodeRuangan,
+            namaGedung: result.namaGedung,
+            namaRuangan: result.namaRuangan,
+            lantai: result.lantai,
+          )
+          .timeout(timeout);
     } else {
-      await repository.updateLocation(result);
+      await repository.updateLocation(result).timeout(timeout);
     }
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -337,15 +342,18 @@ Future<void> _editCategory(
     builder: (_) => _CategoryEditor(category: category),
   );
   if (result == null || !context.mounted) return;
+  const timeout = Duration(seconds: 30);
   try {
     if (category == null) {
-      await repository.createCategory(
-        namaObjek: result.namaObjek,
-        prioritasDefault: result.prioritasDefault,
-        targetSlaJam: result.targetSlaJam,
-      );
+      await repository
+          .createCategory(
+            namaObjek: result.namaObjek,
+            prioritasDefault: result.prioritasDefault,
+            targetSlaJam: result.targetSlaJam,
+          )
+          .timeout(timeout);
     } else {
-      await repository.updateCategory(result);
+      await repository.updateCategory(result).timeout(timeout);
     }
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -516,9 +524,7 @@ class _CategoryEditorState extends State<_CategoryEditor> {
     final rawPriority = (widget.category?.prioritasDefault ?? 'sedang')
         .trim()
         .toLowerCase();
-    _priority = _validPriorities.contains(rawPriority)
-        ? rawPriority
-        : 'sedang';
+    _priority = _validPriorities.contains(rawPriority) ? rawPriority : 'sedang';
   }
 
   @override
@@ -641,6 +647,7 @@ class _StickerDialogState extends State<_StickerDialog> {
   }
 
   Future<void> _sharePng() async {
+    if (_busy) return;
     setState(() => _busy = true);
     try {
       final png = await _renderSticker();
@@ -675,6 +682,7 @@ class _StickerDialogState extends State<_StickerDialog> {
   }
 
   Future<void> _printPdf() async {
+    if (_busy) return;
     setState(() => _busy = true);
     try {
       final png = await _renderSticker();
@@ -705,89 +713,12 @@ class _StickerDialogState extends State<_StickerDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final location = widget.location;
     return AlertDialog(
       title: const Text('Pratinjau stiker QR'),
       content: SingleChildScrollView(
         child: RepaintBoundary(
           key: _stickerKey,
-          child: Container(
-            width: 280,
-            padding: AppSpacing.paddingAllLg,
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(AppRadius.xl),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Image.asset(
-                  'assets/images/Sifasilitas.png',
-                  height: 44,
-                  errorBuilder: (_, _, _) => const Icon(
-                    Icons.home_repair_service,
-                    size: AppIconSize.medium,
-                    color: AppColors.primary,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  'SiFasilitas',
-                  style: theme.textTheme.headlineMedium?.copyWith(
-                    color: AppColors.primaryDark,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  location.namaGedung,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppColors.muted,
-                  ),
-                ),
-                Text(
-                  location.namaRuangan,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: AppColors.ink,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                QrImageView(
-                  data: location.kodeRuangan,
-                  version: QrVersions.auto,
-                  size: 190,
-                  backgroundColor: AppColors.surface,
-                  eyeStyle: const QrEyeStyle(
-                    eyeShape: QrEyeShape.square,
-                    color: AppColors.ink,
-                  ),
-                  dataModuleStyle: const QrDataModuleStyle(
-                    dataModuleShape: QrDataModuleShape.square,
-                    color: AppColors.ink,
-                  ),
-                ),
-                Text(
-                  location.kodeRuangan,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: AppColors.ink,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  'Pindai untuk melaporkan fasilitas',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: AppColors.muted,
-                  ),
-                ),
-              ],
-            ),
-          ),
+          child: _StickerPreviewCard(location: widget.location),
         ),
       ),
       actions: [
@@ -806,6 +737,89 @@ class _StickerDialogState extends State<_StickerDialog> {
           icon: const Icon(Icons.picture_as_pdf_outlined),
         ),
       ],
+    );
+  }
+}
+
+class _StickerPreviewCard extends StatelessWidget {
+  const _StickerPreviewCard({required this.location});
+
+  final CampusLocation location;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      width: 280,
+      padding: AppSpacing.paddingAllLg,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Image.asset(
+            'assets/images/Sifasilitas.png',
+            height: 44,
+            errorBuilder: (_, _, _) => const Icon(
+              Icons.home_repair_service,
+              size: AppIconSize.medium,
+              color: AppColors.primary,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            'SiFasilitas',
+            style: theme.textTheme.headlineMedium?.copyWith(
+              color: AppColors.primaryDark,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            location.namaGedung,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(color: AppColors.muted),
+          ),
+          Text(
+            location.namaRuangan,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.titleMedium?.copyWith(
+              color: AppColors.ink,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          QrImageView(
+            data: location.kodeRuangan,
+            version: QrVersions.auto,
+            size: 190,
+            backgroundColor: AppColors.surface,
+            eyeStyle: const QrEyeStyle(
+              eyeShape: QrEyeShape.square,
+              color: AppColors.ink,
+            ),
+            dataModuleStyle: const QrDataModuleStyle(
+              dataModuleShape: QrDataModuleShape.square,
+              color: AppColors.ink,
+            ),
+          ),
+          Text(
+            location.kodeRuangan,
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: AppColors.ink,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'Pindai untuk melaporkan fasilitas',
+            style: theme.textTheme.labelSmall?.copyWith(color: AppColors.muted),
+          ),
+        ],
+      ),
     );
   }
 }

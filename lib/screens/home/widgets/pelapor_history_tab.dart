@@ -352,7 +352,7 @@ class _HistoryEmptyState extends StatelessWidget {
           children: [
             const Icon(
               Icons.history_rounded,
-              size: 48,
+              size: AppIconSize.xl,
               color: AppColors.primary,
             ),
             const SizedBox(height: AppSpacing.md),

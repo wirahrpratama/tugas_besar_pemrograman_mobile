@@ -222,6 +222,18 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
     }
   }
 
+  void _syncLastRead(List<ReportChatMessage> messages) {
+    if (messages.isEmpty ||
+        messages.last.senderUid == widget.user.uid ||
+        messages.last.id == _lastReadMessageId) {
+      return;
+    }
+    _lastReadMessageId = messages.last.id;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_markChatRead());
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final isAdmin = widget.user.role == UserRole.admin;
@@ -263,196 +275,255 @@ class _ReportChatScreenState extends State<ReportChatScreen> {
               ),
             ),
             Expanded(
-              child: StreamBuilder<List<ReportChatMessage>>(
-                stream: _messages,
-                builder: (context, snapshot) {
-                  if (snapshot.hasError) {
-                    return const Center(
-                      child: Padding(
-                        padding: AppSpacing.paddingAllXl,
-                        child: Text(
-                          'Percakapan gagal dimuat. Periksa koneksi lalu coba lagi.',
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                    );
-                  }
-                  if (snapshot.connectionState == ConnectionState.waiting &&
-                      !snapshot.hasData) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-
-                  final messages =
-                      List<ReportChatMessage>.of(
-                        snapshot.data ?? const <ReportChatMessage>[],
-                      )..sort((a, b) {
-                        final ta = a.createdAt;
-                        final tb = b.createdAt;
-                        if (ta == null && tb == null) return 0;
-                        if (ta == null) return 1;
-                        if (tb == null) return -1;
-                        return ta.compareTo(tb);
-                      });
-                  if (messages.isNotEmpty &&
-                      messages.last.senderUid != widget.user.uid &&
-                      messages.last.id != _lastReadMessageId) {
-                    _lastReadMessageId = messages.last.id;
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted) unawaited(_markChatRead());
-                    });
-                  }
-                  if (messages.isEmpty) {
-                    return Center(
-                      child: Padding(
-                        padding: AppSpacing.paddingAllXl,
-                        child: Text(
-                          'Belum ada pesan. Sampaikan informasi tambahan tentang laporan ini.',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(color: AppColors.muted),
-                        ),
-                      ),
-                    );
-                  }
-
-                  return ListView.builder(
-                    reverse: true,
-                    padding: const EdgeInsets.all(AppSpacing.lg),
-                    itemCount: messages.length,
-                    itemBuilder: (context, index) {
-                      final message = messages[messages.length - 1 - index];
-                      return _ChatMessageBubble(
-                        message: message,
-                        isMine: message.senderUid == widget.user.uid,
-                      );
-                    },
-                  );
-                },
+              child: _ChatMessageList(
+                messagesStream: _messages,
+                currentUid: widget.user.uid,
+                onMarkRead: _syncLastRead,
               ),
             ),
-            SafeArea(
-              top: false,
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  AppSpacing.sm,
-                  AppSpacing.md,
-                  AppSpacing.sm,
-                ),
-                decoration: const BoxDecoration(
-                  color: AppColors.surface,
-                  border: Border(top: BorderSide(color: AppColors.border)),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (_pendingPhoto case final photo?)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                        child: Row(
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(AppRadius.sm),
-                              child: kIsWeb
-                                  ? Image.network(
-                                      photo.path,
-                                      width: 56,
-                                      height: 56,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => Container(
-                                        width: 56,
-                                        height: 56,
-                                        color: AppColors.surfaceVariant,
-                                        alignment: Alignment.center,
-                                        child: const Icon(
-                                          Icons.image_outlined,
-                                          color: AppColors.muted,
-                                        ),
-                                      ),
-                                    )
-                                  : Image(
-                                      image: ResizeImage(
-                                        FileImage(File(photo.path)),
-                                        width: 168,
-                                      ),
-                                      width: 56,
-                                      height: 56,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => Container(
-                                        width: 56,
-                                        height: 56,
-                                        color: AppColors.surfaceVariant,
-                                        alignment: Alignment.center,
-                                        child: const Icon(
-                                          Icons.image_outlined,
-                                          color: AppColors.muted,
-                                        ),
-                                      ),
-                                    ),
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                            const Expanded(child: Text('Foto siap dikirim')),
-                            IconButton(
-                              tooltip: 'Hapus lampiran',
-                              onPressed: _sending
-                                  ? null
-                                  : () => setState(() {
-                                      _pendingPhoto = null;
-                                      _uploadedPhotoRef = null;
-                                    }),
-                              icon: const Icon(Icons.close_rounded),
-                            ),
-                          ],
-                        ),
-                      ),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        IconButton(
-                          tooltip: 'Lampirkan foto',
-                          onPressed: (_sending || _pickingPhoto)
-                              ? null
-                              : _pickPhoto,
-                          icon: const Icon(Icons.attach_file_rounded),
-                        ),
-                        Expanded(
-                          child: TextField(
-                            controller: _messageController,
-                            enabled: !_sending,
-                            minLines: 1,
-                            maxLines: 4,
-                            maxLength: 2000,
-                            textCapitalization: TextCapitalization.sentences,
-                            onSubmitted: (_) => _sendMessage(),
-                            decoration: const InputDecoration(
-                              hintText: 'Tulis pesan...',
-                              counterText: '',
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        IconButton.filled(
-                          tooltip: 'Kirim pesan',
-                          onPressed: _sending ? null : _sendMessage,
-                          icon: _sending
-                              ? const SizedBox.square(
-                                  dimension: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: AppColors.surface,
-                                  ),
-                                )
-                              : const Icon(Icons.send_rounded),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
+            _ChatComposerBar(
+              messageController: _messageController,
+              pendingPhoto: _pendingPhoto,
+              sending: _sending,
+              pickingPhoto: _pickingPhoto,
+              onRemovePhoto: () => setState(() {
+                _pendingPhoto = null;
+                _uploadedPhotoRef = null;
+              }),
+              onPickPhoto: _pickPhoto,
+              onSendMessage: _sendMessage,
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ChatMessageList extends StatelessWidget {
+  const _ChatMessageList({
+    required this.messagesStream,
+    required this.currentUid,
+    required this.onMarkRead,
+  });
+
+  final Stream<List<ReportChatMessage>>? messagesStream;
+  final String currentUid;
+  final ValueChanged<List<ReportChatMessage>> onMarkRead;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<ReportChatMessage>>(
+      stream: messagesStream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Center(
+            child: Padding(
+              padding: AppSpacing.paddingAllXl,
+              child: Text(
+                'Percakapan gagal dimuat. Periksa koneksi lalu coba lagi.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          );
+        }
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        final messages =
+            List<ReportChatMessage>.of(
+              snapshot.data ?? const <ReportChatMessage>[],
+            )..sort((a, b) {
+              final ta = a.createdAt;
+              final tb = b.createdAt;
+              if (ta == null && tb == null) return 0;
+              if (ta == null) return 1;
+              if (tb == null) return -1;
+              return ta.compareTo(tb);
+            });
+        onMarkRead(messages);
+        if (messages.isEmpty) {
+          return Center(
+            child: Padding(
+              padding: AppSpacing.paddingAllXl,
+              child: Text(
+                'Belum ada pesan. Sampaikan informasi tambahan tentang laporan ini.',
+                textAlign: TextAlign.center,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(color: AppColors.muted),
+              ),
+            ),
+          );
+        }
+
+        return ListView.builder(
+          reverse: true,
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          itemCount: messages.length,
+          itemBuilder: (context, index) {
+            final message = messages[messages.length - 1 - index];
+            return _ChatMessageBubble(
+              message: message,
+              isMine: message.senderUid == currentUid,
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _ChatComposerBar extends StatelessWidget {
+  const _ChatComposerBar({
+    required this.messageController,
+    required this.pendingPhoto,
+    required this.sending,
+    required this.pickingPhoto,
+    required this.onRemovePhoto,
+    required this.onPickPhoto,
+    required this.onSendMessage,
+  });
+
+  final TextEditingController messageController;
+  final XFile? pendingPhoto;
+  final bool sending;
+  final bool pickingPhoto;
+  final VoidCallback onRemovePhoto;
+  final VoidCallback onPickPhoto;
+  final VoidCallback onSendMessage;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          AppSpacing.sm,
+          AppSpacing.md,
+          AppSpacing.sm,
+        ),
+        decoration: const BoxDecoration(
+          color: AppColors.surface,
+          border: Border(top: BorderSide(color: AppColors.border)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (pendingPhoto case final photo?)
+              _PendingPhotoRow(
+                photo: photo,
+                sending: sending,
+                onRemove: onRemovePhoto,
+              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                IconButton(
+                  tooltip: 'Lampirkan foto',
+                  onPressed: (sending || pickingPhoto) ? null : onPickPhoto,
+                  icon: const Icon(Icons.attach_file_rounded),
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: messageController,
+                    enabled: !sending,
+                    minLines: 1,
+                    maxLines: 4,
+                    maxLength: 2000,
+                    textCapitalization: TextCapitalization.sentences,
+                    onSubmitted: (_) => onSendMessage(),
+                    decoration: const InputDecoration(
+                      hintText: 'Tulis pesan...',
+                      counterText: '',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                IconButton.filled(
+                  tooltip: 'Kirim pesan',
+                  onPressed: sending ? null : onSendMessage,
+                  icon: sending
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppColors.surface,
+                          ),
+                        )
+                      : const Icon(Icons.send_rounded),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PendingPhotoRow extends StatelessWidget {
+  const _PendingPhotoRow({
+    required this.photo,
+    required this.sending,
+    required this.onRemove,
+  });
+
+  final XFile photo;
+  final bool sending;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+            child: kIsWeb
+                ? Image.network(
+                    photo.path,
+                    width: 56,
+                    height: 56,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const _PendingPhotoErrorBox(),
+                  )
+                : Image(
+                    image: ResizeImage(FileImage(File(photo.path)), width: 168),
+                    width: 56,
+                    height: 56,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const _PendingPhotoErrorBox(),
+                  ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          const Expanded(child: Text('Foto siap dikirim')),
+          IconButton(
+            tooltip: 'Hapus lampiran',
+            onPressed: sending ? null : onRemove,
+            icon: const Icon(Icons.close_rounded),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PendingPhotoErrorBox extends StatelessWidget {
+  const _PendingPhotoErrorBox();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 56,
+      height: 56,
+      color: AppColors.surfaceVariant,
+      alignment: Alignment.center,
+      child: const Icon(Icons.image_outlined, color: AppColors.muted),
     );
   }
 }

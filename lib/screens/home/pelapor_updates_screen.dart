@@ -41,6 +41,10 @@ class _PelaporUpdatesScreenState extends State<PelaporUpdatesScreen> {
     _syncStream();
   }
 
+  void _retryStream() {
+    setState(() => _syncStream(force: true));
+  }
+
   @override
   void didUpdateWidget(covariant PelaporUpdatesScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -70,10 +74,11 @@ class _PelaporUpdatesScreenState extends State<PelaporUpdatesScreen> {
                 stream: _reportsStream,
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
-                    return const _UpdatesState(
+                    return _UpdatesState(
                       icon: Icons.cloud_off_outlined,
                       message:
                           'Pembaruan gagal dimuat. Periksa koneksi lalu coba lagi.',
+                      onRetry: _retryStream,
                     );
                   }
                   if (snapshot.connectionState == ConnectionState.waiting &&
@@ -169,11 +174,6 @@ class _UpdateCardState extends State<_UpdateCard> {
   Widget build(BuildContext context) {
     final report = widget.report;
     final user = widget.user;
-    final theme = Theme.of(context);
-    final status = ReportStatusBadgeStyle.fromStatus(report.status);
-    final ticketNumber = report.ticketNumber.isEmpty
-        ? report.id
-        : report.ticketNumber;
 
     return Card(
       child: Padding(
@@ -181,160 +181,14 @@ class _UpdateCardState extends State<_UpdateCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    report.namaObjek.isEmpty
-                        ? 'Laporan Fasilitas'
-                        : report.namaObjek,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: AppColors.ink,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
-                    vertical: AppSpacing.xs,
-                  ),
-                  decoration: BoxDecoration(
-                    color: status.bgColor,
-                    borderRadius: BorderRadius.circular(AppRadius.lg),
-                  ),
-                  child: Text(
-                    status.label,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: status.color,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              '#$ticketNumber · ${report.namaRuangan}, ${report.namaGedung}',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: AppColors.muted,
-              ),
-            ),
-            if ((report.updatedAt ?? report.createdAt) case final updatedAt?)
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpacing.xs),
-                child: Text(
-                  'Diperbarui ${formatDateTimeShort(updatedAt)}',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: AppColors.muted,
-                  ),
-                ),
-              ),
+            _UpdateCardHeader(report: report),
             const SizedBox(height: AppSpacing.sm),
-            StreamBuilder<ReportLog?>(
-              stream: _latestLogStream,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return Text(
-                    'Aktivitas terakhir gagal dimuat.',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: AppColors.danger,
-                    ),
-                  );
-                }
-                final log = snapshot.data;
-                if (log == null) return const SizedBox.shrink();
-                final activityStatus = ReportStatusBadgeStyle.fromStatus(
-                  log.statusBaru,
-                );
-                return Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(AppSpacing.sm),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceVariant,
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            activityStatus.icon,
-                            size: AppIconSize.sm,
-                            color: activityStatus.color,
-                          ),
-                          const SizedBox(width: AppSpacing.xs),
-                          Expanded(
-                            child: Text(
-                              'Aktivitas: ${activityStatus.label} · ${log.actorRole.name}',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: activityStatus.color,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (log.catatan.trim().isNotEmpty) ...[
-                        const SizedBox(height: AppSpacing.xs),
-                        Text(
-                          log.catatan,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: AppColors.ink,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                );
-              },
-            ),
+            _UpdateLatestLogBox(latestLogStream: _latestLogStream),
             const SizedBox(height: AppSpacing.sm),
-            StreamBuilder<int>(
-              stream: _unreadStream,
-              initialData: 0,
-              builder: (context, snapshot) {
-                final unreadCount = snapshot.data ?? 0;
-                return Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => ReportTrackingScreen(
-                              report: report,
-                              user: user,
-                            ),
-                          ),
-                        ),
-                        icon: const Icon(Icons.track_changes_rounded),
-                        label: const Text('Lihat tracking'),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                ReportChatScreen(report: report, user: user),
-                          ),
-                        ),
-                        icon: const Icon(Icons.chat_bubble_outline_rounded),
-                        label: Text(
-                          unreadCount > 0
-                              ? 'Chat · $unreadCount baru'
-                              : 'Chat Admin',
-                        ),
-                      ),
-                    ),
-                  ],
-                );
-              },
+            _UpdateCardActions(
+              report: report,
+              user: user,
+              unreadStream: _unreadStream,
             ),
           ],
         ),
@@ -343,11 +197,211 @@ class _UpdateCardState extends State<_UpdateCard> {
   }
 }
 
+class _UpdateCardHeader extends StatelessWidget {
+  const _UpdateCardHeader({required this.report});
+
+  final Report report;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final status = ReportStatusBadgeStyle.fromStatus(report.status);
+    final ticketNumber = report.ticketNumber.isEmpty
+        ? report.id
+        : report.ticketNumber;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                report.namaObjek.isEmpty
+                    ? 'Laporan Fasilitas'
+                    : report.namaObjek,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: AppColors.ink,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.xs,
+              ),
+              decoration: BoxDecoration(
+                color: status.bgColor,
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+              ),
+              child: Text(
+                status.label,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: status.color,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          '#$ticketNumber · ${report.namaRuangan}, ${report.namaGedung}',
+          style: theme.textTheme.bodySmall?.copyWith(color: AppColors.muted),
+        ),
+        if ((report.updatedAt ?? report.createdAt) case final updatedAt?)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.xs),
+            child: Text(
+              'Diperbarui ${formatDateTimeShort(updatedAt)}',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: AppColors.muted,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _UpdateLatestLogBox extends StatelessWidget {
+  const _UpdateLatestLogBox({required this.latestLogStream});
+
+  final Stream<ReportLog?> latestLogStream;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return StreamBuilder<ReportLog?>(
+      stream: latestLogStream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Text(
+            'Aktivitas terakhir gagal dimuat.',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: AppColors.danger,
+            ),
+          );
+        }
+        final log = snapshot.data;
+        if (log == null) return const SizedBox.shrink();
+        final activityStatus = ReportStatusBadgeStyle.fromStatus(
+          log.statusBaru,
+        );
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(AppSpacing.sm),
+          decoration: BoxDecoration(
+            color: AppColors.surfaceVariant,
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    activityStatus.icon,
+                    size: AppIconSize.sm,
+                    color: activityStatus.color,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: Text(
+                      'Aktivitas: ${activityStatus.label} · ${log.actorRole.name}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: activityStatus.color,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (log.catatan.trim().isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  log.catatan,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppColors.ink,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _UpdateCardActions extends StatelessWidget {
+  const _UpdateCardActions({
+    required this.report,
+    required this.user,
+    required this.unreadStream,
+  });
+
+  final Report report;
+  final AppUser user;
+  final Stream<int> unreadStream;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<int>(
+      stream: unreadStream,
+      initialData: 0,
+      builder: (context, snapshot) {
+        final unreadCount = snapshot.data ?? 0;
+        return Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        ReportTrackingScreen(report: report, user: user),
+                  ),
+                ),
+                icon: const Icon(Icons.track_changes_rounded),
+                label: const Text('Lihat tracking'),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        ReportChatScreen(report: report, user: user),
+                  ),
+                ),
+                icon: const Icon(Icons.chat_bubble_outline_rounded),
+                label: Text(
+                  unreadCount > 0 ? 'Chat · $unreadCount baru' : 'Chat Admin',
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
 class _UpdatesState extends StatelessWidget {
-  const _UpdatesState({required this.icon, required this.message});
+  const _UpdatesState({
+    required this.icon,
+    required this.message,
+    this.onRetry,
+  });
 
   final IconData icon;
   final String message;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -357,7 +411,7 @@ class _UpdatesState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 44, color: AppColors.primary),
+            Icon(icon, size: AppIconSize.medium, color: AppColors.primary),
             const SizedBox(height: AppSpacing.md),
             Text(
               message,
@@ -366,6 +420,14 @@ class _UpdatesState extends StatelessWidget {
                 context,
               ).textTheme.bodyMedium?.copyWith(color: AppColors.muted),
             ),
+            if (onRetry != null) ...[
+              const SizedBox(height: AppSpacing.lg),
+              OutlinedButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh_rounded, size: AppIconSize.md),
+                label: const Text('Coba lagi'),
+              ),
+            ],
           ],
         ),
       ),

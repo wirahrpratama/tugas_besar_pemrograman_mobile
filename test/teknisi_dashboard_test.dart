@@ -194,6 +194,36 @@ void main() {
       expect(find.text('Tiket berhasil diselesaikan.'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'teknisi dashboard tombol Coba lagi memulihkan daftar tugas setelah error',
+    (tester) async {
+      final repository = _FakeReportRepository([
+        _report('TKT-TEK-RETRY', ReportStatus.assigned),
+      ])..reportsError = Exception('network error');
+
+      await tester.pumpWidget(
+        Provider<ReportRepository>.value(
+          value: repository,
+          child: const MaterialApp(home: TeknisiDashboard(user: _technician)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Tugas gagal dimuat'), findsOneWidget);
+      expect(find.text('Coba lagi'), findsOneWidget);
+      expect(repository.watchCalls, 1);
+
+      repository.reportsError = null;
+      await tester.ensureVisible(find.text('Coba lagi'));
+      await tester.tap(find.text('Coba lagi'));
+      await tester.pumpAndSettle();
+
+      expect(repository.watchCalls, 2);
+      expect(find.text('Tugas gagal dimuat'), findsNothing);
+      expect(find.text('TKT-TEK-RETRY'), findsOneWidget);
+    },
+  );
 }
 
 const _technician = AppUser(
@@ -333,10 +363,15 @@ class _FakeReportRepository implements ReportRepository {
   _FakeReportRepository(this.reports);
 
   final List<Report> reports;
+  Object? reportsError;
+  int watchCalls = 0;
 
   @override
-  Stream<List<Report>> watchReportsForTeknisi(String uid) =>
-      Stream.value(reports);
+  Stream<List<Report>> watchReportsForTeknisi(String uid) {
+    watchCalls++;
+    if (reportsError != null) return Stream.error(reportsError!);
+    return Stream.value(reports);
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

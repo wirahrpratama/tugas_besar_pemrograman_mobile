@@ -11,7 +11,9 @@ class Validators {
   static const nipLength = 18;
   static const minPasswordLength = 8;
 
-  static final _emailPattern = RegExp(r'^[^@\s]+@([^@\s]+\.[^@\s]+)$');
+  static final _emailPattern = RegExp(
+    r'^[^@\s]+@((?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,})$',
+  );
   static final _digitsOnly = RegExp(r'^\d+$');
   static final _hasLetter = RegExp(r'[A-Za-z]');
   static final _hasDigit = RegExp(r'\d');
@@ -56,10 +58,10 @@ class Validators {
       requireCampusEmail ? emailKampus(value) : email(value);
 
   static String identityLabel(String subRole) =>
-      subRole == 'mahasiswa' ? 'NIM' : 'NIP';
+      subRole.trim().toLowerCase() == 'mahasiswa' ? 'NIM' : 'NIP';
 
   static int identityLength(String subRole) =>
-      subRole == 'mahasiswa' ? nimLength : nipLength;
+      subRole.trim().toLowerCase() == 'mahasiswa' ? nimLength : nipLength;
 
   /// NIM untuk mahasiswa, NIP untuk dosen/staf.
   static String? identityNumber(String? value, String subRole) {

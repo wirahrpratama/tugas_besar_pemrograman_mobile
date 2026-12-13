@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../models/report_models.dart';
 import '../../../theme/app_colors.dart';
+import '../../../theme/app_icon_size.dart';
 import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
 import '../../../widgets/report_photo.dart';
@@ -32,7 +33,7 @@ class ProfileStatusState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 48, color: iconColor),
+            Icon(icon, size: AppIconSize.xl, color: iconColor),
             const SizedBox(height: AppSpacing.md),
             Text(
               title,
@@ -53,7 +54,7 @@ class ProfileStatusState extends StatelessWidget {
             const SizedBox(height: AppSpacing.lg),
             OutlinedButton.icon(
               onPressed: onLogout,
-              icon: const Icon(Icons.logout_rounded, size: 18),
+              icon: const Icon(Icons.logout_rounded, size: AppIconSize.button),
               label: const Text('Keluar dari Akun'),
             ),
           ],
@@ -83,7 +84,7 @@ class ProfileMetricColumn extends StatelessWidget {
     final theme = Theme.of(context);
     return Column(
       children: [
-        Icon(icon, size: 22, color: iconColor),
+        Icon(icon, size: AppIconSize.small, color: iconColor),
         const SizedBox(height: AppSpacing.xs),
         Text(
           nilai,
@@ -139,7 +140,7 @@ class ProfileInfoRow extends StatelessWidget {
               color: AppColors.primaryContainer.withValues(alpha: 0.5),
               borderRadius: BorderRadius.circular(AppRadius.md),
             ),
-            child: Icon(icon, size: 20, color: AppColors.primary),
+            child: Icon(icon, size: AppIconSize.md, color: AppColors.primary),
           ),
           const SizedBox(width: AppSpacing.md),
           Expanded(
@@ -204,7 +205,7 @@ class ProfileNavRow extends StatelessWidget {
                 color: AppColors.surfaceVariant,
                 borderRadius: BorderRadius.circular(AppRadius.md),
               ),
-              child: Icon(icon, size: 20, color: AppColors.primary),
+              child: Icon(icon, size: AppIconSize.md, color: AppColors.primary),
             ),
             const SizedBox(width: AppSpacing.md),
             Expanded(
@@ -218,7 +219,7 @@ class ProfileNavRow extends StatelessWidget {
             ),
             const Icon(
               Icons.chevron_right_rounded,
-              size: 20,
+              size: AppIconSize.md,
               color: AppColors.muted,
             ),
           ],
@@ -345,7 +346,7 @@ class PendingEmailNotice extends StatelessWidget {
         children: [
           const Icon(
             Icons.mark_email_unread_outlined,
-            size: 18,
+            size: AppIconSize.button,
             color: AppColors.warningOnContainer,
           ),
           const SizedBox(width: AppSpacing.sm),

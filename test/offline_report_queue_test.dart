@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -472,6 +473,38 @@ void main() {
       expect(res.remaining, 0);
       expect(reportService.submitCalls, 1);
       expect(await queue.loadQueue(user.uid), isEmpty);
+    },
+  );
+
+  test(
+    'loadQueue melewati item korup tanpa menghapus item valid lain di antrean',
+    () async {
+      const queue = OfflineReportQueue();
+      final validItem = QueuedReport(
+        id: 'q-valid',
+        location: location,
+        category: category,
+        deskripsi: 'Proyektor mati total sejak pagi',
+        fotoPath: tempPhoto.path,
+        createdAt: DateTime(2026, 12, 8),
+      );
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        'offline_report_queue_${user.uid}',
+        jsonEncode([
+          {
+            'id': 'q-corrupt',
+            'location': 'bukan-map',
+            'category': category.toMap(),
+            'deskripsi': 'Korup',
+            'foto_path': tempPhoto.path,
+          },
+          validItem.toJson(),
+        ]),
+      );
+
+      final loaded = await queue.loadQueue(user.uid);
+      expect(loaded.map((e) => e.id).toList(), ['q-valid']);
     },
   );
 }

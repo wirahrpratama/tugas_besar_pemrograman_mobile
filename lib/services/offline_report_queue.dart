@@ -65,8 +65,13 @@ class QueuedReport {
   };
 
   factory QueuedReport.fromJson(Map<String, dynamic> json) {
-    final locMap = Map<String, dynamic>.from(json['location'] as Map);
-    final catMap = Map<String, dynamic>.from(json['category'] as Map);
+    final rawLoc = json['location'];
+    final rawCat = json['category'];
+    if (rawLoc is! Map || rawCat is! Map) {
+      throw const FormatException('Data lokasi/kategori antrean tidak valid.');
+    }
+    final locMap = Map<String, dynamic>.from(rawLoc);
+    final catMap = Map<String, dynamic>.from(rawCat);
     return QueuedReport(
       id: (json['id'] ?? '').toString(),
       location: CampusLocation.fromMap((locMap['id'] ?? '').toString(), locMap),
@@ -129,12 +134,21 @@ class OfflineReportQueue {
     final raw = prefs.getString(_key(uid));
     if (raw == null || raw.isEmpty) return const <QueuedReport>[];
     try {
-      final list = jsonDecode(raw) as List<dynamic>;
-      return list
-          .whereType<Map>()
-          .map((e) => QueuedReport.fromJson(Map<String, dynamic>.from(e)))
-          .where((item) => item.id.isNotEmpty)
-          .toList();
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const <QueuedReport>[];
+      final items = <QueuedReport>[];
+      for (final entry in decoded) {
+        if (entry is! Map) continue;
+        try {
+          final item = QueuedReport.fromJson(Map<String, dynamic>.from(entry));
+          if (item.id.isNotEmpty) {
+            items.add(item);
+          }
+        } catch (_) {
+          // Lewati item korup tanpa menghapus item valid lain di antrean.
+        }
+      }
+      return items;
     } catch (_) {
       return const <QueuedReport>[];
     }
@@ -152,23 +166,24 @@ class OfflineReportQueue {
     );
   }
 
-  Future<void> enqueue(String uid, QueuedReport item) => _withStorageLock(uid, () async {
-    final current = await loadQueue(uid);
-    final updated = <QueuedReport>[];
-    var replaced = false;
-    for (final existing in current) {
-      if (existing.id == item.id) {
-        if (!replaced) {
-          updated.add(item);
-          replaced = true;
+  Future<void> enqueue(String uid, QueuedReport item) =>
+      _withStorageLock(uid, () async {
+        final current = await loadQueue(uid);
+        final updated = <QueuedReport>[];
+        var replaced = false;
+        for (final existing in current) {
+          if (existing.id == item.id) {
+            if (!replaced) {
+              updated.add(item);
+              replaced = true;
+            }
+          } else {
+            updated.add(existing);
+          }
         }
-      } else {
-        updated.add(existing);
-      }
-    }
-    if (!replaced) updated.add(item);
-    await _saveQueue(uid, updated);
-  });
+        if (!replaced) updated.add(item);
+        await _saveQueue(uid, updated);
+      });
 
   Future<void> remove(String uid, String id) => _removeItem(uid, id);
 
@@ -333,7 +348,10 @@ class OfflineReportQueue {
           fallback: 'Gagal mengirim laporan dari antrean.',
         );
         lastError = friendly;
-        await _updateItem(reporter.uid, activeItem.copyWith(lastError: friendly));
+        await _updateItem(
+          reporter.uid,
+          activeItem.copyWith(lastError: friendly),
+        );
 
         if (!_isPermanentError(error)) {
           // Gangguan sementara (offline/timeout): hentikan sisa batch untuk retry nanti.

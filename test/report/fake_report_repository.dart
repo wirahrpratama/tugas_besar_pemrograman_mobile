@@ -58,6 +58,7 @@ class FakeReportRepository implements ReportRepository {
   /// Master kategori yang dipancarkan `watchCategories`.
   List<FacilityCategory> categories = const [];
   Report? activeTicket;
+  Object? activeReportError;
 
   /// Bila diisi, `watchCategories` mengembalikan stream ini (loading/error).
   Stream<List<FacilityCategory>>? categoriesStream;
@@ -73,6 +74,8 @@ class FakeReportRepository implements ReportRepository {
 
   @override
   Future<Report?> getActiveReport(String locationId, String categoryId) async {
+    final err = activeReportError;
+    if (err != null) throw err;
     final report = activeTicket;
     return report != null &&
             report.locationId == locationId &&

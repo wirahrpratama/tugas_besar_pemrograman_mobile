@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../theme/app_colors.dart';
+import '../../theme/app_icon_size.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/report_photo.dart';
@@ -86,7 +87,7 @@ class ExpandableReportPhoto extends StatelessWidget {
                         children: [
                           const Icon(
                             Icons.zoom_in_rounded,
-                            size: 14,
+                            size: AppIconSize.compact,
                             color: AppColors.surface,
                           ),
                           const SizedBox(width: AppSpacing.xs),
@@ -182,7 +183,6 @@ class _TrackingPhotoPreviewDialogState
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final canZoomOut = _currentScale > _minScale + 0.01;
     final canZoomIn = _currentScale < _maxScale - 0.01;
 
@@ -196,122 +196,183 @@ class _TrackingPhotoPreviewDialogState
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              AppSpacing.sm,
-              AppSpacing.xs,
-              AppSpacing.sm,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    widget.title,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: AppColors.ink,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Tutup pratinjau',
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ],
+          _PreviewHeaderBar(title: widget.title),
+          const Divider(height: 1),
+          _PreviewInteractiveViewport(
+            photoRef: widget.ref,
+            controller: _transformationController,
+            onLayout: (size) => _viewportSize = size,
+            onDoubleTap: (viewportSize) => _setScale(
+              _currentScale > 1.05 ? _minScale : _doubleTapScale,
+              viewportSize: viewportSize,
             ),
           ),
           const Divider(height: 1),
-          ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height * 0.6,
+          _PreviewZoomToolbar(
+            scalePercent: (_currentScale * 100).round(),
+            canZoomOut: canZoomOut,
+            canZoomIn: canZoomIn,
+            onZoomOut: () => _setScale(
+              _currentScale - _scaleStep,
+              viewportSize: _viewportSize,
             ),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final viewportWidth = constraints.maxWidth;
-                final viewportHeight = constraints.hasBoundedHeight
-                    ? math.min(constraints.maxHeight, 360.0)
-                    : 360.0;
-                final viewportSize = Size(viewportWidth, viewportHeight);
-                _viewportSize = viewportSize;
+            onZoomIn: () => _setScale(
+              _currentScale + _scaleStep,
+              viewportSize: _viewportSize,
+            ),
+            onReset: () => _setScale(_minScale),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
-                return ClipRect(
-                  child: ColoredBox(
-                    color: AppColors.surfaceVariant,
-                    child: GestureDetector(
-                      onDoubleTap: () => _setScale(
-                        _currentScale > 1.05 ? _minScale : _doubleTapScale,
-                        viewportSize: viewportSize,
-                      ),
-                      child: InteractiveViewer(
-                        transformationController: _transformationController,
-                        minScale: _minScale,
-                        maxScale: _maxScale,
-                        panEnabled: true,
-                        scaleEnabled: true,
-                        clipBehavior: Clip.hardEdge,
-                        child: ReportPhoto(
-                          ref: widget.ref,
-                          fit: BoxFit.contain,
-                          width: double.infinity,
-                          height: viewportHeight,
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
+class _PreviewHeaderBar extends StatelessWidget {
+  const _PreviewHeaderBar({required this.title});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.sm,
+        AppSpacing.xs,
+        AppSpacing.sm,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: AppColors.ink,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
-          const Divider(height: 1),
+          IconButton(
+            tooltip: 'Tutup pratinjau',
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(Icons.close_rounded),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PreviewInteractiveViewport extends StatelessWidget {
+  const _PreviewInteractiveViewport({
+    required this.photoRef,
+    required this.controller,
+    required this.onLayout,
+    required this.onDoubleTap,
+  });
+
+  final String photoRef;
+  final TransformationController controller;
+  final ValueChanged<Size> onLayout;
+  final ValueChanged<Size> onDoubleTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.6,
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final viewportWidth = constraints.maxWidth;
+          final viewportHeight = constraints.hasBoundedHeight
+              ? math.min(constraints.maxHeight, 360.0)
+              : 360.0;
+          final viewportSize = Size(viewportWidth, viewportHeight);
+          onLayout(viewportSize);
+
+          return ClipRect(
+            child: ColoredBox(
+              color: AppColors.surfaceVariant,
+              child: GestureDetector(
+                onDoubleTap: () => onDoubleTap(viewportSize),
+                child: InteractiveViewer(
+                  transformationController: controller,
+                  minScale: _TrackingPhotoPreviewDialogState._minScale,
+                  maxScale: _TrackingPhotoPreviewDialogState._maxScale,
+                  panEnabled: true,
+                  scaleEnabled: true,
+                  clipBehavior: Clip.hardEdge,
+                  child: ReportPhoto(
+                    ref: photoRef,
+                    fit: BoxFit.contain,
+                    width: double.infinity,
+                    height: viewportHeight,
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _PreviewZoomToolbar extends StatelessWidget {
+  const _PreviewZoomToolbar({
+    required this.scalePercent,
+    required this.canZoomOut,
+    required this.canZoomIn,
+    required this.onZoomOut,
+    required this.onZoomIn,
+    required this.onReset,
+  });
+
+  final int scalePercent;
+  final bool canZoomOut;
+  final bool canZoomIn;
+  final VoidCallback onZoomOut;
+  final VoidCallback onZoomIn;
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.xs,
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          IconButton(
+            tooltip: 'Perkecil',
+            onPressed: canZoomOut ? onZoomOut : null,
+            icon: const Icon(Icons.zoom_out_rounded),
+          ),
           Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.md,
-              vertical: AppSpacing.xs,
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+            child: Text(
+              '$scalePercent%',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: AppColors.ink,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                IconButton(
-                  tooltip: 'Perkecil',
-                  onPressed: canZoomOut
-                      ? () => _setScale(
-                          _currentScale - _scaleStep,
-                          viewportSize: _viewportSize,
-                        )
-                      : null,
-                  icon: const Icon(Icons.zoom_out_rounded),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
-                  ),
-                  child: Text(
-                    '${(_currentScale * 100).round()}%',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: AppColors.ink,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Perbesar',
-                  onPressed: canZoomIn
-                      ? () => _setScale(
-                          _currentScale + _scaleStep,
-                          viewportSize: _viewportSize,
-                        )
-                      : null,
-                  icon: const Icon(Icons.zoom_in_rounded),
-                ),
-                IconButton(
-                  tooltip: 'Reset zoom',
-                  onPressed: canZoomOut ? () => _setScale(_minScale) : null,
-                  icon: const Icon(Icons.restart_alt_rounded),
-                ),
-              ],
-            ),
+          ),
+          IconButton(
+            tooltip: 'Perbesar',
+            onPressed: canZoomIn ? onZoomIn : null,
+            icon: const Icon(Icons.zoom_in_rounded),
+          ),
+          IconButton(
+            tooltip: 'Reset zoom',
+            onPressed: canZoomOut ? onReset : null,
+            icon: const Icon(Icons.restart_alt_rounded),
           ),
         ],
       ),

@@ -6,7 +6,9 @@ import 'package:provider/provider.dart';
 
 import '../models/report_models.dart';
 import '../services/auth_service.dart';
+import '../theme/app_icon_size.dart';
 import '../theme/app_spacing.dart';
+import '../utils/error_messages.dart';
 import '../widgets/app_button.dart';
 import 'auth/login_screen.dart';
 import 'auth/verify_email_screen.dart';
@@ -31,6 +33,23 @@ class _AuthGateState extends State<AuthGate> {
   Stream<AppUser?>? _profileStream;
   Timer? _registrationGraceTimer;
   bool _inRegistrationGrace = false;
+  String? _lastSignedInUid;
+  UserRole? _lastRoutedRole;
+  bool _popScheduled = false;
+
+  void _schedulePopToRoot() {
+    if (_popScheduled) return;
+    _popScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _popScheduled = false;
+      if (!mounted) return;
+      final ownRoute = ModalRoute.of(context);
+      final navigator = Navigator.maybeOf(context);
+      if (ownRoute != null && !ownRoute.isCurrent && navigator != null) {
+        navigator.popUntil((route) => identical(route, ownRoute));
+      }
+    });
+  }
 
   @override
   void didChangeDependencies() {
@@ -43,9 +62,7 @@ class _AuthGateState extends State<AuthGate> {
       );
       _auth = nextAuth;
       _auth!.registering.addListener(_onRegisteringChanged);
-      _auth!.refreshingVerification.addListener(
-        _onVerificationRefreshChanged,
-      );
+      _auth!.refreshingVerification.addListener(_onVerificationRefreshChanged);
       _authStream = _auth!.userChanges();
       _trackedUid = null;
       _profileStream = null;
@@ -79,9 +96,7 @@ class _AuthGateState extends State<AuthGate> {
   void dispose() {
     _registrationGraceTimer?.cancel();
     _auth?.registering.removeListener(_onRegisteringChanged);
-    _auth?.refreshingVerification.removeListener(
-      _onVerificationRefreshChanged,
-    );
+    _auth?.refreshingVerification.removeListener(_onVerificationRefreshChanged);
     super.dispose();
   }
 
@@ -105,6 +120,11 @@ class _AuthGateState extends State<AuthGate> {
         if (user == null) {
           _trackedUid = null;
           _profileStream = null;
+          if (_lastSignedInUid != null) {
+            _lastSignedInUid = null;
+            _lastRoutedRole = null;
+            _schedulePopToRoot();
+          }
           return const LoginScreen();
         }
 
@@ -126,11 +146,28 @@ class _AuthGateState extends State<AuthGate> {
               if ((_auth?.isRegistering ?? false) || _inRegistrationGrace) {
                 return const _LoadingScreen();
               }
+              if (_lastRoutedRole != null ||
+                  (_lastSignedInUid != null && _lastSignedInUid != user.uid)) {
+                _lastRoutedRole = null;
+                _schedulePopToRoot();
+              }
+              _lastSignedInUid = user.uid;
               return const _ProfileProblemScreen(
                 message:
                     'Profil akun tidak ditemukan. Hubungi admin fasilitas.',
               );
             }
+            final switchedUser =
+                _lastSignedInUid != null && _lastSignedInUid != user.uid;
+            final switchedRole =
+                _lastSignedInUid == user.uid &&
+                _lastRoutedRole != null &&
+                _lastRoutedRole != profile.role;
+            if (switchedUser || switchedRole) {
+              _schedulePopToRoot();
+            }
+            _lastSignedInUid = user.uid;
+            _lastRoutedRole = profile.role;
             if (profile.role == UserRole.pelapor &&
                 (!user.emailVerified ||
                     (_auth?.isRefreshingVerification ?? false))) {
@@ -160,10 +197,42 @@ class _LoadingScreen extends StatelessWidget {
   }
 }
 
-class _ProfileProblemScreen extends StatelessWidget {
+class _ProfileProblemScreen extends StatefulWidget {
   const _ProfileProblemScreen({required this.message});
 
   final String message;
+
+  @override
+  State<_ProfileProblemScreen> createState() => _ProfileProblemScreenState();
+}
+
+class _ProfileProblemScreenState extends State<_ProfileProblemScreen> {
+  bool _signingOut = false;
+
+  Future<void> _signOut() async {
+    if (_signingOut) return;
+    final auth = context.read<AuthService>();
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _signingOut = true);
+    try {
+      await auth.signOut().timeout(const Duration(seconds: 30));
+    } catch (error) {
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              friendlyErrorMessage(
+                error,
+                fallback: 'Gagal keluar dari akun. Coba lagi.',
+              ),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _signingOut = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -175,14 +244,14 @@ class _ProfileProblemScreen extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.error_outline, size: 64),
+                const Icon(Icons.error_outline, size: AppIconSize.xxl),
                 const SizedBox(height: AppSpacing.lg),
-                Text(message, textAlign: TextAlign.center),
+                Text(widget.message, textAlign: TextAlign.center),
                 const SizedBox(height: AppSpacing.xl),
                 AppButton(
-                  label: 'Keluar',
+                  label: _signingOut ? 'Keluar…' : 'Keluar',
                   variant: AppButtonVariant.outline,
-                  onPressed: () => context.read<AuthService>().signOut(),
+                  onPressed: _signingOut ? null : _signOut,
                 ),
               ],
             ),

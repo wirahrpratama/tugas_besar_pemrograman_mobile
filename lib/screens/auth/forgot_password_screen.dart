@@ -22,6 +22,8 @@ class ForgotPasswordScreen extends StatefulWidget {
 }
 
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
+  static const _requestTimeout = Duration(seconds: 30);
+
   final _formKey = GlobalKey<FormState>();
   late final _emailController = TextEditingController(
     text: widget.initialEmail,
@@ -41,9 +43,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     try {
-      await context.read<AuthService>().sendPasswordReset(
-        _emailController.text,
-      );
+      await context
+          .read<AuthService>()
+          .sendPasswordReset(_emailController.text)
+          .timeout(_requestTimeout);
       if (!mounted) return;
       navigator.pop();
       messenger.showSnackBar(
@@ -75,7 +78,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return AuthScaffold(
       appBar: const AppTopBar(title: 'Lupa Password'),
       child: Form(
@@ -83,90 +85,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // ── Ilustrasi / Icon besar ─────────────────────────────
-            Center(
-              child: Container(
-                width: 100,
-                height: 100,
-                decoration: BoxDecoration(
-                  gradient: AppColors.heroGradient,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.primary.withValues(alpha: 0.2),
-                      blurRadius: 20,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: const Icon(
-                  Icons.lock_reset_rounded,
-                  size: AppIconSize.medium,
-                  color: AppColors.surface,
-                ),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-
-            // ── Judul & Deskripsi ──────────────────────────────────
-            Text(
-              'Reset Password',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w800,
-                color: AppColors.ink,
-                letterSpacing: -0.3,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              'Masukkan email akun Anda. Kami akan mengirimkan tautan untuk membuat password baru.',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: AppColors.muted,
-                height: 1.5,
-              ),
-            ),
+            const _ForgotPasswordGuideCard(),
             const SizedBox(height: AppSpacing.xl),
-
-            // ── Langkah-langkah ────────────────────────────────────
-            Container(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              decoration: BoxDecoration(
-                color: AppColors.primaryContainer,
-                borderRadius: BorderRadius.circular(AppRadius.lg),
-                border: Border.all(color: AppColors.highlightBorder),
-              ),
-              child: Column(
-                children: [
-                  _StepRow(number: 1, text: 'Masukkan email yang terdaftar'),
-                  const SizedBox(height: AppSpacing.sm),
-                  _StepRow(number: 2, text: 'Cek kotak masuk atau folder spam'),
-                  const SizedBox(height: AppSpacing.sm),
-                  _StepRow(
-                    number: 3,
-                    text: 'Klik tautan reset & buat password baru',
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppSpacing.xl),
-
-            // ── Form ──────────────────────────────────────────────
-            Container(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(AppRadius.xxl),
-                border: Border.all(color: AppColors.border),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.ink.withValues(alpha: 0.04),
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
+            AuthFormCard(
               child: TextFormField(
                 controller: _emailController,
                 keyboardType: TextInputType.emailAddress,
@@ -189,6 +110,82 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ForgotPasswordGuideCard extends StatelessWidget {
+  const _ForgotPasswordGuideCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Center(
+          child: Container(
+            width: 100,
+            height: 100,
+            decoration: BoxDecoration(
+              gradient: AppColors.heroGradient,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.primary.withValues(alpha: 0.2),
+                  blurRadius: 20,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: const Icon(
+              Icons.lock_reset_rounded,
+              size: AppIconSize.medium,
+              color: AppColors.surface,
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        Text(
+          'Reset Password',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w800,
+            color: AppColors.ink,
+            letterSpacing: -0.3,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Text(
+          'Masukkan email akun Anda. Kami akan mengirimkan tautan untuk membuat password baru.',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: AppColors.muted,
+            height: 1.5,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xl),
+        Container(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          decoration: BoxDecoration(
+            color: AppColors.primaryContainer,
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            border: Border.all(color: AppColors.highlightBorder),
+          ),
+          child: const Column(
+            children: [
+              _StepRow(number: 1, text: 'Masukkan email yang terdaftar'),
+              SizedBox(height: AppSpacing.sm),
+              _StepRow(number: 2, text: 'Cek kotak masuk atau folder spam'),
+              SizedBox(height: AppSpacing.sm),
+              _StepRow(
+                number: 3,
+                text: 'Klik tautan reset & buat password baru',
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

@@ -7,11 +7,13 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sifasilitas/models/report_models.dart';
 import 'package:sifasilitas/screens/auth/login_screen.dart';
+import 'package:sifasilitas/screens/auth/register_screen.dart';
 import 'package:sifasilitas/screens/auth/verify_email_screen.dart';
 import 'package:sifasilitas/screens/auth_gate.dart';
 import 'package:sifasilitas/screens/home/admin_dashboard.dart';
 import 'package:sifasilitas/screens/home/pelapor_home.dart';
 import 'package:sifasilitas/screens/home/teknisi_dashboard.dart';
+import 'package:sifasilitas/screens/profile/profile_screen.dart';
 import 'package:sifasilitas/services/auth_service.dart';
 import 'package:sifasilitas/services/report_repository.dart';
 
@@ -36,11 +38,15 @@ class _FakeAuthService implements AuthService {
   _FakeAuthService({
     required Stream<User?> authStream,
     Map<String, Stream<AppUser?>>? profileStreams,
+    this.signOutCompleter,
+    this.registerError,
   }) : _authStream = authStream,
        _profileStreams = profileStreams ?? {};
 
   final Stream<User?> _authStream;
   final Map<String, Stream<AppUser?>> _profileStreams;
+  final Completer<void>? signOutCompleter;
+  final Object? registerError;
 
   @override
   final ValueNotifier<bool> registering = ValueNotifier<bool>(false);
@@ -69,6 +75,27 @@ class _FakeAuthService implements AuthService {
   @override
   Future<void> signOut() async {
     signOutCalls++;
+    final completer = signOutCompleter;
+    if (completer != null) {
+      await completer.future;
+    }
+  }
+
+  @override
+  Future<void> register({
+    required String nama,
+    required String identityNumber,
+    required String email,
+    required String password,
+    required String subRole,
+  }) async {
+    registering.value = true;
+    try {
+      await Future<void>.delayed(Duration.zero);
+      if (registerError != null) throw registerError!;
+    } finally {
+      registering.value = false;
+    }
   }
 
   @override
@@ -374,6 +401,185 @@ void main() {
       auth.refreshingVerification.value = false;
       await tester.pumpAndSettle();
       expect(find.byType(PelaporHome), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'logout dan perubahan peran live menutup rute di atas AuthGate, sedangkan gagal registrasi mempertahankan RegisterScreen',
+    (tester) async {
+      final authCtrl = StreamController<User?>.broadcast();
+      final profileCtrl = StreamController<AppUser?>.broadcast();
+      addTearDown(authCtrl.close);
+      addTearDown(profileCtrl.close);
+
+      final auth = _FakeAuthService(
+        authStream: authCtrl.stream,
+        profileStreams: {'u-live': profileCtrl.stream},
+        registerError: const AuthException('Gagal menyimpan profil.'),
+      );
+
+      await tester.pumpWidget(wrapWithGate(auth));
+      authCtrl.add(null);
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginScreen), findsOneWidget);
+
+      // Buka RegisterScreen saat belum login -> tidak ditutup oleh AuthGate,
+      // termasuk saat registrasi gagal dan memancarkan Auth user sementara.
+      final goRegister = find.text('Daftar');
+      await tester.ensureVisible(goRegister);
+      await tester.tap(goRegister);
+      await tester.pumpAndSettle();
+      expect(find.byType(RegisterScreen), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Nama Lengkap'),
+        'Budi Uji',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'NIM'),
+        '241402001',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Email'),
+        'budi@students.usu.ac.id',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password'),
+        'Password1',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Konfirmasi Password'),
+        'Password1',
+      );
+      final daftarBtn = find.widgetWithText(FilledButton, 'Daftar');
+      await tester.ensureVisible(daftarBtn);
+      await tester.tap(daftarBtn);
+      await tester.pump();
+      authCtrl.add(
+        _FakeFirebaseUser(
+          uid: 'u-live',
+          email: 'budi@students.usu.ac.id',
+          emailVerified: false,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      profileCtrl.add(null);
+      await tester.pump();
+      authCtrl.add(null);
+      await tester.pumpAndSettle();
+      expect(find.byType(RegisterScreen), findsOneWidget);
+
+      // Kembali ke LoginScreen dan masuk sebagai admin.
+      Navigator.of(tester.element(find.byType(RegisterScreen))).pop();
+      await tester.pumpAndSettle();
+
+      const adminProfile = AppUser(
+        uid: 'u-live',
+        nama: 'Admin Live',
+        identityNumber: '198501012010011001',
+        email: 'admin@usu.ac.id',
+        subRole: 'admin',
+        role: UserRole.admin,
+      );
+      authCtrl.add(
+        _FakeFirebaseUser(
+          uid: 'u-live',
+          email: 'admin@usu.ac.id',
+          emailVerified: true,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      profileCtrl.add(adminProfile);
+      await tester.pumpAndSettle();
+      expect(find.byType(AdminDashboard), findsOneWidget);
+
+      // Push ProfileScreen di atas AdminDashboard, lalu ubah peran jadi Pelapor.
+      await tester.tap(find.byTooltip('Profil Akun'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      profileCtrl.add(adminProfile);
+      await tester.pumpAndSettle();
+      expect(find.byType(ProfileScreen), findsOneWidget);
+
+      profileCtrl.add(
+        const AppUser(
+          uid: 'u-live',
+          nama: 'Admin Live',
+          identityNumber: '198501012010011001',
+          email: 'admin@usu.ac.id',
+          subRole: 'mahasiswa',
+          role: UserRole.pelapor,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ProfileScreen), findsNothing);
+      expect(find.byType(PelaporHome), findsOneWidget);
+
+      // Push ProfileScreen lagi, lalu logout (auth emit null) -> rute dipop ke LoginScreen.
+      await tester.tap(find.byTooltip('Profil Akun'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(ProfileScreen), findsOneWidget);
+
+      authCtrl.add(null);
+      await tester.pumpAndSettle();
+      expect(find.byType(ProfileScreen), findsNothing);
+      expect(find.byType(LoginScreen), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    '_ProfileProblemScreen dan VerifyEmailScreen mencegah tap ganda saat signOut menunggu',
+    (tester) async {
+      final signOutCompleter = Completer<void>();
+      final auth = _FakeAuthService(
+        authStream: Stream.value(
+          _FakeFirebaseUser(
+            uid: 'u-missing',
+            email: 'missing@usu.ac.id',
+            emailVerified: true,
+          ),
+        ),
+        profileStreams: {'u-missing': Stream.value(null)},
+        signOutCompleter: signOutCompleter,
+      );
+
+      await tester.pumpWidget(wrapWithGate(auth));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Keluar'));
+      await tester.pump();
+      await tester.tap(find.text('Keluar…'));
+      await tester.pump();
+      expect(auth.signOutCalls, 1);
+
+      signOutCompleter.complete();
+      await tester.pumpAndSettle();
+
+      final verifyCompleter = Completer<void>();
+      final verifyAuth = _FakeAuthService(
+        authStream: const Stream.empty(),
+        signOutCompleter: verifyCompleter,
+      );
+      await tester.pumpWidget(
+        Provider<AuthService>.value(
+          value: verifyAuth,
+          child: const MaterialApp(
+            home: VerifyEmailScreen(email: 'pelapor@usu.ac.id'),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Keluar / Ganti Akun'));
+      await tester.pump();
+      await tester.tap(find.text('Keluar…'));
+      await tester.pump();
+      expect(verifyAuth.signOutCalls, 1);
+
+      verifyCompleter.complete();
+      await tester.pumpAndSettle();
     },
   );
 }

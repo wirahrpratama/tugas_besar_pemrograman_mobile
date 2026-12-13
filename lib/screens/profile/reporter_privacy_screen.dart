@@ -97,7 +97,9 @@ class _ReporterPrivacyScreenState extends State<ReporterPrivacyScreen> {
     final navigator = Navigator.of(context);
     setState(() => _deleting = true);
     try {
-      await auth.deleteOwnAccount(currentPassword: password);
+      await auth
+          .deleteOwnAccount(currentPassword: password)
+          .timeout(const Duration(seconds: 30));
       if (mounted) {
         navigator.popUntil((route) => route.isFirst);
       }
@@ -165,112 +167,137 @@ class _ReporterPrivacyScreenState extends State<ReporterPrivacyScreen> {
                       ),
                     ),
                     const SizedBox(height: AppSpacing.lg),
-                    const _PrivacyInfoCard(
-                      icon: Icons.person_outline_rounded,
-                      title: 'Data akun',
-                      description:
-                          'Nama, email, nomor identitas, peran, dan foto profil '
-                          'digunakan untuk mengenali akun dan mengelola akses.',
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    const _PrivacyInfoCard(
-                      icon: Icons.assignment_outlined,
-                      title: 'Laporan dan percakapan',
-                      description:
-                          'Deskripsi, lokasi, kategori, foto bukti, status, '
-                          'riwayat penanganan, pesan, dan penilaian disimpan '
-                          'untuk memproses serta mengaudit laporan fasilitas.',
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    const _PrivacyInfoCard(
-                      icon: Icons.auto_awesome_outlined,
-                      title: 'Klasifikasi AI',
-                      description:
-                          'Jika fitur AI diaktifkan, teks deskripsi keluhan dan '
-                          'foto laporan terkompresi (termasuk foto bukti '
-                          'perbaikan) dapat dikirim ke Google Gemini untuk saran '
-                          'kategori, prioritas, draf deskripsi, dan penilaian foto.',
-                    ),
+                    const _PrivacyDataUsageList(),
                     const SizedBox(height: AppSpacing.lg),
-                    Card(
-                      child: Padding(
-                        padding: AppSpacing.paddingAllLg,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Penghapusan akun & data',
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                color: AppColors.ink,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.xs),
-                            Text(
-                              'Anda dapat menghapus akses akun dan profil langsung '
-                              'melalui tombol "Hapus akun sekarang" (riwayat tiket '
-                              'tetap disimpan untuk arsip operasional kampus). Jika '
-                              'ingin mengajukan penghapusan data ke Admin, kirim '
-                              'permintaan via email helpdesk: Akun dan data terkait '
-                              'tidak langsung terhapus saat email dikirim.',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: AppColors.muted,
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.md),
-                            SizedBox(
-                              width: double.infinity,
-                              child: FilledButton.icon(
-                                onPressed: _deleting
-                                    ? null
-                                    : _requestAccountDeletion,
-                                icon: const Icon(Icons.email_outlined),
-                                label: const Text('Minta penghapusan akun'),
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.sm),
-                            SizedBox(
-                              width: double.infinity,
-                              child: OutlinedButton.icon(
-                                onPressed: _deleting
-                                    ? null
-                                    : _deleteAccountNow,
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: AppColors.danger,
-                                  side: BorderSide(
-                                    color: AppColors.danger.withValues(
-                                      alpha: 0.45,
-                                    ),
-                                  ),
-                                ),
-                                icon: _deleting
-                                    ? const SizedBox.square(
-                                        dimension: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(Icons.delete_forever_outlined),
-                                label: Text(
-                                  _deleting
-                                      ? 'Menghapus akun…'
-                                      : 'Hapus akun sekarang',
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.xs),
-                            Text(
-                              'Helpdesk: sarpras@usu.ac.id',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: AppColors.muted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                    _AccountDeletionCard(
+                      deleting: _deleting,
+                      onRequestDeletion: _requestAccountDeletion,
+                      onDeleteAccountNow: _deleteAccountNow,
                     ),
                   ],
                 ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PrivacyDataUsageList extends StatelessWidget {
+  const _PrivacyDataUsageList();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Column(
+      children: [
+        _PrivacyInfoCard(
+          icon: Icons.person_outline_rounded,
+          title: 'Data akun',
+          description:
+              'Nama, email, nomor identitas, peran, dan foto profil '
+              'digunakan untuk mengenali akun dan mengelola akses.',
+        ),
+        SizedBox(height: AppSpacing.sm),
+        _PrivacyInfoCard(
+          icon: Icons.assignment_outlined,
+          title: 'Laporan dan percakapan',
+          description:
+              'Deskripsi, lokasi, kategori, foto bukti, status, '
+              'riwayat penanganan, pesan, dan penilaian disimpan '
+              'untuk memproses serta mengaudit laporan fasilitas.',
+        ),
+        SizedBox(height: AppSpacing.sm),
+        _PrivacyInfoCard(
+          icon: Icons.auto_awesome_outlined,
+          title: 'Klasifikasi AI',
+          description:
+              'Jika fitur AI diaktifkan, teks deskripsi keluhan dan '
+              'foto laporan terkompresi (termasuk foto bukti '
+              'perbaikan) dapat dikirim ke Google Gemini untuk saran '
+              'kategori, prioritas, draf deskripsi, dan penilaian foto.',
+        ),
+      ],
+    );
+  }
+}
+
+class _AccountDeletionCard extends StatelessWidget {
+  const _AccountDeletionCard({
+    required this.deleting,
+    required this.onRequestDeletion,
+    required this.onDeleteAccountNow,
+  });
+
+  final bool deleting;
+  final VoidCallback onRequestDeletion;
+  final VoidCallback onDeleteAccountNow;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: AppSpacing.paddingAllLg,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Penghapusan akun & data',
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: AppColors.ink,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'Anda dapat menghapus akses akun dan profil langsung '
+              'melalui tombol "Hapus akun sekarang" (riwayat tiket '
+              'tetap disimpan untuk arsip operasional kampus). Jika '
+              'ingin mengajukan penghapusan data ke Admin, kirim '
+              'permintaan via email helpdesk: Akun dan data terkait '
+              'tidak langsung terhapus saat email dikirim.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.muted,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: deleting ? null : onRequestDeletion,
+                icon: const Icon(Icons.email_outlined),
+                label: const Text('Minta penghapusan akun'),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: deleting ? null : onDeleteAccountNow,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.danger,
+                  side: BorderSide(
+                    color: AppColors.danger.withValues(alpha: 0.45),
+                  ),
+                ),
+                icon: deleting
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.delete_forever_outlined),
+                label: Text(
+                  deleting ? 'Menghapus akun…' : 'Hapus akun sekarang',
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'Helpdesk: sarpras@usu.ac.id',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: AppColors.muted,
               ),
             ),
           ],

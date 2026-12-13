@@ -26,6 +26,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen>
     with WidgetsBindingObserver {
   static const _pollInterval = Duration(seconds: 30);
   static const _resendCooldownSeconds = 60;
+  static const _requestTimeout = Duration(seconds: 30);
 
   Timer? _pollTimer;
   Timer? _cooldownTimer;
@@ -33,6 +34,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen>
   bool _checking = false;
   bool _checkingInFlight = false;
   bool _sending = false;
+  bool _signingOut = false;
 
   @override
   void initState() {
@@ -60,17 +62,20 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen>
   }
 
   Future<void> _checkVerified({required bool showFeedback}) async {
-    if (_checkingInFlight) return;
+    if (!mounted || _checkingInFlight) return;
     _checkingInFlight = true;
-    if (showFeedback && mounted) {
+    final auth = context.read<AuthService>();
+    final messenger = ScaffoldMessenger.of(context);
+    if (showFeedback) {
       setState(() => _checking = true);
     }
-    final messenger = ScaffoldMessenger.of(context);
     try {
-      final verified = await context.read<AuthService>().refreshEmailVerified();
+      final verified = await auth.refreshEmailVerified().timeout(
+        _requestTimeout,
+      );
       if (verified) {
         _pollTimer?.cancel();
-      } else if (showFeedback && mounted) {
+      } else if (showFeedback && messenger.mounted) {
         messenger.showSnackBar(
           const SnackBar(
             content: Text(
@@ -80,11 +85,11 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen>
         );
       }
     } on AuthException catch (e) {
-      if (showFeedback && mounted) {
+      if (showFeedback && messenger.mounted) {
         messenger.showSnackBar(SnackBar(content: Text(e.message)));
       }
     } catch (e) {
-      if (showFeedback && mounted) {
+      if (showFeedback && messenger.mounted) {
         messenger.showSnackBar(
           SnackBar(
             content: Text(
@@ -105,19 +110,27 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen>
   }
 
   Future<void> _resend() async {
-    setState(() => _sending = true);
+    if (_sending || _cooldownLeft > 0) return;
+    final auth = context.read<AuthService>();
     final messenger = ScaffoldMessenger.of(context);
+    setState(() => _sending = true);
     try {
-      await context.read<AuthService>().resendEmailVerification();
+      await auth.resendEmailVerification().timeout(_requestTimeout);
       if (!mounted) return;
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Email verifikasi sudah dikirim ulang.')),
-      );
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Email verifikasi sudah dikirim ulang.'),
+          ),
+        );
+      }
       _startCooldown();
     } on AuthException catch (e) {
-      if (mounted) messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      if (messenger.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      }
     } catch (e) {
-      if (mounted) {
+      if (messenger.mounted) {
         messenger.showSnackBar(
           SnackBar(
             content: Text(
@@ -131,6 +144,31 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen>
       }
     } finally {
       if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _signOut() async {
+    if (_signingOut) return;
+    final auth = context.read<AuthService>();
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _signingOut = true);
+    try {
+      await auth.signOut().timeout(_requestTimeout);
+    } catch (e) {
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              friendlyErrorMessage(
+                e,
+                fallback: 'Gagal keluar dari akun. Coba lagi.',
+              ),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _signingOut = false);
     }
   }
 
@@ -193,9 +231,9 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen>
           ),
           const SizedBox(height: AppSpacing.md),
           AppButton(
-            label: 'Keluar / Ganti Akun',
+            label: _signingOut ? 'Keluar…' : 'Keluar / Ganti Akun',
             variant: AppButtonVariant.text,
-            onPressed: () => context.read<AuthService>().signOut(),
+            onPressed: _signingOut ? null : _signOut,
           ),
         ],
       ),

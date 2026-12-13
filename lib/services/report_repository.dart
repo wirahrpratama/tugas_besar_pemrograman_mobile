@@ -25,6 +25,7 @@ class ReportRepository {
   final int _logsLimit;
   final int _messagesLimit;
   final int _usersLimit;
+  final Map<String, String> _reporterNameCache = {};
 
   static const Set<String> _validPriorities = {
     'rendah',
@@ -289,6 +290,7 @@ class ReportRepository {
           (report) =>
               report.status == ReportStatus.resolved &&
               report.confirmedByReporter &&
+              report.reporterUid.isNotEmpty &&
               report.assignedTeknisiUid != null &&
               report.assignedTeknisiUid!.isNotEmpty,
         )
@@ -415,6 +417,50 @@ class ReportRepository {
         );
   }
 
+  /// Mengambil nama pelapor untuk kebutuhan Admin tanpa membuka PII ke teknisi.
+  Future<String?> getReporterName(Report report) async {
+    final inlineName = report.reporterName.trim();
+    if (inlineName.isNotEmpty) return inlineName;
+
+    final reportId = report.id.trim();
+    final uid = report.reporterUid.trim();
+    if (reportId.isEmpty || uid.isEmpty) return null;
+
+    final cacheKey = '$reportId:$uid';
+    final cached = _reporterNameCache[cacheKey];
+    if (cached != null) return cached;
+
+    try {
+      final supporterDoc = await _db
+          .collection('reports')
+          .doc(reportId)
+          .collection('supporters')
+          .doc(uid)
+          .get();
+      final supporterName = (supporterDoc.data()?['nama'] ?? '')
+          .toString()
+          .trim();
+      if (supporterDoc.exists && supporterName.isNotEmpty) {
+        _reporterNameCache[cacheKey] = supporterName;
+        return supporterName;
+      }
+    } on FirebaseException catch (e) {
+      if (e.code != 'permission-denied') rethrow;
+    }
+
+    try {
+      final userDoc = await _db.collection('users').doc(uid).get();
+      final userName = (userDoc.data()?['nama'] ?? '').toString().trim();
+      if (userDoc.exists && userName.isNotEmpty) {
+        _reporterNameCache[cacheKey] = userName;
+        return userName;
+      }
+    } on FirebaseException catch (e) {
+      if (e.code != 'permission-denied') rethrow;
+    }
+    return null;
+  }
+
   /// Aliran umpan balik pribadi milik pelapor untuk laporan.
   Stream<ReportFeedback?> watchReportFeedback(
     String reportId,
@@ -426,7 +472,11 @@ class ReportRepository {
         .collection('feedback')
         .doc(reporterUid)
         .snapshots()
-        .map((doc) => doc.exists ? ReportFeedback.fromDoc(doc) : null);
+        .map(
+          (doc) => doc.exists && doc.data() != null
+              ? ReportFeedback.fromDoc(doc)
+              : null,
+        );
   }
 
   /// Menyimpan umpan balik satu kali setelah pelapor mengonfirmasi perbaikan.
@@ -436,6 +486,22 @@ class ReportRepository {
     required int rating,
     String comment = '',
   }) async {
+    final normalizedReportId = reportId.trim();
+    final normalizedReporterUid = reporterUid.trim();
+    if (normalizedReportId.isEmpty) {
+      throw ArgumentError.value(
+        reportId,
+        'reportId',
+        'ID laporan wajib diisi.',
+      );
+    }
+    if (normalizedReporterUid.isEmpty) {
+      throw ArgumentError.value(
+        reporterUid,
+        'reporterUid',
+        'UID pelapor wajib diisi.',
+      );
+    }
     if (rating < 1 || rating > 5) {
       throw ArgumentError.value(rating, 'rating', 'Rating harus 1 sampai 5.');
     }
@@ -448,15 +514,17 @@ class ReportRepository {
       );
     }
 
-    final reportRef = _db.collection('reports').doc(reportId);
-    final feedbackRef = reportRef.collection('feedback').doc(reporterUid);
+    final reportRef = _db.collection('reports').doc(normalizedReportId);
+    final feedbackRef = reportRef
+        .collection('feedback')
+        .doc(normalizedReporterUid);
     await _db.runTransaction((transaction) async {
       final reportSnap = await transaction.get(reportRef);
       final feedbackSnap = await transaction.get(feedbackRef);
       final report = reportSnap.data();
       if (!reportSnap.exists ||
           report == null ||
-          report['reporter_uid'] != reporterUid ||
+          report['reporter_uid'] != normalizedReporterUid ||
           report['status'] != ReportStatus.resolved.value ||
           report['confirmed_by_reporter'] != true) {
         throw StateError(
@@ -467,7 +535,7 @@ class ReportRepository {
         throw StateError('Umpan balik untuk laporan ini sudah pernah dikirim.');
       }
       transaction.set(feedbackRef, {
-        'reporter_uid': reporterUid,
+        'reporter_uid': normalizedReporterUid,
         'rating': rating,
         'comment': trimmedComment,
         'created_at': FieldValue.serverTimestamp(),
@@ -502,6 +570,7 @@ class ReportRepository {
       var hasReadMarker = false;
 
       void emitCount() {
+        if (controller.isClosed) return;
         final currentMessages = messages;
         if (currentMessages == null || !hasReadMarker) return;
         controller.add(
@@ -522,8 +591,14 @@ class ReportRepository {
           .limit(50)
           .snapshots()
           .listen((snapshot) {
-            messages = snapshot.docs.map(ReportChatMessage.fromDoc).toList();
-            emitCount();
+            try {
+              messages = snapshot.docs.map(ReportChatMessage.fromDoc).toList();
+              emitCount();
+            } catch (error, stackTrace) {
+              if (!controller.isClosed) {
+                controller.addError(error, stackTrace);
+              }
+            }
           }, onError: controller.addError);
       final readSubscription = _db
           .collection('reports')
@@ -543,8 +618,8 @@ class ReportRepository {
           }, onError: controller.addError);
 
       controller.onCancel = () {
-        messageSubscription.cancel();
-        readSubscription.cancel();
+        unawaited(messageSubscription.cancel());
+        unawaited(readSubscription.cancel());
       };
     });
   }

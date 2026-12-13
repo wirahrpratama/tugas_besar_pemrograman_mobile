@@ -354,52 +354,53 @@ void main() {
     expect(find.text('Foto profil berhasil dihapus.'), findsOneWidget);
   });
 
-  testWidgets('upload foto profil menggantung (offline) berhenti setelah 30 detik', (
-    tester,
-  ) async {
-    final auth = _FakeAuthService(
-      const AppUser(
-        uid: 'tek-1',
-        nama: 'Budi Santoso',
-        identityNumber: '198801012015011001',
-        email: 'budi@email.com',
-        subRole: '',
-        role: UserRole.teknisi,
-      ),
-    );
-    final photoStore = _FakePhotoStore({'avatar-1': _tinyPngBytes})
-      ..uploadCompleter = Completer<String>();
+  testWidgets(
+    'upload foto profil menggantung (offline) berhenti setelah 30 detik',
+    (tester) async {
+      final auth = _FakeAuthService(
+        const AppUser(
+          uid: 'tek-1',
+          nama: 'Budi Santoso',
+          identityNumber: '198801012015011001',
+          email: 'budi@email.com',
+          subRole: '',
+          role: UserRole.teknisi,
+        ),
+      );
+      final photoStore = _FakePhotoStore({'avatar-1': _tinyPngBytes})
+        ..uploadCompleter = Completer<String>();
 
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          Provider<AuthService>.value(value: auth),
-          Provider<PhotoStore>.value(value: photoStore),
-          Provider<ReportRepository>.value(value: _FakeReportRepo(const [])),
-        ],
-        child: MaterialApp(
-          home: ProfileScreen(
-            uid: 'tek-1',
-            pickImage: (_) async => File('avatar.jpg'),
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            Provider<AuthService>.value(value: auth),
+            Provider<PhotoStore>.value(value: photoStore),
+            Provider<ReportRepository>.value(value: _FakeReportRepo(const [])),
+          ],
+          child: MaterialApp(
+            home: ProfileScreen(
+              uid: 'tek-1',
+              pickImage: (_) async => File('avatar.jpg'),
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Ubah foto profil'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Pilih dari galeri'));
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 31));
-    await tester.pump();
+      await tester.tap(find.byTooltip('Ubah foto profil'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pilih dari galeri'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pump();
 
-    expect(
-      find.text('Koneksi habis waktu. Periksa jaringan Anda lalu coba lagi.'),
-      findsOneWidget,
-    );
-    expect(auth.updatedPhotoUrls, isEmpty);
-  });
+      expect(
+        find.text('Koneksi habis waktu. Periksa jaringan Anda lalu coba lagi.'),
+        findsOneWidget,
+      );
+      expect(auth.updatedPhotoUrls, isEmpty);
+    },
+  );
 
   testWidgets(
     'ReporterPrivacyScreen menampilkan loading dan menangani error umum saat hapus akun',

@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../models/report_models.dart';
 import '../../services/report_repository.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_icon_size.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_top_bar.dart';
@@ -63,12 +64,15 @@ class _SelectLocationScreenState extends State<SelectLocationScreen> {
   String? _gedung;
   String? _ruanganId;
   String? _recentLocationId;
+  bool _submitting = false;
 
   @override
   void initState() {
     super.initState();
     _searchController = TextEditingController()
-      ..addListener(() => setState(() {}));
+      ..addListener(() {
+        if (mounted) setState(() {});
+      });
     _locations = context.read<ReportRepository>().watchLocations();
     _loadRecentLocation();
   }
@@ -105,31 +109,43 @@ class _SelectLocationScreenState extends State<SelectLocationScreen> {
     CampusLocation? terpilih, {
     bool skipValidation = false,
   }) async {
+    if (_submitting) return;
     final valid =
         skipValidation || (_formKey.currentState?.validate() ?? false);
     if (!valid || terpilih == null) {
       setState(() => _autovalidateMode = AutovalidateMode.onUserInteraction);
       return;
     }
+    _submitting = true;
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        'pelapor_recent_location_${widget.user.uid}',
-        terpilih.id,
-      );
-    } on Exception {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Ruangan dipilih, tetapi lokasi terakhir tidak dapat disimpan.',
-            ),
-          ),
+      try {
+        final prefs = await SharedPreferences.getInstance().timeout(
+          const Duration(seconds: 5),
         );
+        await prefs
+            .setString(
+              'pelapor_recent_location_${widget.user.uid}',
+              terpilih.id,
+            )
+            .timeout(const Duration(seconds: 5));
+      } catch (_) {
+        if (messenger.mounted) {
+          messenger.showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Ruangan dipilih, tetapi lokasi terakhir tidak dapat disimpan.',
+              ),
+            ),
+          );
+        }
       }
+      if (!mounted) return;
+      navigator.pop(terpilih);
+    } finally {
+      _submitting = false;
     }
-    if (!mounted) return;
-    Navigator.of(context).pop(terpilih);
   }
 
   @override
@@ -238,9 +254,6 @@ class _LocationSelectionForm extends StatelessWidget {
     final gedungList = daftarGedung(matchingLocations);
     final gedung = gedungList.contains(selectedGedung) ? selectedGedung : null;
     final ruanganList = ruanganDiGedung(matchingLocations, gedung);
-    final dropdownStyle = theme.textTheme.bodyLarge?.copyWith(
-      color: AppColors.ink,
-    );
     final terpilih = ruanganList
         .where((l) => l.id == selectedRuanganId)
         .firstOrNull;
@@ -264,82 +277,22 @@ class _LocationSelectionForm extends StatelessWidget {
             ),
             if (recentLocation != null) ...[
               const SizedBox(height: AppSpacing.md),
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.history_rounded),
-                  title: const Text('Terakhir dipilih'),
-                  subtitle: Text(
-                    '${recentLocation.namaRuangan} · '
-                    '${recentLocation.namaGedung} · '
-                    '${recentLocation.kodeRuangan}',
-                  ),
-                  trailing: const Icon(Icons.arrow_forward_rounded),
-                  onTap: () => onContinue(recentLocation, skipValidation: true),
-                ),
+              _RecentLocationCard(
+                location: recentLocation,
+                onTap: () => onContinue(recentLocation, skipValidation: true),
               ),
             ],
             const SizedBox(height: AppSpacing.xl),
-            TextField(
-              controller: searchController,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                labelText: 'Cari gedung, ruangan, atau kode',
-                prefixIcon: const Icon(Icons.search_rounded),
-                suffixIcon: query.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: 'Hapus pencarian',
-                        onPressed: searchController.clear,
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            if (query.isNotEmpty && matchingLocations.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                child: Text(
-                  'Ruangan tidak ditemukan. Periksa nama atau kode ruangan.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppColors.danger,
-                  ),
-                ),
-              ),
-            DropdownButtonFormField<String>(
-              initialValue: gedung,
-              isExpanded: true,
-              style: dropdownStyle,
-              decoration: const InputDecoration(labelText: 'Gedung'),
-              hint: const Text('Pilih gedung'),
-              items: [
-                for (final g in gedungList)
-                  DropdownMenuItem(value: g, child: Text(g)),
-              ],
-              onChanged: onGedungChanged,
-              validator: (value) =>
-                  value == null ? 'Pilih gedung terlebih dahulu.' : null,
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            DropdownButtonFormField<String>(
-              initialValue: terpilih?.id,
-              isExpanded: true,
-              style: dropdownStyle,
-              decoration: const InputDecoration(labelText: 'Ruangan'),
-              hint: const Text('Pilih ruangan di gedung ini'),
-              disabledHint: const Text('Pilih gedung dulu'),
-              items: [
-                for (final r in ruanganList)
-                  DropdownMenuItem(
-                    value: r.id,
-                    child: Text(
-                      '${r.namaRuangan} · Lantai ${r.lantai}',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-              ],
-              onChanged: onRuanganChanged,
-              validator: (value) =>
-                  value == null ? 'Pilih ruangan terlebih dahulu.' : null,
+            _LocationDropdownSection(
+              searchController: searchController,
+              query: query,
+              hasMatch: matchingLocations.isNotEmpty,
+              gedungList: gedungList,
+              selectedGedung: gedung,
+              ruanganList: ruanganList,
+              selectedRuanganId: terpilih?.id,
+              onGedungChanged: onGedungChanged,
+              onRuanganChanged: onRuanganChanged,
             ),
             const SizedBox(height: AppSpacing.xl),
             AppButton(
@@ -349,6 +302,130 @@ class _LocationSelectionForm extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _RecentLocationCard extends StatelessWidget {
+  const _RecentLocationCard({required this.location, required this.onTap});
+
+  final CampusLocation location;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.history_rounded),
+        title: const Text('Terakhir dipilih'),
+        subtitle: Text(
+          '${location.namaRuangan} · '
+          '${location.namaGedung} · '
+          '${location.kodeRuangan}',
+        ),
+        trailing: const Icon(Icons.arrow_forward_rounded),
+        onTap: onTap,
+      ),
+    );
+  }
+}
+
+class _LocationDropdownSection extends StatelessWidget {
+  const _LocationDropdownSection({
+    required this.searchController,
+    required this.query,
+    required this.hasMatch,
+    required this.gedungList,
+    required this.selectedGedung,
+    required this.ruanganList,
+    required this.selectedRuanganId,
+    required this.onGedungChanged,
+    required this.onRuanganChanged,
+  });
+
+  final TextEditingController searchController;
+  final String query;
+  final bool hasMatch;
+  final List<String> gedungList;
+  final String? selectedGedung;
+  final List<CampusLocation> ruanganList;
+  final String? selectedRuanganId;
+  final ValueChanged<String?> onGedungChanged;
+  final ValueChanged<String?> onRuanganChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final dropdownStyle = theme.textTheme.bodyLarge?.copyWith(
+      color: AppColors.ink,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: searchController,
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            labelText: 'Cari gedung, ruangan, atau kode',
+            prefixIcon: const Icon(Icons.search_rounded),
+            suffixIcon: query.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Hapus pencarian',
+                    onPressed: searchController.clear,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        if (query.isNotEmpty && !hasMatch)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.md),
+            child: Text(
+              'Ruangan tidak ditemukan. Periksa nama atau kode ruangan.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.danger,
+              ),
+            ),
+          ),
+        DropdownButtonFormField<String>(
+          initialValue: selectedGedung,
+          isExpanded: true,
+          style: dropdownStyle,
+          decoration: const InputDecoration(labelText: 'Gedung'),
+          hint: const Text('Pilih gedung'),
+          items: [
+            for (final g in gedungList)
+              DropdownMenuItem(value: g, child: Text(g)),
+          ],
+          onChanged: onGedungChanged,
+          validator: (value) =>
+              value == null ? 'Pilih gedung terlebih dahulu.' : null,
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        DropdownButtonFormField<String>(
+          initialValue: selectedRuanganId,
+          isExpanded: true,
+          style: dropdownStyle,
+          decoration: const InputDecoration(labelText: 'Ruangan'),
+          hint: const Text('Pilih ruangan di gedung ini'),
+          disabledHint: const Text('Pilih gedung dulu'),
+          items: [
+            for (final r in ruanganList)
+              DropdownMenuItem(
+                value: r.id,
+                child: Text(
+                  '${r.namaRuangan} · Lantai ${r.lantai}',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+          onChanged: onRuanganChanged,
+          validator: (value) =>
+              value == null ? 'Pilih ruangan terlebih dahulu.' : null,
+        ),
+      ],
     );
   }
 }
@@ -376,7 +453,7 @@ class _StatusMessage extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 48, color: AppColors.muted),
+            Icon(icon, size: AppIconSize.xl, color: AppColors.muted),
             const SizedBox(height: AppSpacing.lg),
             Text(
               message,

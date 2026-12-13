@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../theme/app_colors.dart';
+import '../../theme/app_icon_size.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_radius.dart';
 import '../../widgets/app_button.dart';
@@ -85,7 +86,7 @@ class PhotoPickerField extends StatelessWidget {
             children: [
               const Icon(
                 Icons.error_outline,
-                size: 16,
+                size: AppIconSize.sm,
                 color: AppColors.danger,
               ),
               const SizedBox(width: AppSpacing.xs),
@@ -121,7 +122,7 @@ class _EmptyPhoto extends StatelessWidget {
         children: [
           const Icon(
             Icons.add_a_photo_outlined,
-            size: 40,
+            size: AppIconSize.medium,
             color: AppColors.muted,
           ),
           const SizedBox(height: AppSpacing.sm),

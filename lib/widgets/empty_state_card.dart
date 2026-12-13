@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
+import '../theme/app_icon_size.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 
@@ -43,7 +44,11 @@ class EmptyStateCard extends StatelessWidget {
                   color: AppColors.primaryContainer,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(icon, size: 36, color: AppColors.primary),
+                child: Icon(
+                  icon,
+                  size: AppIconSize.medium,
+                  color: AppColors.primary,
+                ),
               ),
               const SizedBox(height: AppSpacing.md),
               Text(

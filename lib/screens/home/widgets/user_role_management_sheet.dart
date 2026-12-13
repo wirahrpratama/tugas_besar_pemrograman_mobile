@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../models/report_models.dart';
 import '../../../services/report_repository.dart';
 import '../../../theme/app_colors.dart';
+import '../../../theme/app_icon_size.dart';
 import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
 import '../../../utils/error_messages.dart';
@@ -89,11 +90,9 @@ class _UserRoleManagementSheetState extends State<UserRoleManagementSheet> {
       _statusIsError = false;
     });
     try {
-      await widget.repository.updateUserRole(
-        uid: target.uid,
-        role: newRole,
-        subRole: newSubRole,
-      );
+      await widget.repository
+          .updateUserRole(uid: target.uid, role: newRole, subRole: newSubRole)
+          .timeout(const Duration(seconds: 30));
       if (mounted) {
         setState(() {
           _statusMessage =
@@ -157,181 +156,231 @@ class _UserRoleManagementSheetState extends State<UserRoleManagementSheet> {
                 ),
                 if (_statusMessage case final statusMsg?) ...[
                   const SizedBox(height: AppSpacing.sm),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                      vertical: AppSpacing.sm,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _statusIsError
-                          ? AppColors.dangerContainer
-                          : AppColors.successContainer,
-                      borderRadius: BorderRadius.circular(AppRadius.md),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          _statusIsError
-                              ? Icons.error_outline_rounded
-                              : Icons.check_circle_outline_rounded,
-                          size: 18,
-                          color: _statusIsError
-                              ? AppColors.dangerOnContainer
-                              : AppColors.primaryOnContainer,
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Expanded(
-                          child: Text(
-                            statusMsg,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: _statusIsError
-                                  ? AppColors.dangerOnContainer
-                                  : AppColors.primaryOnContainer,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Tutup pesan',
-                          visualDensity: VisualDensity.compact,
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(
-                            minWidth: 28,
-                            minHeight: 28,
-                          ),
-                          onPressed: () =>
-                              setState(() => _statusMessage = null),
-                          icon: Icon(
-                            Icons.close_rounded,
-                            size: 16,
-                            color: _statusIsError
-                                ? AppColors.dangerOnContainer
-                                : AppColors.primaryOnContainer,
-                          ),
-                        ),
-                      ],
-                    ),
+                  _UserRoleStatusBanner(
+                    message: statusMsg,
+                    isError: _statusIsError,
+                    onDismiss: () => setState(() => _statusMessage = null),
                   ),
                 ],
                 const SizedBox(height: AppSpacing.md),
                 Expanded(
-                child: StreamBuilder<List<AppUser>>(
-                  stream: _usersStream,
-                  builder: (context, snapshot) {
-                    if (snapshot.hasError) {
-                      return Center(
-                        child: Text(
-                          'Daftar pengguna gagal dimuat.',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: AppColors.danger,
-                          ),
-                        ),
-                      );
-                    }
-                    if (!snapshot.hasData) {
-                      return const Center(child: CircularProgressIndicator());
-                    }
-                    final users = snapshot.data!
-                        .where((u) => u.uid != widget.currentAdminUid)
-                        .where((u) {
-                          if (_search.isEmpty) return true;
-                          return u.nama.toLowerCase().contains(_search) ||
-                              u.email.toLowerCase().contains(_search);
-                        })
-                        .toList();
-                    if (users.isEmpty) {
-                      return Center(
-                        child: Text(
-                          'Tidak ada pengguna yang cocok.',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      );
-                    }
-                    return ListView.separated(
-                      controller: scrollController,
-                      itemCount: users.length,
-                      separatorBuilder: (_, __) =>
-                          const SizedBox(height: AppSpacing.sm),
-                      itemBuilder: (context, index) {
-                        final item = users[index];
-                        final busy = _updatingUids.contains(item.uid);
-                        return Container(
-                          padding: const EdgeInsets.all(AppSpacing.md),
-                          decoration: BoxDecoration(
-                            color: AppColors.surfaceVariant,
-                            borderRadius: BorderRadius.circular(AppRadius.lg),
-                            border: Border.all(color: AppColors.border),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      item.nama.isEmpty
-                                          ? '(Tanpa nama)'
-                                          : item.nama,
-                                      style: theme.textTheme.titleSmall
-                                          ?.copyWith(color: AppColors.ink),
-                                    ),
-                                    Text(
-                                      item.email,
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(color: AppColors.muted),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: AppSpacing.sm),
-                              if (busy)
-                                const SizedBox.square(
-                                  dimension: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              else
-                                DropdownButton<UserRole>(
-                                  value: item.role,
-                                  underline: const SizedBox.shrink(),
-                                  items: const [
-                                    DropdownMenuItem(
-                                      value: UserRole.pelapor,
-                                      child: Text('Pelapor'),
-                                    ),
-                                    DropdownMenuItem(
-                                      value: UserRole.teknisi,
-                                      child: Text('Teknisi'),
-                                    ),
-                                    DropdownMenuItem(
-                                      value: UserRole.admin,
-                                      child: Text('Admin'),
-                                    ),
-                                  ],
-                                  onChanged: (role) {
-                                    if (role != null && role != item.role) {
-                                      _changeRole(item, role);
-                                    }
-                                  },
-                                ),
-                            ],
-                          ),
-                        );
-                      },
-                    );
-                  },
+                  child: _UserRoleListStream(
+                    usersStream: _usersStream,
+                    scrollController: scrollController,
+                    currentAdminUid: widget.currentAdminUid,
+                    search: _search,
+                    updatingUids: _updatingUids,
+                    onChangeRole: _changeRole,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
-    ),
+    );
+  }
+}
+
+class _UserRoleStatusBanner extends StatelessWidget {
+  const _UserRoleStatusBanner({
+    required this.message,
+    required this.isError,
+    required this.onDismiss,
+  });
+
+  final String message;
+  final bool isError;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final fg = isError
+        ? AppColors.dangerOnContainer
+        : AppColors.primaryOnContainer;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: isError ? AppColors.dangerContainer : AppColors.successContainer,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            isError
+                ? Icons.error_outline_rounded
+                : Icons.check_circle_outline_rounded,
+            size: AppIconSize.button,
+            color: fg,
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              message,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: fg,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Tutup pesan',
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            onPressed: onDismiss,
+            icon: Icon(Icons.close_rounded, size: AppIconSize.sm, color: fg),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _UserRoleListStream extends StatelessWidget {
+  const _UserRoleListStream({
+    required this.usersStream,
+    required this.scrollController,
+    required this.currentAdminUid,
+    required this.search,
+    required this.updatingUids,
+    required this.onChangeRole,
+  });
+
+  final Stream<List<AppUser>> usersStream;
+  final ScrollController scrollController;
+  final String currentAdminUid;
+  final String search;
+  final Set<String> updatingUids;
+  final void Function(AppUser user, UserRole newRole) onChangeRole;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return StreamBuilder<List<AppUser>>(
+      stream: usersStream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(
+            child: Text(
+              'Daftar pengguna gagal dimuat.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: AppColors.danger,
+              ),
+            ),
+          );
+        }
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final users = snapshot.data!
+            .where((u) => u.uid != currentAdminUid)
+            .where((u) {
+              if (search.isEmpty) return true;
+              return u.nama.toLowerCase().contains(search) ||
+                  u.email.toLowerCase().contains(search);
+            })
+            .toList();
+        if (users.isEmpty) {
+          return Center(
+            child: Text(
+              'Tidak ada pengguna yang cocok.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: AppColors.muted,
+              ),
+            ),
+          );
+        }
+        return ListView.separated(
+          controller: scrollController,
+          itemCount: users.length,
+          separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.sm),
+          itemBuilder: (context, index) => _UserRoleRow(
+            item: users[index],
+            busy: updatingUids.contains(users[index].uid),
+            onChanged: (role) => onChangeRole(users[index], role),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _UserRoleRow extends StatelessWidget {
+  const _UserRoleRow({
+    required this.item,
+    required this.busy,
+    required this.onChanged,
+  });
+
+  final AppUser item;
+  final bool busy;
+  final ValueChanged<UserRole> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceVariant,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.nama.isEmpty ? '(Tanpa nama)' : item.nama,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: AppColors.ink,
+                  ),
+                ),
+                Text(
+                  item.email,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppColors.muted,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          if (busy)
+            const SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          else
+            DropdownButton<UserRole>(
+              value: item.role,
+              underline: const SizedBox.shrink(),
+              items: const [
+                DropdownMenuItem(
+                  value: UserRole.pelapor,
+                  child: Text('Pelapor'),
+                ),
+                DropdownMenuItem(
+                  value: UserRole.teknisi,
+                  child: Text('Teknisi'),
+                ),
+                DropdownMenuItem(value: UserRole.admin, child: Text('Admin')),
+              ],
+              onChanged: (role) {
+                if (role != null && role != item.role) onChanged(role);
+              },
+            ),
+        ],
+      ),
     );
   }
 }

@@ -252,6 +252,12 @@ void main() {
         final reportPath = 'reports/report-1';
         final lockPath =
             'active_tickets/${ReportService.activeTicketKey('loc-1', 'cat-1')}';
+        firestore.store.docs['users/pelapor-1'] = {
+          'nama': 'Pelapor Satu',
+          'email': 'p1@students.usu.ac.id',
+          'sub_role': 'mahasiswa',
+          'role': 'pelapor',
+        };
         firestore.store.docs[reportPath] = {
           'reporter_uid': 'pelapor-1',
           'reporter_name': 'Pelapor Satu',
@@ -282,6 +288,12 @@ void main() {
 
     test('menolak pembatalan jika laporan sudah memiliki pendukung', () async {
       final firestore = _FakeFirestore();
+      firestore.store.docs['users/pelapor-1'] = {
+        'nama': 'Pelapor Satu',
+        'email': 'p1@students.usu.ac.id',
+        'sub_role': 'mahasiswa',
+        'role': 'pelapor',
+      };
       firestore.store.docs['reports/report-2'] = {
         'reporter_uid': 'pelapor-1',
         'location_id': 'loc-1',
@@ -301,6 +313,58 @@ void main() {
       expect(firestore.store.ops, isEmpty);
       expect(firestore.store.docs['reports/report-2']!['status'], 'reported');
     });
+
+    test(
+      'menolak pembatalan jika akun pelapor tidak ada, terhapus, atau bukan pelapor',
+      () async {
+        final firestore = _FakeFirestore();
+        firestore.store.docs['reports/report-3'] = {
+          'reporter_uid': 'pelapor-x',
+          'location_id': 'loc-1',
+          'category_id': 'cat-1',
+          'status': 'reported',
+          'supporter_uids': ['pelapor-x'],
+          'upvotes_count': 1,
+        };
+
+        // Dokumen user tidak ada.
+        await expectLater(
+          ReportService(firestore: firestore).cancelUnverifiedReport(
+            reportId: 'report-3',
+            reporterUid: 'pelapor-x',
+          ),
+          throwsStateError,
+        );
+
+        // Akun ditandai deleted=true.
+        firestore.store.docs['users/pelapor-x'] = {
+          'nama': 'Pelapor X',
+          'role': 'pelapor',
+          'deleted': true,
+        };
+        await expectLater(
+          ReportService(firestore: firestore).cancelUnverifiedReport(
+            reportId: 'report-3',
+            reporterUid: 'pelapor-x',
+          ),
+          throwsStateError,
+        );
+
+        // Akun bukan peran pelapor.
+        firestore.store.docs['users/pelapor-x'] = {
+          'nama': 'Teknisi X',
+          'role': 'teknisi',
+        };
+        await expectLater(
+          ReportService(firestore: firestore).cancelUnverifiedReport(
+            reportId: 'report-3',
+            reporterUid: 'pelapor-x',
+          ),
+          throwsStateError,
+        );
+        expect(firestore.store.docs['reports/report-3']!['status'], 'reported');
+      },
+    );
   });
 
   group('ReportService.canChangeStatus (tabel peran)', () {
@@ -842,10 +906,13 @@ void main() {
         final reportId = created['report_id'] as String;
 
         expect(
-          db.store.docs['reports/$reportId']?['reporter_name'],
-          'Aldi Nama Terbaru',
+          db.store.docs['reports/$reportId']?.containsKey('reporter_name'),
+          isFalse,
         );
-        expect(db.store.docs['reports/$reportId']?['reporter_sub_role'], 'dosen');
+        expect(
+          db.store.docs['reports/$reportId']?['reporter_sub_role'],
+          'dosen',
+        );
         expect(
           db.store.docs['reports/$reportId/supporters/${pelapor.uid}']?['nama'],
           'Aldi Nama Terbaru',
@@ -1030,9 +1097,652 @@ void main() {
         );
         final reportId = created['report_id'] as String;
         expect(
-          db.store.docs['reports/$reportId']?['reporter_name'],
+          db.store.docs['reports/$reportId']?.containsKey('reporter_name'),
+          isFalse,
+        );
+        expect(
+          db.store.docs['reports/$reportId/supporters/${pelapor.uid}']?['nama'],
           'Aldi Spasi ',
         );
+        final logOp = db.store.ops.lastWhere(
+          (o) => o.path.startsWith('reports/$reportId/logs/'),
+        );
+        expect(logOp.data['actor_nama'], 'Aldi Spasi ');
+      },
+    );
+
+    test(
+      'updateReportStatus dan cancelUnverifiedReport aman saat field Firestore bertipe non-standar',
+      () async {
+        db.store.docs['users/u_teknisi_str'] = const AppUser(
+          uid: 'u_teknisi_str',
+          nama: 'Teknisi Uji',
+          identityNumber: '198501012010011002',
+          email: 'tek@usu.ac.id',
+          subRole: 'teknisi',
+          role: UserRole.teknisi,
+        ).toMap();
+        db.store.docs['reports/rep_non_string'] = {
+          'reporter_uid': 'u_pelapor',
+          'location_id': 'loc_r101',
+          'category_id': 'cat_ac',
+          'status': 'assigned',
+          'assigned_teknisi_uid': 12345,
+          'confirmed_by_reporter': false,
+        };
+
+        await expectLater(
+          service.updateReportStatus(
+            reportId: 'rep_non_string',
+            actorUid: 'u_teknisi_str',
+            newStatus: ReportStatus.inProgress,
+            catatan: 'Mulai kerja',
+          ),
+          throwsA(predicate((e) => e.toString().contains('403 Forbidden'))),
+        );
+
+        db.store.docs['reports/rep_str_upvote'] = {
+          'reporter_uid': 'u_pelapor',
+          'location_id': 'loc_r101',
+          'category_id': 'cat_ac',
+          'status': 'reported',
+          'upvotes_count': '1',
+          'supporter_uids': ['u_pelapor'],
+        };
+        await service.cancelUnverifiedReport(
+          reportId: 'rep_str_upvote',
+          reporterUid: 'u_pelapor',
+          reason: 'Salah ruang',
+        );
+        expect(db.store.docs['reports/rep_str_upvote']?['status'], 'cancelled');
+      },
+    );
+
+    test(
+      'updateReportStatus menolak transisi status ilegal dan status korup',
+      () async {
+        db.store.docs['users/u_admin'] = const AppUser(
+          uid: 'u_admin',
+          nama: 'Admin',
+          identityNumber: '198001012010011001',
+          email: 'admin@usu.ac.id',
+          subRole: 'admin',
+          role: UserRole.admin,
+        ).toMap();
+        db.store.docs['reports/rep_trans'] = {
+          'reporter_uid': 'u_pelapor',
+          'assigned_teknisi_uid': 'u_teknisi',
+          'location_id': 'loc_r101',
+          'category_id': 'cat_ac',
+          'status': 'reported',
+          'foto_sebelum_url': 'photo:before_1',
+          'confirmed_by_reporter': false,
+        };
+
+        // reported -> assigned (loncat verified)
+        await expectLater(
+          service.updateReportStatus(
+            reportId: 'rep_trans',
+            actorUid: 'u_admin',
+            newStatus: ReportStatus.assigned,
+            catatan: 'Langsung tugaskan',
+            assignedTeknisiUid: 'u_teknisi',
+          ),
+          throwsA(
+            predicate((e) => e.toString().contains('422 Transisi Ilegal')),
+          ),
+        );
+
+        // reported -> resolved (loncat)
+        await expectLater(
+          service.updateReportStatus(
+            reportId: 'rep_trans',
+            actorUid: 'u_teknisi',
+            newStatus: ReportStatus.resolved,
+            catatan: 'Tutup langsung',
+            fotoSesudahUrl: 'photo:after_1',
+          ),
+          throwsA(
+            predicate((e) => e.toString().contains('422 Transisi Ilegal')),
+          ),
+        );
+
+        // verified -> in_progress (loncat assigned)
+        db.store.docs['reports/rep_trans']!['status'] = 'verified';
+        await expectLater(
+          service.updateReportStatus(
+            reportId: 'rep_trans',
+            actorUid: 'u_teknisi',
+            newStatus: ReportStatus.inProgress,
+            catatan: 'Mulai sebelum assign',
+          ),
+          throwsA(
+            predicate((e) => e.toString().contains('422 Transisi Ilegal')),
+          ),
+        );
+
+        // verified -> resolved
+        await expectLater(
+          service.updateReportStatus(
+            reportId: 'rep_trans',
+            actorUid: 'u_teknisi',
+            newStatus: ReportStatus.resolved,
+            catatan: 'Selesai sebelum assign',
+            fotoSesudahUrl: 'photo:after_1',
+          ),
+          throwsA(
+            predicate((e) => e.toString().contains('422 Transisi Ilegal')),
+          ),
+        );
+
+        // assigned -> resolved (loncat in_progress)
+        db.store.docs['reports/rep_trans']!['status'] = 'assigned';
+        await expectLater(
+          service.updateReportStatus(
+            reportId: 'rep_trans',
+            actorUid: 'u_teknisi',
+            newStatus: ReportStatus.resolved,
+            catatan: 'Langsung resolved',
+            fotoSesudahUrl: 'photo:after_1',
+          ),
+          throwsA(
+            predicate((e) => e.toString().contains('422 Transisi Ilegal')),
+          ),
+        );
+
+        // rejected -> verified
+        db.store.docs['reports/rep_trans']!['status'] = 'rejected';
+        await expectLater(
+          service.updateReportStatus(
+            reportId: 'rep_trans',
+            actorUid: 'u_admin',
+            newStatus: ReportStatus.verified,
+            catatan: 'Buka lagi',
+          ),
+          throwsA(
+            predicate((e) => e.toString().contains('422 Transisi Ilegal')),
+          ),
+        );
+
+        // cancelled -> verified
+        db.store.docs['reports/rep_trans']!['status'] = 'cancelled';
+        await expectLater(
+          service.updateReportStatus(
+            reportId: 'rep_trans',
+            actorUid: 'u_admin',
+            newStatus: ReportStatus.verified,
+            catatan: 'Buka batal',
+          ),
+          throwsA(
+            predicate((e) => e.toString().contains('422 Transisi Ilegal')),
+          ),
+        );
+
+        // Status korup di Firestore
+        db.store.docs['reports/rep_trans']!['status'] = 'invalid_status';
+        await expectLater(
+          service.updateReportStatus(
+            reportId: 'rep_trans',
+            actorUid: 'u_admin',
+            newStatus: ReportStatus.verified,
+            catatan: 'Coba verifikasi',
+          ),
+          throwsA(
+            predicate((e) => e.toString().contains('422 Transisi Ilegal')),
+          ),
+        );
+      },
+    );
+
+    test(
+      'updateReportStatus mewajibkan foto bukti valid saat resolved dan menolak foto pada status lain',
+      () async {
+        db.store.docs['users/u_admin'] = const AppUser(
+          uid: 'u_admin',
+          nama: 'Admin',
+          identityNumber: '198001012010011001',
+          email: 'admin@usu.ac.id',
+          subRole: 'admin',
+          role: UserRole.admin,
+        ).toMap();
+        db.store.docs['reports/rep_photo_guard'] = {
+          'reporter_uid': 'u_pelapor',
+          'assigned_teknisi_uid': 'u_teknisi',
+          'location_id': 'loc_r101',
+          'category_id': 'cat_ac',
+          'status': 'in_progress',
+          'foto_sebelum_url': 'photo:before_same',
+          'confirmed_by_reporter': false,
+        };
+
+        for (final badPhoto in <String?>[
+          null,
+          '',
+          '   ',
+          'not-a-valid-ref',
+          'photo:spasi tidak boleh',
+          'photo:before_same',
+        ]) {
+          await expectLater(
+            service.updateReportStatus(
+              reportId: 'rep_photo_guard',
+              actorUid: 'u_teknisi',
+              newStatus: ReportStatus.resolved,
+              catatan: 'Selesai',
+              fotoSesudahUrl: badPhoto,
+            ),
+            throwsA(
+              predicate((e) => e.toString().contains('422 Validasi Gagal')),
+            ),
+            reason: 'Seharusnya menolak fotoSesudahUrl=$badPhoto',
+          );
+        }
+
+        // Menolak melampirkan fotoSesudahUrl saat status bukan resolved.
+        db.store.docs['reports/rep_photo_guard']!['status'] = 'assigned';
+        await expectLater(
+          service.updateReportStatus(
+            reportId: 'rep_photo_guard',
+            actorUid: 'u_teknisi',
+            newStatus: ReportStatus.inProgress,
+            catatan: 'Mulai',
+            fotoSesudahUrl: 'photo:after_early',
+          ),
+          throwsA(
+            predicate((e) => e.toString().contains('422 Validasi Gagal')),
+          ),
+        );
+      },
+    );
+
+    test(
+      'audit trail mencatat seluruh siklus hidup termasuk penolakan dan konfirmasi pelapor',
+      () async {
+        db.store.docs['users/u_admin'] = const AppUser(
+          uid: 'u_admin',
+          nama: 'Admin Kampus',
+          identityNumber: '198001012010011001',
+          email: 'admin@usu.ac.id',
+          subRole: 'admin',
+          role: UserRole.admin,
+        ).toMap();
+
+        final created = await service.submitReport(
+          reporter: pelapor,
+          location: lokasi,
+          category: kategori,
+          deskripsi: 'AC ruang kuliah mengeluarkan air terus-menerus.',
+          fotoSebelumUrl: 'photo:before_cycle',
+        );
+        final reportId = created['report_id'] as String;
+
+        await service.updateReportStatus(
+          reportId: reportId,
+          actorUid: 'u_admin',
+          newStatus: ReportStatus.verified,
+          catatan: 'Laporan terverifikasi.',
+        );
+        await service.updateReportStatus(
+          reportId: reportId,
+          actorUid: 'u_admin',
+          newStatus: ReportStatus.assigned,
+          catatan: 'Tugaskan teknisi.',
+          assignedTeknisiUid: 'u_teknisi',
+        );
+        await service.updateReportStatus(
+          reportId: reportId,
+          actorUid: 'u_teknisi',
+          newStatus: ReportStatus.inProgress,
+          catatan: 'Sedang diperbaiki.',
+        );
+        await service.updateReportStatus(
+          reportId: reportId,
+          actorUid: 'u_teknisi',
+          newStatus: ReportStatus.resolved,
+          catatan: 'Pipa pembuangan dibersihkan.',
+          fotoSesudahUrl: 'photo:after_cycle_1',
+        );
+        await service.confirmResolution(
+          reportId,
+          pelapor.uid,
+          diterima: false,
+          catatan: 'Masih menetes saat AC menyala.',
+        );
+        await service.updateReportStatus(
+          reportId: reportId,
+          actorUid: 'u_teknisi',
+          newStatus: ReportStatus.resolved,
+          catatan: 'Pipa diganti baru.',
+          fotoSesudahUrl: 'photo:after_cycle_2',
+        );
+        await service.confirmResolution(
+          reportId,
+          pelapor.uid,
+          diterima: true,
+          catatan: 'Sudah kering dan dingin.',
+        );
+
+        final logOps = db.store.ops
+            .where((o) => o.path.startsWith('reports/$reportId/logs/'))
+            .map((o) => (o.data['status_lama'], o.data['status_baru']))
+            .toList();
+        expect(logOps, [
+          (null, 'reported'),
+          ('reported', 'verified'),
+          ('verified', 'assigned'),
+          ('assigned', 'in_progress'),
+          ('in_progress', 'resolved'),
+          ('resolved', 'in_progress'),
+          ('in_progress', 'resolved'),
+          ('resolved', 'resolved'),
+        ]);
+      },
+    );
+
+    test(
+      'menolak akun tidak ditemukan atau deleted=true pada seluruh mutasi tiket',
+      () async {
+        db.store.docs['users/u_admin'] = const AppUser(
+          uid: 'u_admin',
+          nama: 'Admin',
+          identityNumber: '198001012010011001',
+          email: 'admin@usu.ac.id',
+          subRole: 'admin',
+          role: UserRole.admin,
+        ).toMap();
+        db.store.docs['users/u_pelapor_del'] = {
+          ...pelapor.toMap(),
+          'deleted': true,
+        };
+        const deletedPelapor = AppUser(
+          uid: 'u_pelapor_del',
+          nama: 'Terhapus',
+          identityNumber: '241402099',
+          email: 'del@students.usu.ac.id',
+          subRole: 'mahasiswa',
+          role: UserRole.pelapor,
+        );
+
+        await expectLater(
+          service.submitReport(
+            reporter: deletedPelapor,
+            location: lokasi,
+            category: kategori,
+            deskripsi: 'AC mati di ruang kelas lantai 1',
+            fotoSebelumUrl: 'photo:p1',
+          ),
+          throwsA(predicate((e) => e.toString().contains('403 Forbidden'))),
+        );
+
+        db.store.docs['reports/rep_del_actor'] = {
+          'reporter_uid': 'u_pelapor_del',
+          'assigned_teknisi_uid': 'u_teknisi_del',
+          'location_id': 'loc_r101',
+          'category_id': 'cat_ac',
+          'status': 'verified',
+          'upvotes_count': 1,
+          'supporter_uids': ['u_pelapor_del'],
+          'confirmed_by_reporter': false,
+        };
+
+        await expectLater(
+          service.addSupport(
+            reportId: 'rep_del_actor',
+            reporter: deletedPelapor,
+          ),
+          throwsStateError,
+        );
+
+        db.store.docs['users/u_teknisi_del'] = {
+          'nama': 'Teknisi Terhapus',
+          'email': 'tekdel@usu.ac.id',
+          'sub_role': 'teknisi',
+          'role': 'teknisi',
+          'deleted': true,
+        };
+        await expectLater(
+          service.updateReportStatus(
+            reportId: 'rep_del_actor',
+            actorUid: 'u_admin',
+            newStatus: ReportStatus.assigned,
+            catatan: 'Assign ke teknisi terhapus',
+            assignedTeknisiUid: 'u_teknisi_del',
+          ),
+          throwsA(
+            predicate((e) => e.toString().contains('422 Validasi Gagal')),
+          ),
+        );
+
+        db.store.docs['reports/rep_del_actor']!['status'] = 'in_progress';
+        await expectLater(
+          service.updateReportStatus(
+            reportId: 'rep_del_actor',
+            actorUid: 'u_teknisi_del',
+            newStatus: ReportStatus.resolved,
+            catatan: 'Selesai',
+            fotoSesudahUrl: 'photo:after_x',
+          ),
+          throwsA(predicate((e) => e.toString().contains('403 Forbidden'))),
+        );
+
+        db.store.docs['reports/rep_del_actor']!['status'] = 'resolved';
+        await expectLater(
+          service.confirmResolution(
+            'rep_del_actor',
+            'u_pelapor_del',
+            diterima: true,
+          ),
+          throwsA(predicate((e) => e.toString().contains('403 Forbidden'))),
+        );
+      },
+    );
+  });
+
+  group('ReportRepository.submitReportFeedback', () {
+    test(
+      'hanya mengizinkan rating 1-5 setelah pelapor asli mengonfirmasi penyelesaian',
+      () async {
+        final db = _FakeFirestore();
+        final repo = ReportRepository(firestore: db);
+        db.store.docs['reports/rep_fb'] = {
+          'reporter_uid': 'u_pelapor',
+          'status': 'in_progress',
+          'confirmed_by_reporter': false,
+        };
+
+        // Rating di luar 1..5 atau komentar > 500 karakter ditolak.
+        for (final invalidRating in [0, -1, 6]) {
+          await expectLater(
+            repo.submitReportFeedback(
+              reportId: 'rep_fb',
+              reporterUid: 'u_pelapor',
+              rating: invalidRating,
+            ),
+            throwsArgumentError,
+          );
+        }
+        await expectLater(
+          repo.submitReportFeedback(
+            reportId: 'rep_fb',
+            reporterUid: 'u_pelapor',
+            rating: 5,
+            comment: 'a' * 501,
+          ),
+          throwsArgumentError,
+        );
+
+        // Status belum resolved -> ditolak.
+        await expectLater(
+          repo.submitReportFeedback(
+            reportId: 'rep_fb',
+            reporterUid: 'u_pelapor',
+            rating: 5,
+          ),
+          throwsStateError,
+        );
+
+        // Status resolved tetapi belum dikonfirmasi -> ditolak.
+        db.store.docs['reports/rep_fb']!['status'] = 'resolved';
+        await expectLater(
+          repo.submitReportFeedback(
+            reportId: 'rep_fb',
+            reporterUid: 'u_pelapor',
+            rating: 5,
+          ),
+          throwsStateError,
+        );
+
+        // Setelah dikonfirmasi, bukan pelapor asli tetap ditolak.
+        db.store.docs['reports/rep_fb']!['confirmed_by_reporter'] = true;
+        await expectLater(
+          repo.submitReportFeedback(
+            reportId: 'rep_fb',
+            reporterUid: 'u_pendukung',
+            rating: 5,
+          ),
+          throwsStateError,
+        );
+
+        // Pelapor asli sukses mengirim rating 1..5, lalu pengiriman kedua ditolak.
+        await repo.submitReportFeedback(
+          reportId: 'rep_fb',
+          reporterUid: 'u_pelapor',
+          rating: 5,
+          comment: 'Sangat cepat dan rapi.',
+        );
+        expect(
+          db.store.docs['reports/rep_fb/feedback/u_pelapor']?['rating'],
+          5,
+        );
+        expect(
+          db.store.docs['reports/rep_fb/feedback/u_pelapor']?['comment'],
+          'Sangat cepat dan rapi.',
+        );
+        await expectLater(
+          repo.submitReportFeedback(
+            reportId: 'rep_fb',
+            reporterUid: 'u_pelapor',
+            rating: 4,
+          ),
+          throwsStateError,
+        );
+      },
+    );
+  });
+
+  group('ReportRepository.getReporterName', () {
+    test(
+      'menggunakan reporterName legacy tanpa membaca Firestore, lalu fallback ke supporters dan users',
+      () async {
+        final db = _FakeFirestore();
+        final repo = ReportRepository(firestore: db);
+
+        final legacyReport = Report(
+          id: 'rep_legacy',
+          ticketNumber: 'TKT-LEGACY',
+          reporterUid: 'u_legacy',
+          reporterName: 'Nama Legacy',
+          reporterSubRole: 'mahasiswa',
+          locationId: 'loc_1',
+          kodeRuangan: 'QR-1',
+          namaGedung: 'Gedung A',
+          namaRuangan: '101',
+          categoryId: 'cat_1',
+          namaObjek: 'AC',
+          prioritas: 'sedang',
+          prioritasRank: 3,
+          targetSlaJam: 12,
+          deskripsi: 'AC rusak.',
+          fotoSebelumUrl: 'photo:p1',
+          status: ReportStatus.reported,
+          upvotesCount: 1,
+          supporterUids: const ['u_legacy'],
+          confirmedByReporter: false,
+        );
+        db.store.throwPermissionDeniedOnReadPaths.addAll([
+          'reports/rep_legacy/supporters/u_legacy',
+          'users/u_legacy',
+        ]);
+        expect(await repo.getReporterName(legacyReport), 'Nama Legacy');
+
+        // Dokumen baru tanpa reporter_name membaca nama dari supporters/{uid} + cache.
+        db.store.docs['reports/rep_new/supporters/u_new'] = {
+          'user_uid': 'u_new',
+          'nama': 'Pelapor Supporter',
+        };
+        final newReport = Report(
+          id: 'rep_new',
+          ticketNumber: 'TKT-NEW',
+          reporterUid: 'u_new',
+          reporterSubRole: 'dosen',
+          locationId: 'loc_1',
+          kodeRuangan: 'QR-1',
+          namaGedung: 'Gedung A',
+          namaRuangan: '101',
+          categoryId: 'cat_1',
+          namaObjek: 'AC',
+          prioritas: 'sedang',
+          prioritasRank: 3,
+          targetSlaJam: 12,
+          deskripsi: 'AC rusak.',
+          fotoSebelumUrl: 'photo:p2',
+          status: ReportStatus.reported,
+          upvotesCount: 1,
+          supporterUids: const ['u_new'],
+          confirmedByReporter: false,
+        );
+        expect(await repo.getReporterName(newReport), 'Pelapor Supporter');
+        db.store.docs.remove('reports/rep_new/supporters/u_new');
+        expect(await repo.getReporterName(newReport), 'Pelapor Supporter');
+
+        // Jika supporters tidak tersedia, fallback membaca users/{uid}.
+        db.store.docs['users/u_fallback'] = {'nama': 'Pelapor Users'};
+        final fallbackReport = Report(
+          id: 'rep_fb_user',
+          ticketNumber: 'TKT-FB',
+          reporterUid: 'u_fallback',
+          reporterSubRole: 'staf',
+          locationId: 'loc_1',
+          kodeRuangan: 'QR-1',
+          namaGedung: 'Gedung A',
+          namaRuangan: '101',
+          categoryId: 'cat_1',
+          namaObjek: 'AC',
+          prioritas: 'sedang',
+          prioritasRank: 3,
+          targetSlaJam: 12,
+          deskripsi: 'AC rusak.',
+          fotoSebelumUrl: 'photo:p3',
+          status: ReportStatus.reported,
+          upvotesCount: 1,
+          supporterUids: const ['u_fallback'],
+          confirmedByReporter: false,
+        );
+        expect(await repo.getReporterName(fallbackReport), 'Pelapor Users');
+
+        // Mengembalikan null jika id/uid kosong atau tidak ditemukan di keduanya.
+        final missingReport = Report(
+          id: 'rep_missing',
+          ticketNumber: 'TKT-MISS',
+          reporterUid: 'u_missing',
+          reporterSubRole: 'mahasiswa',
+          locationId: 'loc_1',
+          kodeRuangan: 'QR-1',
+          namaGedung: 'Gedung A',
+          namaRuangan: '101',
+          categoryId: 'cat_1',
+          namaObjek: 'AC',
+          prioritas: 'sedang',
+          prioritasRank: 3,
+          targetSlaJam: 12,
+          deskripsi: 'AC rusak.',
+          fotoSebelumUrl: 'photo:p4',
+          status: ReportStatus.reported,
+          upvotesCount: 1,
+          supporterUids: const ['u_missing'],
+          confirmedByReporter: false,
+        );
+        expect(await repo.getReporterName(missingReport), isNull);
       },
     );
   });

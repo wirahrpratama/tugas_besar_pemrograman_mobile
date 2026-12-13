@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../models/report_models.dart';
 import '../../services/ai_classifier_service.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_icon_size.dart';
+import '../../theme/app_priority_style.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_button.dart';
@@ -51,17 +53,62 @@ class CategorySection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final list = kategoriList ?? const <FacilityCategory>[];
     final terpilih = list.where((c) => c.id == kategoriId).firstOrNull;
-    final saran = this.saran;
-    final pesanGagal = pesanSaranGagal;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (saran != null) ...[
-          _SaranCard(saran: saran, kategoriList: kategoriList),
+        _CategoryAiControls(
+          hasPhoto: hasPhoto,
+          kategoriList: kategoriList,
+          saran: saran,
+          memintaSaran: memintaSaran,
+          pesanSaranGagal: pesanSaranGagal,
+          onMintaSaran: onMintaSaran,
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        _CategoryDropdownSection(
+          fieldKey: fieldKey,
+          kategoriList: kategoriList,
+          list: list,
+          terpilih: terpilih,
+          saran: saran,
+          gagalMemuatKategori: gagalMemuatKategori,
+          onMuatUlangKategori: onMuatUlangKategori,
+          onKategoriChanged: onKategoriChanged,
+        ),
+      ],
+    );
+  }
+}
+
+class _CategoryAiControls extends StatelessWidget {
+  const _CategoryAiControls({
+    required this.hasPhoto,
+    required this.kategoriList,
+    required this.saran,
+    required this.memintaSaran,
+    required this.pesanSaranGagal,
+    required this.onMintaSaran,
+  });
+
+  final bool hasPhoto;
+  final List<FacilityCategory>? kategoriList;
+  final DamageClassificationResult? saran;
+  final bool memintaSaran;
+  final String? pesanSaranGagal;
+  final VoidCallback onMintaSaran;
+
+  @override
+  Widget build(BuildContext context) {
+    final currentSaran = saran;
+    final pesanGagal = pesanSaranGagal;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (currentSaran != null) ...[
+          _SaranCard(saran: currentSaran, kategoriList: kategoriList),
           const SizedBox(height: AppSpacing.sm),
         ],
         if (memintaSaran)
@@ -87,21 +134,53 @@ class CategorySection extends StatelessWidget {
           variant: AppButtonVariant.outline,
           icon: Icons.auto_awesome_outlined,
           label: hasPhoto
-              ? saran == null
+              ? currentSaran == null
                     ? 'Saran foto'
                     : 'Ulangi saran foto'
-              : saran == null
+              : currentSaran == null
               ? 'Minta saran AI'
               : 'Minta saran ulang',
           onPressed: memintaSaran ? null : onMintaSaran,
         ),
-        const SizedBox(height: AppSpacing.lg),
+      ],
+    );
+  }
+}
+
+class _CategoryDropdownSection extends StatelessWidget {
+  const _CategoryDropdownSection({
+    required this.fieldKey,
+    required this.kategoriList,
+    required this.list,
+    required this.terpilih,
+    required this.saran,
+    required this.gagalMemuatKategori,
+    required this.onMuatUlangKategori,
+    required this.onKategoriChanged,
+  });
+
+  final GlobalKey<FormFieldState<String>> fieldKey;
+  final List<FacilityCategory>? kategoriList;
+  final List<FacilityCategory> list;
+  final FacilityCategory? terpilih;
+  final DamageClassificationResult? saran;
+  final bool gagalMemuatKategori;
+  final VoidCallback onMuatUlangKategori;
+  final ValueChanged<String?> onKategoriChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final selected = terpilih;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         // Nilai = id kategori (String), bukan objek FacilityCategory: model
         // tidak meng-override ==, jadi objek baru dari stream tidak akan
         // "sama" dengan pilihan lama (pelajaran dari langkah 4).
         DropdownButtonFormField<String>(
           key: fieldKey,
-          initialValue: terpilih?.id,
+          initialValue: selected?.id,
           isExpanded: true,
           // Bawaan DropdownButton memakai titleMedium (w600) sehingga nilai
           // terpilih tampak lebih tebal dari teks input; samakan ke bodyLarge
@@ -147,11 +226,11 @@ class CategorySection extends StatelessWidget {
                 'master kategori.',
           ),
         ],
-        if (terpilih != null) ...[
+        if (selected != null) ...[
           const SizedBox(height: AppSpacing.md),
-          _PrioritasRow(saran: saran, kategori: terpilih),
+          _PrioritasRow(saran: saran, kategori: selected),
         ],
-        if (terpilih == null && kategoriList != null && list.isNotEmpty)
+        if (selected == null && kategoriList != null && list.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.xs),
             child: Text(
@@ -196,7 +275,7 @@ class _SaranCard extends StatelessWidget {
               children: [
                 const Icon(
                   Icons.auto_awesome,
-                  size: 18,
+                  size: AppIconSize.button,
                   color: AppColors.secondary,
                 ),
                 const SizedBox(width: AppSpacing.sm),
@@ -261,26 +340,9 @@ class PriorityChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (background, foreground, icon) = switch (prioritas.toLowerCase()) {
-      'darurat' => (
-        AppColors.dangerContainer,
-        AppColors.dangerOnContainer,
-        Icons.priority_high,
-      ),
-      'tinggi' => (
-        AppColors.warningContainer,
-        AppColors.warningOnContainer,
-        Icons.keyboard_double_arrow_up,
-      ),
-      'sedang' => (AppColors.infoContainer, AppColors.info, Icons.drag_handle),
-      _ => (
-        AppColors.successContainer,
-        AppColors.primaryOnContainer,
-        Icons.keyboard_arrow_down,
-      ),
-    };
+    final style = AppPriorityStyle.of(prioritas);
     return Semantics(
-      label: 'Prioritas ${labelPrioritas(prioritas)}',
+      label: 'Prioritas ${style.label}',
       excludeSemantics: true,
       child: Container(
         padding: const EdgeInsets.symmetric(
@@ -288,18 +350,18 @@ class PriorityChip extends StatelessWidget {
           vertical: AppSpacing.xs,
         ),
         decoration: BoxDecoration(
-          color: background,
+          color: style.background,
           borderRadius: BorderRadius.circular(AppRadius.pill),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 16, color: foreground),
+            Icon(style.icon, size: AppIconSize.sm, color: style.foreground),
             const SizedBox(width: AppSpacing.xs),
             Text(
-              labelPrioritas(prioritas),
+              style.label,
               style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                color: foreground,
+                color: style.foreground,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -323,7 +385,7 @@ class _InfoText extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 16, color: color),
+        Icon(icon, size: AppIconSize.sm, color: color),
         const SizedBox(width: AppSpacing.xs),
         Expanded(
           child: Text(

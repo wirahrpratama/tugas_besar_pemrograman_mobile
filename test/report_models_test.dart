@@ -317,6 +317,8 @@ void main() {
     test('memetakan dokumen lengkap dengan Timestamp dan toMap', () {
       final created = DateTime.utc(2026, 11, 17, 10, 0);
       final deadline = DateTime.utc(2026, 11, 17, 16, 0);
+      final resolved = DateTime.utc(2026, 11, 17, 11, 0);
+      final cancelled = DateTime.utc(2026, 11, 17, 11, 15);
       final updated = DateTime.utc(2026, 11, 17, 11, 30);
 
       final doc = _FakeDocumentSnapshot(
@@ -347,6 +349,8 @@ void main() {
           'confirmed_by_reporter': true,
           'created_at': Timestamp.fromDate(created),
           'sla_deadline': Timestamp.fromDate(deadline),
+          'resolved_at': Timestamp.fromDate(resolved),
+          'cancelled_at': Timestamp.fromDate(cancelled),
           'updated_at': Timestamp.fromDate(updated),
         },
       );
@@ -359,6 +363,8 @@ void main() {
       expect(report.confirmedByReporter, isTrue);
       expect(report.createdAt, created.toLocal());
       expect(report.slaDeadline, deadline.toLocal());
+      expect(report.resolvedAt, resolved.toLocal());
+      expect(report.cancelledAt, cancelled.toLocal());
       expect(report.updatedAt, updated.toLocal());
 
       final map = report.toMap();
@@ -367,6 +373,7 @@ void main() {
       expect(map['supporter_uids'], ['u1', 'u2']);
       expect(map['created_at'], isA<Timestamp>());
       expect((map['created_at'] as Timestamp).toDate(), created.toLocal());
+      expect((map['cancelled_at'] as Timestamp).toDate(), cancelled.toLocal());
       expect(Report.fromMap('rep_123456', map).toMap(), map);
     });
 
@@ -385,6 +392,7 @@ void main() {
           'confirmed_by_reporter': null,
           'created_at': null,
           'sla_deadline': null,
+          'cancelled_at': null,
           'updated_at': null,
         },
       );
@@ -397,9 +405,11 @@ void main() {
       expect(report.fotoSesudahUrl, isNull);
       expect(report.confirmedByReporter, isFalse);
       expect(report.createdAt, isNull);
+      expect(report.cancelledAt, isNull);
 
       final map = report.toMap();
       expect(map['created_at'], isNull);
+      expect(map['cancelled_at'], isNull);
       expect(map['foto_sesudah_url'], isNull);
     });
 
@@ -699,6 +709,81 @@ void main() {
       expect(plain.pendingEmail, isNull);
       expect(plain.toMap().containsKey('photo_url'), isFalse);
       expect(plain.toMap().containsKey('pending_email'), isFalse);
+    });
+  });
+
+  group('Safe numeric parsing fromMap', () {
+    test(
+      'mengonversi angka bertipe String/double dan fallback aman untuk tipe tak valid',
+      () {
+        final loc = CampusLocation.fromMap('loc_str', {
+          'kode_ruangan': 'QR-101',
+          'nama_gedung': 'Gedung A',
+          'nama_ruangan': 'R.101',
+          'lantai': '3',
+        });
+        expect(loc.lantai, 3);
+
+        final locInvalid = CampusLocation.fromMap('loc_bad', {
+          'lantai': {'unexpected': true},
+        });
+        expect(locInvalid.lantai, 1);
+
+        final cat = FacilityCategory.fromMap('cat_str', {
+          'nama_objek': 'AC',
+          'prioritas_default': 'tinggi',
+          'target_sla_jam': '6.5',
+        });
+        expect(cat.targetSlaJam, 6);
+
+        final report = Report.fromMap('rep_str', {
+          'prioritas': 'tinggi',
+          'prioritas_rank': '2',
+          'target_sla_jam': true,
+          'upvotes_count': '4',
+        });
+        expect(report.prioritasRank, 2);
+        expect(report.targetSlaJam, 12);
+        expect(report.upvotesCount, 4);
+
+        final feedback = ReportFeedback.fromMap({
+          'reporter_uid': 'u1',
+          'rating': '5',
+          'comment': 'Bagus',
+        });
+        expect(feedback.rating, 5);
+
+        final feedbackBad = ReportFeedback.fromMap({
+          'reporter_uid': 'u1',
+          'rating': false,
+        });
+        expect(feedbackBad.rating, 0);
+      },
+    );
+  });
+
+  group('UserRole.tryFromString & ReportStatus.tryFromString', () {
+    test('tryFromString hanya menerima nilai resmi termasuk spasi pinggir', () {
+      expect(UserRole.tryFromString('pelapor'), UserRole.pelapor);
+      expect(UserRole.tryFromString(' admin '), UserRole.admin);
+      expect(UserRole.tryFromString('teknisi'), UserRole.teknisi);
+      expect(UserRole.tryFromString('unknown'), isNull);
+      expect(UserRole.tryFromString(''), isNull);
+      expect(UserRole.tryFromString(null), isNull);
+
+      expect(ReportStatus.tryFromString('reported'), ReportStatus.reported);
+      expect(ReportStatus.tryFromString('verified'), ReportStatus.verified);
+      expect(ReportStatus.tryFromString('assigned'), ReportStatus.assigned);
+      expect(
+        ReportStatus.tryFromString(' in_progress '),
+        ReportStatus.inProgress,
+      );
+      expect(ReportStatus.tryFromString('resolved'), ReportStatus.resolved);
+      expect(ReportStatus.tryFromString('rejected'), ReportStatus.rejected);
+      expect(ReportStatus.tryFromString('cancelled'), ReportStatus.cancelled);
+      expect(ReportStatus.tryFromString('archived'), isNull);
+      expect(ReportStatus.tryFromString(''), isNull);
+      expect(ReportStatus.tryFromString(null), isNull);
     });
   });
 }

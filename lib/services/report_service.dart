@@ -15,6 +15,23 @@ class ReportService {
     'darurat',
   };
 
+  static const Set<String> _validPelaporSubRoles = {
+    'mahasiswa',
+    'dosen',
+    'staf',
+  };
+
+  static final RegExp _photoRefPattern = RegExp(r'^photo:[A-Za-z0-9_-]+$');
+  static final RegExp _httpUrlPattern = RegExp(r'^https?://\S+$');
+
+  /// Memvalidasi format referensi foto (`photo:<id>` atau URL `http/https`).
+  static bool isValidPhotoUrl(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty || trimmed.length > 2048) return false;
+    return _photoRefPattern.hasMatch(trimmed) ||
+        _httpUrlPattern.hasMatch(trimmed);
+  }
+
   /// Nilai status (string Firestore) yang dianggap tiket masih aktif.
   static const List<String> _activeStatusValues = [
     'reported',
@@ -71,6 +88,18 @@ class ReportService {
     return value.whereType<String>().toList();
   }
 
+  static int _parseInt(dynamic value, int fallback) {
+    if (value is num) return value.toInt();
+    if (value is String) {
+      final trimmed = value.trim();
+      final asInt = int.tryParse(trimmed);
+      if (asInt != null) return asInt;
+      final asDouble = double.tryParse(trimmed);
+      if (asDouble != null && asDouble.isFinite) return asDouble.toInt();
+    }
+    return fallback;
+  }
+
   /// Tabel peran perubahan status lewat [updateReportStatus]:
   /// - verified / rejected / assigned : hanya admin
   /// - in_progress / resolved         : hanya teknisi yang ditugaskan di tiket
@@ -122,7 +151,11 @@ class ReportService {
           user == null) {
         throw StateError('Tiket atau profil pelapor tidak ditemukan.');
       }
-      if (user['role'] != UserRole.pelapor.name) {
+      if (user['deleted'] == true) {
+        throw StateError('Akun pelapor sudah tidak aktif.');
+      }
+      if (UserRole.tryFromString(user['role']?.toString()) !=
+          UserRole.pelapor) {
         throw StateError('Hanya akun pelapor yang dapat mendukung tiket.');
       }
       if (!_activeStatusValues.contains(data['status'])) {
@@ -141,9 +174,14 @@ class ReportService {
         };
       }
 
+      final serverNama = (user['nama'] ?? '').toString();
+      final effectiveNama = serverNama.trim().isNotEmpty
+          ? serverNama
+          : reporter.nama.trim();
+
       transaction.set(supporterRef, {
         'user_uid': reporter.uid,
-        'nama': (user['nama'] ?? reporter.nama).toString(),
+        'nama': effectiveNama,
         'created_at': FieldValue.serverTimestamp(),
       });
       transaction.update(reportRef, {
@@ -182,6 +220,14 @@ class ReportService {
         '403 Forbidden: Hanya akun pelapor yang dapat membuat laporan.',
       );
     }
+    if (location.id.trim().isEmpty || category.id.trim().isEmpty) {
+      throw Exception(
+        '422 Validasi Gagal: Lokasi dan kategori fasilitas wajib dipilih.',
+      );
+    }
+    if (category.targetSlaJam < 1 || category.targetSlaJam > 720) {
+      throw Exception('422 Validasi Gagal: Target SLA kategori tidak valid.');
+    }
     final trimmedDeskripsi = deskripsi.trim();
     if (trimmedDeskripsi.length < 15 || trimmedDeskripsi.length > 500) {
       throw Exception(
@@ -189,9 +235,9 @@ class ReportService {
       );
     }
     final trimmedFoto = fotoSebelumUrl.trim();
-    if (trimmedFoto.isEmpty || trimmedFoto.length > 2048) {
+    if (!isValidPhotoUrl(trimmedFoto)) {
       throw Exception(
-        '422 Validasi Gagal: Foto sebelum perbaikan wajib dilampirkan.',
+        '422 Validasi Gagal: Foto sebelum perbaikan wajib dilampirkan dengan format yang valid.',
       );
     }
 
@@ -224,21 +270,30 @@ class ReportService {
       final lockSnap = await transaction.get(lockRef);
       final reporterSnap = await transaction.get(reporterRef);
       final reporterData = reporterSnap.data();
+      if (!reporterSnap.exists ||
+          reporterData == null ||
+          reporterData['deleted'] == true) {
+        throw Exception(
+          '403 Forbidden: Akun pelapor tidak ditemukan atau tidak aktif.',
+        );
+      }
+      if (UserRole.tryFromString(reporterData['role']?.toString()) !=
+          UserRole.pelapor) {
+        throw Exception(
+          '403 Forbidden: Hanya akun pelapor yang dapat membuat laporan.',
+        );
+      }
       var effectiveReporterName = reporter.nama.trim();
       var effectiveReporterSubRole = reporter.subRole.trim();
-      if (reporterSnap.exists && reporterData != null) {
-        final serverRole = (reporterData['role'] ?? '').toString().trim();
-        if (serverRole.isNotEmpty && serverRole != UserRole.pelapor.name) {
-          throw Exception(
-            '403 Forbidden: Hanya akun pelapor yang dapat membuat laporan.',
-          );
-        }
-        final serverNama = (reporterData['nama'] ?? '').toString();
-        final serverSubRole = (reporterData['sub_role'] ?? '')
-            .toString()
-            .trim();
-        if (serverNama.trim().isNotEmpty) effectiveReporterName = serverNama;
-        if (serverSubRole.isNotEmpty) effectiveReporterSubRole = serverSubRole;
+      final serverNama = (reporterData['nama'] ?? '').toString();
+      final serverSubRole = (reporterData['sub_role'] ?? '')
+          .toString()
+          .trim()
+          .toLowerCase();
+      if (serverNama.trim().isNotEmpty) effectiveReporterName = serverNama;
+      if (serverSubRole.isNotEmpty) effectiveReporterSubRole = serverSubRole;
+      if (!_validPelaporSubRoles.contains(effectiveReporterSubRole)) {
+        throw Exception('422 Validasi Gagal: Sub-peran pelapor tidak valid.');
       }
 
       DocumentReference<Map<String, dynamic>>? existingRef;
@@ -319,7 +374,6 @@ class ReportService {
       transaction.set(reportRef, {
         'ticket_number': ticketNumber,
         'reporter_uid': reporter.uid,
-        'reporter_name': effectiveReporterName,
         'reporter_sub_role': effectiveReporterSubRole,
         'location_id': location.id,
         'kode_ruangan': location.kodeRuangan,
@@ -445,8 +499,16 @@ class ReportService {
           : null;
 
       final actorData = actorSnap.data();
-      if (!actorSnap.exists || actorData == null) {
-        throw Exception('403 Forbidden: Akun pengguna tidak ditemukan.');
+      final actorRole = actorData == null
+          ? null
+          : UserRole.tryFromString(actorData['role']?.toString());
+      if (!actorSnap.exists ||
+          actorData == null ||
+          actorData['deleted'] == true ||
+          actorRole == null) {
+        throw Exception(
+          '403 Forbidden: Akun pengguna tidak ditemukan atau tidak aktif.',
+        );
       }
       final actor = AppUser.fromMap(actorUid, actorData);
 
@@ -455,12 +517,21 @@ class ReportService {
         throw Exception('Laporan tidak ditemukan.');
       }
 
-      final currentStatus = ReportStatus.fromString(
-        (data['status'] ?? 'reported').toString(),
+      final currentStatus = ReportStatus.tryFromString(
+        data['status']?.toString(),
       );
+      if (currentStatus == null) {
+        throw Exception(
+          '422 Transisi Ilegal: Status laporan saat ini tidak valid.',
+        );
+      }
 
       // ---- Otorisasi berdasarkan tabel peran ----
-      final currentAssignedUid = data['assigned_teknisi_uid'] as String?;
+      final rawAssignedUid = data['assigned_teknisi_uid']?.toString().trim();
+      final currentAssignedUid =
+          (rawAssignedUid == null || rawAssignedUid.isEmpty)
+          ? null
+          : rawAssignedUid;
       if (!canChangeStatus(
         role: actor.role,
         actorUid: actorUid,
@@ -486,12 +557,13 @@ class ReportService {
       }
 
       // ---- Validasi parameter ----
-      if (newStatus == ReportStatus.rejected && catatan.trim().isEmpty) {
+      final trimmedCatatan = catatan.trim();
+      if (newStatus == ReportStatus.rejected && trimmedCatatan.isEmpty) {
         throw Exception(
           '422 Validasi Gagal: Alasan penolakan (catatan) wajib diisi.',
         );
       }
-      if (catatan.length > 500) {
+      if (trimmedCatatan.length > 500) {
         throw Exception('422 Validasi Gagal: Catatan maksimal 500 karakter.');
       }
 
@@ -509,15 +581,24 @@ class ReportService {
           );
         }
         final teknisiData = teknisiSnap?.data();
-        if (teknisiSnap == null || !teknisiSnap.exists || teknisiData == null) {
+        if (teknisiSnap == null ||
+            !teknisiSnap.exists ||
+            teknisiData == null ||
+            teknisiData['deleted'] == true) {
           throw Exception(
-            '422 Validasi Gagal: Teknisi yang dipilih tidak ditemukan.',
+            '422 Validasi Gagal: Teknisi yang dipilih tidak ditemukan atau tidak aktif.',
+          );
+        }
+        if (UserRole.tryFromString(teknisiData['role']?.toString()) !=
+            UserRole.teknisi) {
+          throw Exception(
+            '422 Validasi Gagal: Pengguna yang dipilih bukan berperan Teknisi.',
           );
         }
         final teknisi = AppUser.fromMap(assignedTeknisiUid, teknisiData);
-        if (teknisi.role != UserRole.teknisi) {
+        if (teknisi.nama.trim().isEmpty) {
           throw Exception(
-            '422 Validasi Gagal: Pengguna yang dipilih bukan berperan Teknisi.',
+            '422 Validasi Gagal: Profil teknisi belum lengkap (nama kosong).',
           );
         }
         teknisiNama = teknisi.nama;
@@ -530,13 +611,19 @@ class ReportService {
       }
 
       final trimmedFotoSesudah = fotoSesudahUrl?.trim();
-      if (newStatus == ReportStatus.resolved &&
-          (trimmedFotoSesudah == null ||
-              trimmedFotoSesudah.isEmpty ||
-              trimmedFotoSesudah.length > 2048)) {
-        throw Exception(
-          '422 Validasi Gagal: Teknisi wajib mengunggah Foto Sesudah perbaikan sebelum menutup tiket ke Resolved.',
-        );
+      if (newStatus == ReportStatus.resolved) {
+        if (trimmedFotoSesudah == null ||
+            !isValidPhotoUrl(trimmedFotoSesudah)) {
+          throw Exception(
+            '422 Validasi Gagal: Teknisi wajib mengunggah Foto Sesudah perbaikan yang valid sebelum menutup tiket ke Resolved.',
+          );
+        }
+        final fotoSebelum = (data['foto_sebelum_url'] ?? '').toString().trim();
+        if (fotoSebelum.isNotEmpty && trimmedFotoSesudah == fotoSebelum) {
+          throw Exception(
+            '422 Validasi Gagal: Foto sesudah tidak boleh sama dengan foto sebelum perbaikan.',
+          );
+        }
       }
 
       // Dokumen kunci dibaca (bila perlu) sebelum penulisan apa pun.
@@ -590,7 +677,7 @@ class ReportService {
         'actor_role': actor.role.name,
         'status_lama': currentStatus.value,
         'status_baru': newStatus.value,
-        'catatan': catatan,
+        'catatan': trimmedCatatan,
         'created_at': FieldValue.serverTimestamp(),
       });
     });
@@ -632,16 +719,17 @@ class ReportService {
       final actorSnap = await transaction.get(actorRef);
       final reportSnap = await transaction.get(reportRef);
       final actorData = actorSnap.data();
-      String? actorNamaFromProfile;
-      if (actorSnap.exists && actorData != null) {
-        final actor = AppUser.fromMap(reporterUid, actorData);
-        if (actor.role != UserRole.pelapor) {
-          throw StateError(
-            'Hanya akun pelapor yang dapat membatalkan laporan.',
-          );
-        }
-        actorNamaFromProfile = actor.nama;
+      if (!actorSnap.exists ||
+          actorData == null ||
+          actorData['deleted'] == true) {
+        throw StateError('Akun pelapor tidak ditemukan atau tidak aktif.');
       }
+      if (UserRole.tryFromString(actorData['role']?.toString()) !=
+          UserRole.pelapor) {
+        throw StateError('Hanya akun pelapor yang dapat membatalkan laporan.');
+      }
+      final actor = AppUser.fromMap(reporterUid, actorData);
+      final actorNamaFromProfile = actor.nama;
 
       final data = reportSnap.data();
       if (!reportSnap.exists || data == null) {
@@ -649,11 +737,12 @@ class ReportService {
       }
 
       final reporterId = (data['reporter_uid'] ?? '').toString();
-      final status = ReportStatus.fromString(
-        (data['status'] ?? 'reported').toString(),
-      );
+      final status = ReportStatus.tryFromString(data['status']?.toString());
+      if (status == null) {
+        throw StateError('Status laporan tidak valid.');
+      }
       final supporterUids = _stringList(data['supporter_uids']);
-      final upvotesCount = (data['upvotes_count'] as num?)?.toInt() ?? 1;
+      final upvotesCount = _parseInt(data['upvotes_count'], 1);
       if (!canReporterCancel(
         status: status,
         reporterUid: reporterId,
@@ -684,8 +773,9 @@ class ReportService {
       if (shouldDeleteLock) transaction.delete(lockRef);
       transaction.set(logRef, {
         'actor_uid': reporterUid,
-        'actor_nama':
-            actorNamaFromProfile ?? (data['reporter_name'] ?? '').toString(),
+        'actor_nama': actorNamaFromProfile.trim().isNotEmpty
+            ? actorNamaFromProfile
+            : (data['reporter_name'] ?? '').toString(),
         'actor_role': UserRole.pelapor.name,
         'status_lama': ReportStatus.reported.value,
         'status_baru': ReportStatus.cancelled.value,
@@ -719,8 +809,13 @@ class ReportService {
       final snap = await transaction.get(reportRef);
 
       final actorData = actorSnap.data();
-      if (!actorSnap.exists || actorData == null) {
-        throw Exception('403 Forbidden: Akun pengguna tidak ditemukan.');
+      if (!actorSnap.exists ||
+          actorData == null ||
+          actorData['deleted'] == true ||
+          UserRole.tryFromString(actorData['role']?.toString()) == null) {
+        throw Exception(
+          '403 Forbidden: Akun pengguna tidak ditemukan atau tidak aktif.',
+        );
       }
       final actor = AppUser.fromMap(actorUid, actorData);
 
@@ -735,8 +830,8 @@ class ReportService {
         );
       }
 
-      final currentStatus = ReportStatus.fromString(
-        (data['status'] ?? 'reported').toString(),
+      final currentStatus = ReportStatus.tryFromString(
+        data['status']?.toString(),
       );
       if (currentStatus != ReportStatus.resolved) {
         throw Exception(

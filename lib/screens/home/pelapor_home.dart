@@ -9,8 +9,10 @@ import '../../services/photo_store.dart';
 import '../../services/report_repository.dart';
 import '../../services/report_service.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_icon_size.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
+import '../../utils/error_messages.dart';
 import '../../widgets/app_top_bar.dart';
 import '../../widgets/pelapor_bottom_nav_bar.dart';
 import '../profile/profile_screen.dart';
@@ -42,8 +44,7 @@ class PelaporHome extends StatefulWidget {
   State<PelaporHome> createState() => _PelaporHomeState();
 }
 
-class _PelaporHomeState extends State<PelaporHome>
-    with WidgetsBindingObserver {
+class _PelaporHomeState extends State<PelaporHome> with WidgetsBindingObserver {
   late PelaporTab _currentTab;
   late final TextEditingController _searchController;
   late final PageController _heroController;
@@ -59,6 +60,7 @@ class _PelaporHomeState extends State<PelaporHome>
   DateTimeRange? _historyDateRange;
   int _heroPage = 0;
   int _queuedReportsCount = 0;
+  bool _checkingQueue = false;
   bool _flushingQueue = false;
   DateTime? _lastAutoFlushAt;
 
@@ -80,76 +82,84 @@ class _PelaporHomeState extends State<PelaporHome>
   }
 
   Future<void> _refreshAndFlushQueue({bool notifyOnFailure = false}) async {
-    if (_flushingQueue) return;
-    const queue = OfflineReportQueue();
-    final items = await queue.loadQueue(widget.user.uid);
-    if (!mounted) return;
-    setState(() => _queuedReportsCount = items.length);
-    if (items.isEmpty) return;
-
-    PhotoStore? photoStore;
-    ReportService? reportService;
+    if (_checkingQueue || _flushingQueue) return;
+    _checkingQueue = true;
     try {
-      photoStore = context.read<PhotoStore?>();
-      reportService = context.read<ReportService?>();
-    } catch (_) {
-      photoStore = null;
-      reportService = null;
-    }
-    if (photoStore == null || reportService == null) return;
+      const queue = OfflineReportQueue();
+      final items = await queue.loadQueue(widget.user.uid);
+      if (!mounted) return;
+      setState(() => _queuedReportsCount = items.length);
+      if (items.isEmpty) return;
 
-    setState(() => _flushingQueue = true);
-    _lastAutoFlushAt = DateTime.now();
-    late final ({
-      int sent,
-      int remaining,
-      int droppedMissingPhoto,
-      String? lastError,
-    })
-    result;
-    try {
-      result = await queue.flushQueue(
+      PhotoStore? photoStore;
+      ReportService? reportService;
+      try {
+        photoStore = context.read<PhotoStore?>();
+        reportService = context.read<ReportService?>();
+      } catch (_) {
+        photoStore = null;
+        reportService = null;
+      }
+      if (photoStore == null || reportService == null) return;
+
+      setState(() => _flushingQueue = true);
+      _lastAutoFlushAt = DateTime.now();
+      final result = await queue.flushQueue(
         reporter: widget.user,
         photoStore: photoStore,
         reportService: reportService,
       );
+      if (!mounted) return;
+      setState(() => _queuedReportsCount = result.remaining);
+
+      final messenger = ScaffoldMessenger.of(context);
+      if (result.sent > 0) {
+        final dropNote = result.droppedMissingPhoto > 0
+            ? ' (${result.droppedMissingPhoto} draf tanpa foto dilewati.)'
+            : '';
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              '${result.sent} laporan dari antrean offline berhasil dikirim.$dropNote',
+            ),
+          ),
+        );
+      } else if (result.droppedMissingPhoto > 0) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              '${result.droppedMissingPhoto} draf offline dilewati karena file foto sudah hilang.',
+            ),
+          ),
+        );
+      } else if (notifyOnFailure && result.remaining > 0) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              result.lastError ??
+                  'Koneksi belum stabil. Laporan tetap tersimpan di antrean offline.',
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      if (notifyOnFailure && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              friendlyErrorMessage(
+                error,
+                fallback: 'Gagal memproses antrean laporan offline.',
+              ),
+            ),
+          ),
+        );
+      }
     } finally {
-      if (mounted) {
+      _checkingQueue = false;
+      if (mounted && _flushingQueue) {
         setState(() => _flushingQueue = false);
       }
-    }
-    if (!mounted) return;
-    setState(() => _queuedReportsCount = result.remaining);
-
-    final messenger = ScaffoldMessenger.of(context);
-    if (result.sent > 0) {
-      final dropNote = result.droppedMissingPhoto > 0
-          ? ' (${result.droppedMissingPhoto} draf tanpa foto dilewati.)'
-          : '';
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            '${result.sent} laporan dari antrean offline berhasil dikirim.$dropNote',
-          ),
-        ),
-      );
-    } else if (result.droppedMissingPhoto > 0) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            '${result.droppedMissingPhoto} draf offline dilewati karena file foto sudah hilang.',
-          ),
-        ),
-      );
-    } else if (notifyOnFailure && result.remaining > 0) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            result.lastError ??
-                'Koneksi belum stabil. Laporan tetap tersimpan di antrean offline.',
-          ),
-        ),
-      );
     }
   }
 
@@ -260,7 +270,7 @@ class _PelaporHomeState extends State<PelaporHome>
     }
 
     if (repo == null) {
-      _openScanQr();
+      _openScanQr(initialCategoryId: initialCategoryId);
       return;
     }
 
@@ -387,6 +397,91 @@ class _PelaporHomeState extends State<PelaporHome>
     );
   }
 
+  List<Widget> _buildAppBarActions(BuildContext context) {
+    if (_currentTab != PelaporTab.beranda &&
+        _currentTab != PelaporTab.riwayat) {
+      return const [];
+    }
+    return [
+      _UpdatesBellButton(
+        uid: widget.user.uid,
+        onPressed: _openUpdates,
+        onStatusChanged: (report) {
+          if (!mounted) return;
+          final label = ReportStatusBadgeStyle.fromStatus(report.status).label;
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Status ${report.namaObjek.isEmpty ? "laporan" : report.namaObjek}: $label',
+                ),
+                action: SnackBarAction(
+                  label: 'Lihat',
+                  onPressed: () => _openReportTracking(context, report),
+                ),
+              ),
+            );
+        },
+      ),
+    ];
+  }
+
+  Widget _buildTabContent(BuildContext context) {
+    return switch (_currentTab) {
+      PelaporTab.beranda || PelaporTab.pindai => PelaporBerandaTab(
+        categoriesStream: _categoriesHolder?.stream,
+        reportsStream: _reportsHolder?.stream ?? const Stream.empty(),
+        searchController: _searchController,
+        heroController: _heroController,
+        heroPage: _heroPage,
+        searchQuery: _searchQuery,
+        priorityFilter: _priorityFilter,
+        queuedReportsCount: _queuedReportsCount,
+        flushingQueue: _flushingQueue,
+        filterCategories: _filterCategories,
+        filterReports: _filterReports,
+        onSearchChanged: (value) => setState(() => _searchQuery = value),
+        onClearFilters: _clearSearchAndFilters,
+        onOpenPriorityFilter: () => _showPriorityFilterSheet(context),
+        onFlushQueue: () => _refreshAndFlushQueue(notifyOnFailure: true),
+        onHeroPageChanged: (index) => setState(() => _heroPage = index),
+        onScanQr: _openScanQr,
+        onSelectRoom: _openManualLocation,
+        onViewHistory: () => setState(() => _currentTab = PelaporTab.riwayat),
+        onShowAllCategories: (categories) =>
+            _showAllCategoriesSheet(context, categories),
+        onCategoryTap: (cat) => _handleCategoryTap(context, cat),
+        onInspectReport: (report) => _openReportTracking(context, report),
+        onShowProcessGuide: () => _showProcessGuideSheet(context),
+      ),
+      PelaporTab.riwayat => PelaporHistoryTab(
+        userUid: widget.user.uid,
+        reportsStream: _reportsHolder?.stream ?? const Stream.empty(),
+        searchController: _searchController,
+        searchQuery: _searchQuery,
+        hasPriorityFilter: _priorityFilter != null,
+        statusFilter: _historyStatusFilter,
+        dateRange: _historyDateRange,
+        filterReports: _filterHistoryReports,
+        onSearchChanged: (value) => setState(() => _searchQuery = value),
+        onClearFilters: _clearSearchAndFilters,
+        onOpenPriorityFilter: () => _showPriorityFilterSheet(context),
+        onStatusFilterChanged: (status) =>
+            setState(() => _historyStatusFilter = status),
+        onSelectDateRange: _selectHistoryDateRange,
+        onClearDateRange: () => setState(() => _historyDateRange = null),
+        onInspectReport: (report) => _showReportQuickDetail(context, report),
+        onOpenChat: (report) => _openReportChat(context, report),
+      ),
+      PelaporTab.profil => ProfileScreen(
+        uid: widget.user.uid,
+        userName: widget.user.nama,
+        showAppBar: false,
+      ),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -401,89 +496,9 @@ class _PelaporHomeState extends State<PelaporHome>
         userName: widget.user.nama,
         photoUrl: widget.user.photoUrl,
         isProfileActive: _currentTab == PelaporTab.profil,
-        extraActions:
-            _currentTab == PelaporTab.beranda ||
-                _currentTab == PelaporTab.riwayat
-            ? [
-                _UpdatesBellButton(
-                  uid: widget.user.uid,
-                  onPressed: _openUpdates,
-                  onStatusChanged: (report) {
-                    if (!mounted) return;
-                    final label = ReportStatusBadgeStyle.fromStatus(
-                      report.status,
-                    ).label;
-                    ScaffoldMessenger.of(context)
-                      ..hideCurrentSnackBar()
-                      ..showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Status ${report.namaObjek.isEmpty ? "laporan" : report.namaObjek}: $label',
-                          ),
-                          action: SnackBarAction(
-                            label: 'Lihat',
-                            onPressed: () =>
-                                _openReportTracking(context, report),
-                          ),
-                        ),
-                      );
-                  },
-                ),
-              ]
-            : const [],
+        extraActions: _buildAppBarActions(context),
       ),
-      body: switch (_currentTab) {
-        PelaporTab.beranda || PelaporTab.pindai => PelaporBerandaTab(
-          categoriesStream: _categoriesHolder?.stream,
-          reportsStream: _reportsHolder?.stream ?? const Stream.empty(),
-          searchController: _searchController,
-          heroController: _heroController,
-          heroPage: _heroPage,
-          searchQuery: _searchQuery,
-          priorityFilter: _priorityFilter,
-          queuedReportsCount: _queuedReportsCount,
-          flushingQueue: _flushingQueue,
-          filterCategories: _filterCategories,
-          filterReports: _filterReports,
-          onSearchChanged: (value) => setState(() => _searchQuery = value),
-          onClearFilters: _clearSearchAndFilters,
-          onOpenPriorityFilter: () => _showPriorityFilterSheet(context),
-          onFlushQueue: () => _refreshAndFlushQueue(notifyOnFailure: true),
-          onHeroPageChanged: (index) => setState(() => _heroPage = index),
-          onScanQr: _openScanQr,
-          onSelectRoom: _openManualLocation,
-          onViewHistory: () => setState(() => _currentTab = PelaporTab.riwayat),
-          onShowAllCategories: (categories) =>
-              _showAllCategoriesSheet(context, categories),
-          onCategoryTap: (cat) => _handleCategoryTap(context, cat),
-          onInspectReport: (report) => _openReportTracking(context, report),
-          onShowProcessGuide: () => _showProcessGuideSheet(context),
-        ),
-        PelaporTab.riwayat => PelaporHistoryTab(
-          userUid: widget.user.uid,
-          reportsStream: _reportsHolder?.stream ?? const Stream.empty(),
-          searchController: _searchController,
-          searchQuery: _searchQuery,
-          hasPriorityFilter: _priorityFilter != null,
-          statusFilter: _historyStatusFilter,
-          dateRange: _historyDateRange,
-          filterReports: _filterHistoryReports,
-          onSearchChanged: (value) => setState(() => _searchQuery = value),
-          onClearFilters: _clearSearchAndFilters,
-          onOpenPriorityFilter: () => _showPriorityFilterSheet(context),
-          onStatusFilterChanged: (status) =>
-              setState(() => _historyStatusFilter = status),
-          onSelectDateRange: _selectHistoryDateRange,
-          onClearDateRange: () => setState(() => _historyDateRange = null),
-          onInspectReport: (report) => _showReportQuickDetail(context, report),
-          onOpenChat: (report) => _openReportChat(context, report),
-        ),
-        PelaporTab.profil => ProfileScreen(
-          uid: widget.user.uid,
-          userName: widget.user.nama,
-          showAppBar: false,
-        ),
-      },
+      body: _buildTabContent(context),
       bottomNavigationBar: PelaporBottomNavBar(
         currentIndex: _currentTab.index,
         onTap: _onTabTapped,
@@ -625,7 +640,7 @@ class _PelaporHomeState extends State<PelaporHome>
                     children: [
                       Icon(
                         statusStyle.icon,
-                        size: 14,
+                        size: AppIconSize.compact,
                         color: statusStyle.color,
                       ),
                       const SizedBox(width: AppSpacing.xs),
@@ -675,7 +690,7 @@ class _PelaporHomeState extends State<PelaporHome>
             children: [
               const Icon(
                 Icons.location_on_outlined,
-                size: 16,
+                size: AppIconSize.sm,
                 color: AppColors.primaryDark,
               ),
               const SizedBox(width: AppSpacing.xs),

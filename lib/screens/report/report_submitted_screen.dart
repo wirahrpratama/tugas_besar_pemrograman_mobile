@@ -2,14 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../../models/report_models.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_icon_size.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_top_bar.dart';
+import '../../widgets/section_header.dart';
 import '../tracking/report_chat_screen.dart';
 import '../tracking/report_tracking_screen.dart';
 import 'category_section.dart' show PriorityChip;
 import 'report_form_logic.dart';
-import 'report_section_header.dart';
 
 /// Layar hasil kirim laporan dengan tiga varian (lihat [VarianHasil]).
 ///
@@ -107,7 +108,7 @@ class ReportSubmittedScreen extends StatelessWidget {
               children: [
                 _StatusHeader(varian: varian),
                 const SizedBox(height: AppSpacing.xl),
-                const ReportSectionHeader(
+                const SectionHeader.compact(
                   icon: Icons.receipt_long_outlined,
                   title: 'Ringkasan',
                 ),
@@ -192,7 +193,7 @@ class _StatusHeader extends StatelessWidget {
           width: 88,
           height: 88,
           decoration: BoxDecoration(color: latar, shape: BoxShape.circle),
-          child: Icon(icon, size: 48, color: warna),
+          child: Icon(icon, size: AppIconSize.xl, color: warna),
         ),
         const SizedBox(height: AppSpacing.lg),
         Text(

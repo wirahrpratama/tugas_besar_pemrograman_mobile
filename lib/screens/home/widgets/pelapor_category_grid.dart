@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../models/report_models.dart';
 import '../../../theme/app_colors.dart';
+import '../../../theme/app_icon_size.dart';
+import '../../../theme/app_priority_style.dart';
 import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
 
@@ -11,11 +13,9 @@ class FacilityCategoryData {
     required this.icon,
     required this.label,
     required this.sla,
-    required this.prioritas,
+    required this.priorityStyle,
     required this.iconBg,
     required this.iconColor,
-    required this.priorityBg,
-    required this.priorityColor,
     this.fullLabel,
   });
 
@@ -24,35 +24,18 @@ class FacilityCategoryData {
   final String label;
   final String? fullLabel;
   final String sla;
-  final String prioritas;
+  final AppPriorityStyle priorityStyle;
   final Color iconBg;
   final Color iconColor;
-  final Color priorityBg;
-  final Color priorityColor;
+
+  String get prioritas => priorityStyle.label;
+  Color get priorityBg => priorityStyle.background;
+  Color get priorityColor => priorityStyle.foreground;
 
   factory FacilityCategoryData.fromCategory(FacilityCategory category) {
     final style = facilityCategories.where((item) => item.id == category.id);
     final matchedStyle = style.isEmpty ? null : style.first;
-    final priority = category.prioritasDefault.trim().toLowerCase();
-    final (priorityLabel, priorityBg, priorityColor) = switch (priority) {
-      'darurat' => (
-        'Darurat',
-        AppColors.dangerContainer,
-        AppColors.dangerOnContainer,
-      ),
-      'tinggi' => (
-        'Tinggi',
-        AppColors.warningContainer,
-        AppColors.warningOnContainer,
-      ),
-      'sedang' => ('Sedang', AppColors.infoContainer, AppColors.info),
-      'rendah' => ('Rendah', AppColors.surfaceVariant, AppColors.muted),
-      _ => (
-        category.prioritasDefault,
-        AppColors.surfaceVariant,
-        AppColors.muted,
-      ),
-    };
+    final priorityStyle = AppPriorityStyle.of(category.prioritasDefault);
     final shortLabel = switch (category.id) {
       'cat_lampu' => 'Kelistrikan',
       'cat_ac' => 'AC / Ruangan',
@@ -69,11 +52,9 @@ class FacilityCategoryData {
       label: shortLabel,
       fullLabel: category.namaObjek,
       sla: '${category.targetSlaJam} Jam',
-      prioritas: priorityLabel,
+      priorityStyle: priorityStyle,
       iconBg: matchedStyle?.iconBg ?? AppColors.primaryContainer,
       iconColor: matchedStyle?.iconColor ?? AppColors.primary,
-      priorityBg: priorityBg,
-      priorityColor: priorityColor,
     );
   }
 }
@@ -84,11 +65,9 @@ const List<FacilityCategoryData> facilityCategories = [
     icon: Icons.bolt_rounded,
     label: 'Kelistrikan',
     sla: '2 Jam',
-    prioritas: 'Darurat',
+    priorityStyle: AppPriorityStyle.darurat,
     iconBg: AppColors.warningContainer,
     iconColor: AppColors.primary,
-    priorityBg: AppColors.dangerContainer,
-    priorityColor: AppColors.dangerOnContainer,
     fullLabel: 'Lampu & Kelistrikan Ruangan',
   ),
   FacilityCategoryData(
@@ -96,11 +75,9 @@ const List<FacilityCategoryData> facilityCategories = [
     icon: Icons.ac_unit_rounded,
     label: 'AC / Ruangan',
     sla: '6 Jam',
-    prioritas: 'Tinggi',
+    priorityStyle: AppPriorityStyle.tinggi,
     iconBg: AppColors.secondaryContainer,
     iconColor: AppColors.primary,
-    priorityBg: AppColors.warningContainer,
-    priorityColor: AppColors.warningOnContainer,
     fullLabel: 'AC & Pendingin Ruangan',
   ),
   FacilityCategoryData(
@@ -108,11 +85,9 @@ const List<FacilityCategoryData> facilityCategories = [
     icon: Icons.videocam_rounded,
     label: 'Proyektor',
     sla: '4 Jam',
-    prioritas: 'Tinggi',
+    priorityStyle: AppPriorityStyle.tinggi,
     iconBg: AppColors.infoContainer,
     iconColor: AppColors.primary,
-    priorityBg: AppColors.warningContainer,
-    priorityColor: AppColors.warningOnContainer,
     fullLabel: 'Proyektor & Layar Presentasi',
   ),
   FacilityCategoryData(
@@ -120,11 +95,9 @@ const List<FacilityCategoryData> facilityCategories = [
     icon: Icons.wifi_rounded,
     label: 'Wi-Fi & Net',
     sla: '4 Jam',
-    prioritas: 'Tinggi',
+    priorityStyle: AppPriorityStyle.tinggi,
     iconBg: AppColors.primaryContainer,
     iconColor: AppColors.primary,
-    priorityBg: AppColors.warningContainer,
-    priorityColor: AppColors.warningOnContainer,
     fullLabel: 'Jaringan Wi-Fi & Kabel LAN',
   ),
   FacilityCategoryData(
@@ -132,11 +105,9 @@ const List<FacilityCategoryData> facilityCategories = [
     icon: Icons.water_drop_rounded,
     label: 'Sanitasi & Air',
     sla: '8 Jam',
-    prioritas: 'Sedang',
+    priorityStyle: AppPriorityStyle.sedang,
     iconBg: AppColors.infoContainer,
     iconColor: AppColors.primary,
-    priorityBg: AppColors.infoContainer,
-    priorityColor: AppColors.info,
     fullLabel: 'Toilet & Sanitasi Air',
   ),
   FacilityCategoryData(
@@ -144,11 +115,9 @@ const List<FacilityCategoryData> facilityCategories = [
     icon: Icons.chair_alt_rounded,
     label: 'Mebel Kelas',
     sla: '24 Jam',
-    prioritas: 'Rendah',
+    priorityStyle: AppPriorityStyle.rendah,
     iconBg: AppColors.surfaceVariant,
     iconColor: AppColors.primary,
-    priorityBg: AppColors.surfaceVariant,
-    priorityColor: AppColors.muted,
     fullLabel: 'Ruang Kelas (Kursi, Meja, Pintu, Papan Tulis)',
   ),
 ];
@@ -286,7 +255,7 @@ class _ServiceTile extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, color: iconColor, size: 26),
+              Icon(icon, color: iconColor, size: AppIconSize.small),
               const SizedBox(height: AppSpacing.xs),
               Text(
                 label,
@@ -397,7 +366,11 @@ class _CategorySheetItem extends StatelessWidget {
                   color: category.iconBg,
                   borderRadius: BorderRadius.circular(AppRadius.md),
                 ),
-                child: Icon(category.icon, color: category.iconColor, size: 22),
+                child: Icon(
+                  category.icon,
+                  color: category.iconColor,
+                  size: AppIconSize.small,
+                ),
               ),
               const SizedBox(width: AppSpacing.md),
               Expanded(

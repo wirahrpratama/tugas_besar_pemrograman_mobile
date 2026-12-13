@@ -120,6 +120,7 @@ Report makeTrackingReport({
   bool confirmedByReporter = false,
   DateTime? createdAt,
   DateTime? slaDeadline,
+  DateTime? cancelledAt,
   DateTime? updatedAt,
 }) {
   return Report(
@@ -148,6 +149,7 @@ Report makeTrackingReport({
     confirmedByReporter: confirmedByReporter,
     createdAt: createdAt ?? DateTime(2026, 12, 4, 8, 30),
     slaDeadline: slaDeadline ?? DateTime(2026, 12, 4, 14, 30),
+    cancelledAt: cancelledAt,
     updatedAt: updatedAt ?? DateTime(2026, 12, 4, 9, 15),
   );
 }

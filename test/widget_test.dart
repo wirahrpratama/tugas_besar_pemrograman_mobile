@@ -169,6 +169,17 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+
+  test('AuthService.dispose membebaskan ValueNotifier internal', () {
+    final service = AuthService();
+    service.dispose();
+
+    expect(() => service.registering.addListener(() {}), throwsFlutterError);
+    expect(
+      () => service.refreshingVerification.addListener(() {}),
+      throwsFlutterError,
+    );
+  });
 }
 
 class _FakeAuthSubmitService implements AuthService {

@@ -5,6 +5,8 @@ import '../../../models/report_models.dart';
 import '../../../services/report_repository.dart';
 import '../../../services/report_service.dart';
 import '../../../theme/app_colors.dart';
+import '../../../theme/app_icon_size.dart';
+import '../../../theme/app_priority_style.dart';
 import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
 import '../../../utils/date_formatting.dart';
@@ -77,10 +79,7 @@ class AdminReportCard extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
           Text(report.deskripsi),
           const SizedBox(height: AppSpacing.xs),
-          Text(
-            'Pelapor: ${report.reporterName} · ${report.upvotesCount} upvote',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
+          _AdminReporterLine(report: report),
           if (report.status == ReportStatus.resolved &&
               report.confirmedByReporter) ...[
             const SizedBox(height: AppSpacing.md),
@@ -179,7 +178,7 @@ class _AdminReportFeedbackState extends State<_AdminReportFeedback> {
                             ? Icons.star_rounded
                             : Icons.star_outline_rounded,
                         color: AppColors.warning,
-                        size: 18,
+                        size: AppIconSize.button,
                       ),
                     ),
                     const SizedBox(width: AppSpacing.xs),
@@ -251,31 +250,32 @@ class _StatusAndPriority extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (priorityBg, priorityFg) = switch (report.prioritas.toLowerCase()) {
-      'darurat' => (AppColors.dangerContainer, AppColors.dangerOnContainer),
-      'tinggi' => (AppColors.warningContainer, AppColors.warningOnContainer),
-      'sedang' => (AppColors.infoContainer, AppColors.info),
-      _ => (AppColors.successContainer, AppColors.primaryOnContainer),
-    };
+    final priorityStyle = AppPriorityStyle.of(report.prioritas);
     return Wrap(
       spacing: AppSpacing.sm,
       runSpacing: AppSpacing.sm,
       children: [
         Chip(
-          avatar: const Icon(Icons.info_outline, size: 16),
+          avatar: const Icon(Icons.info_outline, size: AppIconSize.sm),
           label: Text(report.status.label),
         ),
         Chip(
           label: Text(
             'Prioritas: ${report.prioritas}',
-            style: TextStyle(color: priorityFg, fontWeight: FontWeight.w600),
+            style: TextStyle(
+              color: priorityStyle.foreground,
+              fontWeight: FontWeight.w600,
+            ),
           ),
-          backgroundColor: priorityBg,
+          backgroundColor: priorityStyle.background,
         ),
         if (report.assignedTeknisiNama != null &&
             report.assignedTeknisiNama!.isNotEmpty)
           Chip(
-            avatar: const Icon(Icons.engineering_outlined, size: 16),
+            avatar: const Icon(
+              Icons.engineering_outlined,
+              size: AppIconSize.sm,
+            ),
             label: Text(report.assignedTeknisiNama!),
           ),
       ],
@@ -294,7 +294,14 @@ class _AdminActions extends StatefulWidget {
 }
 
 class _AdminActionsState extends State<_AdminActions> {
+  static const _requestTimeout = Duration(seconds: 30);
+
   bool _busy = false;
+
+  void _notify(ScaffoldMessengerState messenger, String message) {
+    if (!messenger.mounted) return;
+    messenger.showSnackBar(SnackBar(content: Text(message)));
+  }
 
   Future<void> _updateWith({
     required ReportService reportService,
@@ -306,30 +313,23 @@ class _AdminActionsState extends State<_AdminActions> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      await reportService.updateReportStatus(
-        reportId: widget.report.id,
-        actorUid: widget.actorUid,
-        newStatus: status,
-        catatan: catatan,
-        assignedTeknisiUid: teknisiUid,
-      );
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            'Status tiket ${widget.report.ticketNumber} diperbarui.',
-          ),
-        ),
+      await reportService
+          .updateReportStatus(
+            reportId: widget.report.id,
+            actorUid: widget.actorUid,
+            newStatus: status,
+            catatan: catatan,
+            assignedTeknisiUid: teknisiUid,
+          )
+          .timeout(_requestTimeout);
+      _notify(
+        messenger,
+        'Status tiket ${widget.report.ticketNumber} diperbarui.',
       );
     } catch (error) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            friendlyErrorMessage(
-              error,
-              fallback: 'Status tiket gagal diperbarui.',
-            ),
-          ),
-        ),
+      _notify(
+        messenger,
+        friendlyErrorMessage(error, fallback: 'Status tiket gagal diperbarui.'),
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -363,18 +363,12 @@ class _AdminActionsState extends State<_AdminActions> {
     setState(() => _busy = true);
     List<AppUser> technicians;
     try {
-      technicians = await repository.listTeknisi();
+      technicians = await repository.listTeknisi().timeout(_requestTimeout);
     } catch (error) {
       if (mounted) setState(() => _busy = false);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            friendlyErrorMessage(
-              error,
-              fallback: 'Daftar teknisi gagal dimuat.',
-            ),
-          ),
-        ),
+      _notify(
+        messenger,
+        friendlyErrorMessage(error, fallback: 'Daftar teknisi gagal dimuat.'),
       );
       return;
     }
@@ -536,6 +530,100 @@ class _RejectReportDialogState extends State<_RejectReportDialog> {
   }
 }
 
+class _AdminReporterLine extends StatefulWidget {
+  const _AdminReporterLine({required this.report});
+
+  final Report report;
+
+  @override
+  State<_AdminReporterLine> createState() => _AdminReporterLineState();
+}
+
+class _AdminReporterLineState extends State<_AdminReporterLine> {
+  static const _lookupTimeout = Duration(seconds: 15);
+
+  ReportRepository? _repository;
+  String? _loadedReportId;
+  String? _loadedReporterUid;
+  String? _resolvedName;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _loadIfNeeded();
+  }
+
+  @override
+  void didUpdateWidget(covariant _AdminReporterLine oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _loadIfNeeded();
+  }
+
+  void _loadIfNeeded() {
+    final inline = widget.report.reporterName.trim();
+    if (inline.isNotEmpty) {
+      _resolvedName = inline;
+      _loadedReportId = widget.report.id;
+      _loadedReporterUid = widget.report.reporterUid;
+      return;
+    }
+    ReportRepository? repo;
+    try {
+      repo = context.read<ReportRepository>();
+    } on ProviderNotFoundException {
+      repo = null;
+    }
+    if (repo == null) return;
+    if (identical(repo, _repository) &&
+        _loadedReportId == widget.report.id &&
+        _loadedReporterUid == widget.report.reporterUid) {
+      return;
+    }
+    final targetId = widget.report.id;
+    final targetUid = widget.report.reporterUid;
+    _repository = repo;
+    _loadedReportId = targetId;
+    _loadedReporterUid = targetUid;
+    _resolvedName = null;
+    _fetchReporterName(repo, widget.report, targetId, targetUid);
+  }
+
+  Future<void> _fetchReporterName(
+    ReportRepository repo,
+    Report report,
+    String targetId,
+    String targetUid,
+  ) async {
+    try {
+      final name = await repo.getReporterName(report).timeout(_lookupTimeout);
+      if (!mounted ||
+          !identical(_repository, repo) ||
+          widget.report.id != targetId ||
+          widget.report.reporterUid != targetUid) {
+        return;
+      }
+      final trimmed = name?.trim() ?? '';
+      if (trimmed.isNotEmpty && trimmed != _resolvedName) {
+        setState(() => _resolvedName = trimmed);
+      }
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final report = widget.report;
+    final inline = report.reporterName.trim();
+    final resolved = inline.isNotEmpty ? inline : (_resolvedName ?? '').trim();
+    final label = resolved.isNotEmpty
+        ? 'Pelapor: $resolved'
+        : 'Pelapor (${report.reporterSubRole})';
+    return Text(
+      '$label · ${report.upvotesCount} upvote',
+      style: Theme.of(context).textTheme.bodySmall,
+    );
+  }
+}
+
 class _PriorityIcon extends StatelessWidget {
   const _PriorityIcon({required this.priority});
 
@@ -543,15 +631,10 @@ class _PriorityIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (background, foreground) = switch (priority.toLowerCase()) {
-      'darurat' => (AppColors.dangerContainer, AppColors.dangerOnContainer),
-      'tinggi' => (AppColors.warningContainer, AppColors.warningOnContainer),
-      'sedang' => (AppColors.infoContainer, AppColors.info),
-      _ => (AppColors.successContainer, AppColors.primaryOnContainer),
-    };
+    final style = AppPriorityStyle.of(priority);
     return CircleAvatar(
-      backgroundColor: background,
-      foregroundColor: foreground,
+      backgroundColor: style.background,
+      foregroundColor: style.foreground,
       child: Text(
         priority.isNotEmpty ? priority.substring(0, 1).toUpperCase() : '-',
       ),

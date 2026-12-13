@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../theme/app_colors.dart';
+import '../../../theme/app_icon_size.dart';
 import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
 
@@ -36,7 +37,11 @@ class PelaporSearchBar extends StatelessWidget {
       child: Row(
         children: [
           const SizedBox(width: AppSpacing.md),
-          const Icon(Icons.search_rounded, size: 19, color: AppColors.muted),
+          const Icon(
+            Icons.search_rounded,
+            size: AppIconSize.md,
+            color: AppColors.muted,
+          ),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: TextField(
@@ -64,7 +69,7 @@ class PelaporSearchBar extends StatelessWidget {
               tooltip: 'Hapus pencarian',
               icon: const Icon(
                 Icons.close_rounded,
-                size: 18,
+                size: AppIconSize.button,
                 color: AppColors.muted,
               ),
             ),
@@ -73,7 +78,7 @@ class PelaporSearchBar extends StatelessWidget {
             tooltip: 'Filter prioritas',
             icon: Icon(
               Icons.tune_rounded,
-              size: 18,
+              size: AppIconSize.button,
               color: hasPriorityFilter
                   ? AppColors.primaryDark
                   : AppColors.muted,
@@ -130,69 +135,6 @@ class PelaporActiveFilterNotice extends StatelessWidget {
           ),
           child: const Text('Reset'),
         ),
-      ],
-    );
-  }
-}
-
-/// Header bagian halaman dengan judul bold di kiri dan tautan opsional di kanan.
-class PelaporSectionHeader extends StatelessWidget {
-  const PelaporSectionHeader({
-    super.key,
-    required this.title,
-    this.trailingLabel,
-    this.onTrailingTap,
-  });
-
-  final String title;
-  final String? trailingLabel;
-  final VoidCallback? onTrailingTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            title,
-            style: theme.textTheme.titleMedium?.copyWith(
-              color: AppColors.ink,
-              fontWeight: FontWeight.w700,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        if (trailingLabel != null && onTrailingTap != null)
-          InkWell(
-            onTap: onTrailingTap,
-            borderRadius: BorderRadius.circular(AppRadius.sm),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.xs,
-                vertical: AppSpacing.sm,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    trailingLabel!,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: AppColors.muted,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    size: 16,
-                    color: AppColors.muted,
-                  ),
-                ],
-              ),
-            ),
-          ),
       ],
     );
   }

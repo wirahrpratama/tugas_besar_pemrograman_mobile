@@ -160,7 +160,6 @@ class _HeroBannerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Card(
       color: AppColors.primaryDark,
       clipBehavior: Clip.antiAlias,
@@ -168,8 +167,8 @@ class _HeroBannerCard extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          DecoratedBox(
-            decoration: const BoxDecoration(gradient: AppColors.heroGradient),
+          const DecoratedBox(
+            decoration: BoxDecoration(gradient: AppColors.heroGradient),
           ),
           Image.asset(
             config.bannerAsset,
@@ -191,92 +190,104 @@ class _HeroBannerCard extends StatelessWidget {
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            child: Column(
+          _HeroBannerOverlayContent(config: config),
+        ],
+      ),
+    );
+  }
+}
+
+class _HeroBannerOverlayContent extends StatelessWidget {
+  const _HeroBannerOverlayContent({required this.config});
+
+  final _HeroSlideConfig config;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Column(
+        children: [
+          Expanded(
+            child: Row(
               children: [
                 Expanded(
-                  child: Row(
+                  flex: 7,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        flex: 7,
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              config.eyebrow,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: AppColors.surface,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: AppSpacing.xs),
-                            Text(
-                              config.headline,
-                              style: theme.textTheme.headlineSmall?.copyWith(
-                                color: AppColors.surface,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: AppSpacing.xs),
-                            _HeroBulletLine(text: config.bulletOneText),
-                            _HeroBulletLine(text: config.bulletTwoText),
-                          ],
+                      Text(
+                        config.eyebrow,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: AppColors.surface,
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      const Spacer(flex: 3),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        config.headline,
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          color: AppColors.surface,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      _HeroBulletLine(text: config.bulletOneText),
+                      _HeroBulletLine(text: config.bulletTwoText),
                     ],
                   ),
                 ),
-                const SizedBox(height: AppSpacing.sm),
-                Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton.tonalIcon(
-                        onPressed: config.onPrimaryTap,
-                        icon: const Icon(Icons.bolt_rounded),
-                        label: Text(
-                          config.primaryLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size(0, 44),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.xs,
-                          ),
-                          textStyle: theme.textTheme.labelSmall,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: config.onSecondaryTap,
-                        icon: const Icon(Icons.calendar_month_outlined),
-                        label: Text(
-                          config.secondaryLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.surface,
-                          side: const BorderSide(color: AppColors.surface),
-                          minimumSize: const Size(0, 44),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.xs,
-                          ),
-                          textStyle: theme.textTheme.labelSmall,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                const Spacer(flex: 3),
               ],
             ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  onPressed: config.onPrimaryTap,
+                  icon: const Icon(Icons.bolt_rounded),
+                  label: Text(
+                    config.primaryLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.xs,
+                    ),
+                    textStyle: theme.textTheme.labelSmall,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: config.onSecondaryTap,
+                  icon: const Icon(Icons.calendar_month_outlined),
+                  label: Text(
+                    config.secondaryLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.surface,
+                    side: const BorderSide(color: AppColors.surface),
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.xs,
+                    ),
+                    textStyle: theme.textTheme.labelSmall,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),

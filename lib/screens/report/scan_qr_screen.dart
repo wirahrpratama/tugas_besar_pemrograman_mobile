@@ -8,6 +8,7 @@ import '../../models/report_models.dart';
 import '../../services/report_repository.dart';
 import '../../services/report_service.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_icon_size.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../utils/error_messages.dart';
@@ -130,7 +131,9 @@ class _ScanQrScreenState extends State<ScanQrScreen>
     CampusLocation? location;
     String? errorMessage;
     try {
-      location = await repo.getLocationByQr(raw);
+      location = await repo
+          .getLocationByQr(raw)
+          .timeout(const Duration(seconds: 20));
       if (location == null) {
         errorMessage = 'QR tidak dikenali sebagai ruangan kampus.';
       }
@@ -379,7 +382,7 @@ class _QrCameraErrorView extends StatelessWidget {
             children: [
               Icon(
                 isPermission ? Icons.no_photography_outlined : Icons.error,
-                size: 48,
+                size: AppIconSize.xl,
                 color: AppColors.danger,
               ),
               const SizedBox(height: AppSpacing.lg),
@@ -507,7 +510,9 @@ class _LocationPanelState extends State<_LocationPanel> {
     final service = context.read<ReportService>();
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await service.addSupport(reportId: report.id, reporter: widget.user);
+      await service
+          .addSupport(reportId: report.id, reporter: widget.user)
+          .timeout(const Duration(seconds: 30));
       if (!mounted) return;
       messenger.showSnackBar(
         const SnackBar(content: Text('Dukungan Anda berhasil ditambahkan.')),
@@ -565,67 +570,11 @@ class _LocationPanelState extends State<_LocationPanel> {
               style: textTheme.bodyMedium?.copyWith(color: AppColors.muted),
             ),
             const SizedBox(height: AppSpacing.md),
-            StreamBuilder<List<Report>>(
-              stream: _activeReportsStream,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return const Text(
-                    'Status kerusakan ruangan belum dapat dimuat.',
-                  );
-                }
-                final reports = snapshot.data ?? const <Report>[];
-                if (reports.isEmpty) return const SizedBox.shrink();
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'Kondisi ruangan · ${reports.length} tiket aktif',
-                      style: textTheme.titleSmall,
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    SizedBox(
-                      height: reports.length > 2 ? 112 : reports.length * 56,
-                      child: ListView.builder(
-                        itemCount: reports.length,
-                        itemBuilder: (context, index) {
-                          final report = reports[index];
-                          final alreadySupported = report.supporterUids
-                              .contains(widget.user.uid);
-                          final busy = _supportingIds.contains(report.id);
-                          return ListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(
-                              '${report.namaObjek} · ${report.status.label}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            subtitle: Text(
-                              '${report.ticketNumber} · ${report.upvotesCount} dukungan',
-                            ),
-                            trailing: alreadySupported
-                                ? const Icon(Icons.check_circle_outline)
-                                : IconButton(
-                                    tooltip: '+1 dukung',
-                                    icon: busy
-                                        ? const SizedBox.square(
-                                            dimension: 18,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                            ),
-                                          )
-                                        : const Icon(Icons.add_circle_outline),
-                                    onPressed: busy
-                                        ? null
-                                        : () => _supportReport(report),
-                                  ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                );
-              },
+            _ScannedRoomActiveReports(
+              reportsStream: _activeReportsStream,
+              userUid: widget.user.uid,
+              supportingIds: _supportingIds,
+              onSupport: _supportReport,
             ),
             const SizedBox(height: AppSpacing.lg),
             AppButton(
@@ -642,6 +591,84 @@ class _LocationPanelState extends State<_LocationPanel> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ScannedRoomActiveReports extends StatelessWidget {
+  const _ScannedRoomActiveReports({
+    required this.reportsStream,
+    required this.userUid,
+    required this.supportingIds,
+    required this.onSupport,
+  });
+
+  final Stream<List<Report>>? reportsStream;
+  final String userUid;
+  final Set<String> supportingIds;
+  final ValueChanged<Report> onSupport;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return StreamBuilder<List<Report>>(
+      stream: reportsStream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Text('Status kerusakan ruangan belum dapat dimuat.');
+        }
+        final reports = snapshot.data ?? const <Report>[];
+        if (reports.isEmpty) return const SizedBox.shrink();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Kondisi ruangan · ${reports.length} tiket aktif',
+              style: textTheme.titleSmall,
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            SizedBox(
+              height: reports.length > 2 ? 112 : reports.length * 56,
+              child: ListView.builder(
+                itemCount: reports.length,
+                itemBuilder: (context, index) {
+                  final report = reports[index];
+                  final alreadySupported = report.supporterUids.contains(
+                    userUid,
+                  );
+                  final busy = supportingIds.contains(report.id);
+                  return ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      '${report.namaObjek} · ${report.status.label}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      '${report.ticketNumber} · ${report.upvotesCount} dukungan',
+                    ),
+                    trailing: alreadySupported
+                        ? const Icon(Icons.check_circle_outline)
+                        : IconButton(
+                            tooltip: '+1 dukung',
+                            icon: busy
+                                ? const SizedBox.square(
+                                    dimension: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.add_circle_outline),
+                            onPressed: busy ? null : () => onSupport(report),
+                          ),
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

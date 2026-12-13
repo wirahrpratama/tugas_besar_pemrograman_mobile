@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../models/report_models.dart';
 import '../../../services/report_repository.dart';
 import '../../../theme/app_colors.dart';
+import '../../../theme/app_icon_size.dart';
 import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
 
@@ -50,7 +51,9 @@ class _AdminAnalyticsPanelState extends State<AdminAnalyticsPanel> {
       return;
     }
     _ratingsKey = nextKey;
-    _ratingsFuture = widget.repository.getTechnicianAverageRatings(eligible);
+    _ratingsFuture = widget.repository
+        .getTechnicianAverageRatings(eligible)
+        .timeout(const Duration(seconds: 20));
   }
 
   @override
@@ -68,7 +71,36 @@ class _AdminAnalyticsPanelState extends State<AdminAnalyticsPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final reports = widget.reports;
+    final summary = _computeSlaSummary(widget.reports);
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Analitik & evaluasi SLA',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            _AnalyticsMetricWrap(summary: summary),
+            const SizedBox(height: AppSpacing.md),
+            _TechnicianRatingsSection(
+              ratingsFuture: _ratingsFuture,
+              technicianNameOf: (uid) => _technicianName(uid, widget.reports),
+            ),
+            if (summary.recurringAlerts.isNotEmpty) ...[
+              const Divider(height: AppSpacing.xl),
+              _RecurringAlertsList(alerts: summary.recurringAlerts),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  _SlaAnalyticsSummary _computeSlaSummary(List<Report> reports) {
     final resolved = reports
         .where(
           (report) =>
@@ -122,98 +154,11 @@ class _AdminAnalyticsPanelState extends State<AdminAnalyticsPanel> {
         repeated.values.where((group) => group.length >= 3).toList()
           ..sort((a, b) => b.length.compareTo(a.length));
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Analitik & evaluasi SLA',
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.sm,
-              children: [
-                _AnalyticsMetric(
-                  label: 'Tepat SLA',
-                  value: slaPercent == null
-                      ? '—'
-                      : '${slaPercent.toStringAsFixed(0)}%',
-                  detail: '${slaEvaluated.length} tiket selesai',
-                ),
-                _AnalyticsMetric(
-                  label: 'Rata-rata perbaikan',
-                  value: averageHours == null
-                      ? '—'
-                      : '${averageHours.toStringAsFixed(1)} jam',
-                  detail: 'dari tiket selesai',
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.md),
-            if (_ratingsFuture == null)
-              Text(
-                'Belum ada rating teknisi.',
-                style: Theme.of(context).textTheme.bodySmall,
-              )
-            else
-              FutureBuilder<Map<String, double>>(
-                future: _ratingsFuture,
-                builder: (context, snapshot) {
-                  if (snapshot.hasError) {
-                    return const Text('Rating teknisi belum dapat dihitung.');
-                  }
-                  if (!snapshot.hasData) {
-                    return const LinearProgressIndicator();
-                  }
-                  if (snapshot.data!.isEmpty) {
-                    return Text(
-                      'Belum ada rating teknisi.',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    );
-                  }
-                  return Wrap(
-                    spacing: AppSpacing.sm,
-                    runSpacing: AppSpacing.xs,
-                    children: snapshot.data!.entries
-                        .map(
-                          (entry) => Chip(
-                            avatar: const Icon(Icons.star, size: 16),
-                            label: Text(
-                              '${_technicianName(entry.key, reports)} · ${entry.value.toStringAsFixed(1)}/5',
-                            ),
-                          ),
-                        )
-                        .toList(),
-                  );
-                },
-              ),
-            if (recurringAlerts.isNotEmpty) ...[
-              const Divider(height: AppSpacing.xl),
-              Text(
-                'Peringatan perawatan berulang · 30 hari',
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              for (final group in recurringAlerts.take(3))
-                ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.build_circle_outlined),
-                  title: Text(
-                    '${group.first.namaObjek} · ${group.first.namaRuangan}',
-                  ),
-                  subtitle: Text(
-                    'Dilaporkan ${group.length} kali dalam 30 hari terakhir. '
-                    'Sinyal untuk pemeriksaan lanjutan oleh tim fasilitas.',
-                  ),
-                ),
-            ],
-          ],
-        ),
-      ),
+    return _SlaAnalyticsSummary(
+      slaPercent: slaPercent,
+      slaCount: slaEvaluated.length,
+      averageHours: averageHours,
+      recurringAlerts: recurringAlerts,
     );
   }
 
@@ -225,6 +170,133 @@ class _AdminAnalyticsPanelState extends State<AdminAnalyticsPanel> {
       }
     }
     return 'Teknisi';
+  }
+}
+
+class _SlaAnalyticsSummary {
+  const _SlaAnalyticsSummary({
+    required this.slaPercent,
+    required this.slaCount,
+    required this.averageHours,
+    required this.recurringAlerts,
+  });
+
+  final double? slaPercent;
+  final int slaCount;
+  final double? averageHours;
+  final List<List<Report>> recurringAlerts;
+}
+
+class _AnalyticsMetricWrap extends StatelessWidget {
+  const _AnalyticsMetricWrap({required this.summary});
+
+  final _SlaAnalyticsSummary summary;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.sm,
+      children: [
+        _AnalyticsMetric(
+          label: 'Tepat SLA',
+          value: summary.slaPercent == null
+              ? '—'
+              : '${summary.slaPercent!.toStringAsFixed(0)}%',
+          detail: '${summary.slaCount} tiket selesai',
+        ),
+        _AnalyticsMetric(
+          label: 'Rata-rata perbaikan',
+          value: summary.averageHours == null
+              ? '—'
+              : '${summary.averageHours!.toStringAsFixed(1)} jam',
+          detail: 'dari tiket selesai',
+        ),
+      ],
+    );
+  }
+}
+
+class _TechnicianRatingsSection extends StatelessWidget {
+  const _TechnicianRatingsSection({
+    required this.ratingsFuture,
+    required this.technicianNameOf,
+  });
+
+  final Future<Map<String, double>>? ratingsFuture;
+  final String Function(String uid) technicianNameOf;
+
+  @override
+  Widget build(BuildContext context) {
+    if (ratingsFuture == null) {
+      return Text(
+        'Belum ada rating teknisi.',
+        style: Theme.of(context).textTheme.bodySmall,
+      );
+    }
+    return FutureBuilder<Map<String, double>>(
+      future: ratingsFuture,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Text('Rating teknisi belum dapat dihitung.');
+        }
+        if (!snapshot.hasData) {
+          return const LinearProgressIndicator();
+        }
+        if (snapshot.data!.isEmpty) {
+          return Text(
+            'Belum ada rating teknisi.',
+            style: Theme.of(context).textTheme.bodySmall,
+          );
+        }
+        return Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xs,
+          children: snapshot.data!.entries
+              .map(
+                (entry) => Chip(
+                  avatar: const Icon(Icons.star, size: AppIconSize.sm),
+                  label: Text(
+                    '${technicianNameOf(entry.key)} · ${entry.value.toStringAsFixed(1)}/5',
+                  ),
+                ),
+              )
+              .toList(),
+        );
+      },
+    );
+  }
+}
+
+class _RecurringAlertsList extends StatelessWidget {
+  const _RecurringAlertsList({required this.alerts});
+
+  final List<List<Report>> alerts;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Peringatan perawatan berulang · 30 hari',
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        for (final group in alerts.take(3))
+          ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.build_circle_outlined),
+            title: Text(
+              '${group.first.namaObjek} · ${group.first.namaRuangan}',
+            ),
+            subtitle: Text(
+              'Dilaporkan ${group.length} kali dalam 30 hari terakhir. '
+              'Sinyal untuk pemeriksaan lanjutan oleh tim fasilitas.',
+            ),
+          ),
+      ],
+    );
   }
 }
 

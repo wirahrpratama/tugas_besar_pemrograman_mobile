@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../screens/profile/profile_screen.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_icon_size.dart';
 import '../theme/app_spacing.dart';
 import 'report_photo.dart';
 
@@ -126,7 +127,7 @@ class AppBackButton extends StatelessWidget {
         color: color,
         style: IconButton.styleFrom(
           padding: EdgeInsets.zero,
-          iconSize: 20,
+          iconSize: AppIconSize.md,
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           backgroundColor: Colors.transparent,
           overlayColor: Colors.transparent,
@@ -182,7 +183,7 @@ class _TopBarLogo extends StatelessWidget {
             fit: BoxFit.contain,
             errorBuilder: (_, __, ___) => const Icon(
               Icons.apartment_rounded,
-              size: 28,
+              size: AppIconSize.lg,
               color: AppColors.primary,
             ),
           ),
@@ -219,7 +220,7 @@ class _ProfileActionButton extends StatelessWidget {
           )
         : const Icon(
             Icons.person_rounded,
-            size: 20,
+            size: AppIconSize.md,
             color: AppColors.primaryOnContainer,
           );
     final trimmedPhoto = photoUrl?.trim();

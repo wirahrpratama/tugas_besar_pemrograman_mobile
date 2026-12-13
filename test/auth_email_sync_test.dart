@@ -19,6 +19,8 @@ class _FakeSyncUser extends Fake implements User {
     this.emailVerified = false,
     this.reloadedEmailVerified,
     this.onGetIdToken,
+    this.throwOnDelete,
+    this.throwOnUpdateDisplayName,
   });
 
   @override
@@ -33,6 +35,8 @@ class _FakeSyncUser extends Fake implements User {
   final String? reloadedEmail;
   final bool? reloadedEmailVerified;
   final void Function()? onGetIdToken;
+  final Object? throwOnDelete;
+  final Object? throwOnUpdateDisplayName;
   final List<String> events;
 
   @override
@@ -52,12 +56,31 @@ class _FakeSyncUser extends Fake implements User {
     onGetIdToken?.call();
     return 'fake-token';
   }
+
+  @override
+  Future<void> delete() async {
+    events.add('user.delete');
+    if (throwOnDelete != null) throw throwOnDelete!;
+  }
+
+  @override
+  Future<void> updateDisplayName(String? displayName) async {
+    events.add('user.updateDisplayName');
+    if (throwOnUpdateDisplayName != null) throw throwOnUpdateDisplayName!;
+  }
+
+  @override
+  Future<void> sendEmailVerification([
+    ActionCodeSettings? actionCodeSettings,
+  ]) async {
+    events.add('user.sendEmailVerification');
+  }
 }
 
 class _FakeSyncAuth extends Fake implements FirebaseAuth {
   _FakeSyncAuth(this.user);
 
-  final _FakeSyncUser user;
+  final _FakeSyncUser? user;
 
   @override
   User? get currentUser => user;
@@ -67,12 +90,26 @@ class _FakeSyncAuth extends Fake implements FirebaseAuth {
     required String email,
     required String password,
   }) async => _FakeUserCredential(user);
+
+  @override
+  Future<UserCredential> createUserWithEmailAndPassword({
+    required String email,
+    required String password,
+  }) async => _FakeUserCredential(user);
+
+  @override
+  Future<void> signOut() async {
+    user?.events.add('auth.signOut');
+  }
 }
 
 // ignore: subtype_of_sealed_class
 class _FakeSyncDocSnap extends Fake
     implements DocumentSnapshot<Map<String, dynamic>> {
-  _FakeSyncDocSnap(this._data);
+  _FakeSyncDocSnap(this.id, this._data);
+
+  @override
+  final String id;
 
   final Map<String, dynamic>? _data;
 
@@ -98,7 +135,22 @@ class _FakeSyncDocRef extends Fake
     GetOptions? options,
   ]) async {
     store.events.add('firestore.get($id)');
-    return _FakeSyncDocSnap(store.docs[id]);
+    return _FakeSyncDocSnap(id, store.docs[id]);
+  }
+
+  @override
+  Stream<DocumentSnapshot<Map<String, dynamic>>> snapshots({
+    bool includeMetadataChanges = false,
+    ListenSource source = ListenSource.defaultSource,
+  }) => Stream.value(_FakeSyncDocSnap(id, store.docs[id]));
+
+  @override
+  Future<void> set(Map<String, dynamic> data, [SetOptions? options]) async {
+    store.events.add('firestore.set($id)');
+    if (store.throwOnSet != null) {
+      throw store.throwOnSet!;
+    }
+    store.docs[id] = Map<String, dynamic>.from(data);
   }
 
   @override
@@ -131,6 +183,7 @@ class _FakeSyncFirestore extends Fake implements FirebaseFirestore {
   final List<String> events;
   final Map<String, Map<String, dynamic>> docs = {};
   Object? throwOnUpdate;
+  Object? throwOnSet;
 
   @override
   CollectionReference<Map<String, dynamic>> collection(String collectionPath) =>
@@ -257,6 +310,105 @@ void main() {
       expect(authService.isRefreshingVerification, isFalse);
       expect(observedStates, [true, false]);
       expect(events, ['reload', 'getIdToken(true)']);
+    },
+  );
+
+  test(
+    'watchAppUser mengembalikan null saat dokumen user tidak memiliki field role atau role tidak dikenal',
+    () async {
+      final events = <String>[];
+      final firestore = _FakeSyncFirestore(events)
+        ..docs['u-no-role'] = {'nama': 'Tanpa Role', 'email': 'a@usu.ac.id'}
+        ..docs['u-bad-role'] = {
+          'nama': 'Role Aneh',
+          'email': 'b@usu.ac.id',
+          'role': 'superuser',
+        }
+        ..docs['u-ok'] = {
+          'nama': 'Pelapor Sah',
+          'email': 'c@usu.ac.id',
+          'role': 'pelapor',
+          'sub_role': 'mahasiswa',
+        };
+      final authService = AuthService(
+        auth: _FakeSyncAuth(null),
+        firestore: firestore,
+      );
+
+      expect(await authService.watchAppUser('u-no-role').first, isNull);
+      expect(await authService.watchAppUser('u-bad-role').first, isNull);
+      final ok = await authService.watchAppUser('u-ok').first;
+      expect(ok?.uid, 'u-ok');
+    },
+  );
+
+  test(
+    'register memanggil signOut saat rollback delete gagal, tetap mengirim verifikasi jika updateDisplayName gagal, dan resendEmailVerification melempar AuthException saat belum login',
+    () async {
+      final events = <String>[];
+      final firestore = _FakeSyncFirestore(events)
+        ..throwOnSet = FirebaseException(
+          plugin: 'cloud_firestore',
+          code: 'unavailable',
+        );
+      final user = _FakeSyncUser(
+        uid: 'u-reg-1',
+        email: 'reg@students.usu.ac.id',
+        events: events,
+        throwOnDelete: FirebaseAuthException(code: 'network-request-failed'),
+      );
+      final authService = AuthService(
+        auth: _FakeSyncAuth(user),
+        firestore: firestore,
+      );
+
+      await expectLater(
+        () => authService.register(
+          nama: 'Mahasiswa Baru',
+          identityNumber: '241402050',
+          email: 'reg@students.usu.ac.id',
+          password: 'Password1',
+          subRole: 'mahasiswa',
+        ),
+        throwsA(isA<AuthException>()),
+      );
+      expect(events, ['firestore.set(u-reg-1)', 'user.delete', 'auth.signOut']);
+
+      final events2 = <String>[];
+      final firestore2 = _FakeSyncFirestore(events2);
+      final user2 = _FakeSyncUser(
+        uid: 'u-reg-2',
+        email: 'reg2@students.usu.ac.id',
+        events: events2,
+        throwOnUpdateDisplayName: FirebaseAuthException(
+          code: 'network-request-failed',
+        ),
+      );
+      final authService2 = AuthService(
+        auth: _FakeSyncAuth(user2),
+        firestore: firestore2,
+      );
+      await authService2.register(
+        nama: 'Mahasiswa Dua',
+        identityNumber: '241402051',
+        email: 'reg2@students.usu.ac.id',
+        password: 'Password1',
+        subRole: 'mahasiswa',
+      );
+      expect(events2, [
+        'firestore.set(u-reg-2)',
+        'user.updateDisplayName',
+        'user.sendEmailVerification',
+      ]);
+
+      final noSessionAuth = AuthService(
+        auth: _FakeSyncAuth(null),
+        firestore: firestore2,
+      );
+      await expectLater(
+        () => noSessionAuth.resendEmailVerification(),
+        throwsA(isA<AuthException>()),
+      );
     },
   );
 }

@@ -15,6 +15,9 @@ import {
   getDoc,
   getDocs,
   increment,
+  limit,
+  or,
+  orderBy,
   query,
   runTransaction,
   serverTimestamp,
@@ -82,6 +85,7 @@ const TEST_USERS = {
 function buildBaseReport({
   reporterUid = TEST_USERS.pelapor1.uid,
   reporterName = TEST_USERS.pelapor1.nama,
+  includeLegacyReporterName = false,
   status = 'reported',
   assignedTeknisiUid = null,
   assignedTeknisiNama = null,
@@ -94,7 +98,7 @@ function buildBaseReport({
   const base = {
     ticket_number: 'TKT-20261212-rep001',
     reporter_uid: reporterUid,
-    reporter_name: reporterName,
+    ...(includeLegacyReporterName ? { reporter_name: reporterName } : {}),
     reporter_sub_role: 'mahasiswa',
     location_id: 'loc_r101',
     kode_ruangan: 'QR-GDA-101',
@@ -805,6 +809,889 @@ test('reports full valid lifecycle (upvote, verify, assign, start, resolve, reje
         status_lama: 'reported',
         status_baru: 'cancelled',
         catatan: 'Salah pilih ruangan.',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+});
+
+test('fail-closed roleOf & isVerifiedAccount menolak akun tanpa field role atau role tak dikenal', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const now = Timestamp.fromMillis(Date.now() - 30_000);
+    await setDoc(doc(db, 'users', 'no_role_user'), {
+      nama: 'Tanpa Role',
+      identity_number: '241402088',
+      email: 'norole@students.usu.ac.id',
+      sub_role: 'mahasiswa',
+      created_at: now,
+    });
+    await setDoc(doc(db, 'users', 'bad_role_user'), {
+      nama: 'Role Aneh',
+      identity_number: '241402089',
+      email: 'badrole@students.usu.ac.id',
+      sub_role: 'mahasiswa',
+      role: 'superuser',
+      created_at: now,
+    });
+  });
+
+  const noRoleDb = dbFor({
+    uid: 'no_role_user',
+    email: 'norole@students.usu.ac.id',
+  });
+  const badRoleDb = dbFor({
+    uid: 'bad_role_user',
+    email: 'badrole@students.usu.ac.id',
+  });
+
+  await assertFails(getDoc(doc(noRoleDb, 'locations', 'loc_r101')));
+  await assertFails(getDoc(doc(badRoleDb, 'locations', 'loc_r101')));
+  await assertFails(getDoc(doc(noRoleDb, 'categories', 'cat_ac')));
+  await assertFails(getDoc(doc(badRoleDb, 'categories', 'cat_ac')));
+});
+
+test('privasi reports per peran dan query ReportRepository (pelapor Filter.or & teknisi)', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(
+      doc(db, 'reports', 'rep_assigned_t1'),
+      buildBaseReport({
+        reporterUid: TEST_USERS.pelapor1.uid,
+        status: 'assigned',
+        assignedTeknisiUid: TEST_USERS.teknisi1.uid,
+        assignedTeknisiNama: TEST_USERS.teknisi1.nama,
+      }),
+    );
+    await setDoc(
+      doc(db, 'reports', 'rep_open_unassigned'),
+      buildBaseReport({
+        reporterUid: TEST_USERS.pelapor2.uid,
+        reporterName: TEST_USERS.pelapor2.nama,
+        status: 'reported',
+      }),
+    );
+  });
+
+  const pelapor1Db = dbFor(TEST_USERS.pelapor1);
+  const teknisi1Db = dbFor(TEST_USERS.teknisi1, { emailVerified: false });
+  const teknisi2Db = dbFor(TEST_USERS.teknisi2, { emailVerified: false });
+
+  // Teknisi tidak boleh membaca tiket aktif milik orang lain yang tidak ditugaskan kepadanya.
+  await assertFails(getDoc(doc(teknisi1Db, 'reports', 'rep_open_unassigned')));
+  await assertFails(getDoc(doc(teknisi2Db, 'reports', 'rep_assigned_t1')));
+  await assertSucceeds(getDoc(doc(teknisi1Db, 'reports', 'rep_assigned_t1')));
+
+  // Query watchReportsForTeknisi lulus.
+  const tekSnap = await assertSucceeds(
+    getDocs(
+      query(
+        collection(teknisi1Db, 'reports'),
+        where('assigned_teknisi_uid', '==', TEST_USERS.teknisi1.uid),
+        orderBy('prioritas_rank'),
+        orderBy('created_at'),
+        limit(200),
+      ),
+    ),
+  );
+  if (tekSnap.size !== 1) {
+    throw new Error(`Expected 1 assigned ticket for teknisi1, got ${tekSnap.size}`);
+  }
+
+  // Query watchReportsForReporter (Filter.or) lulus.
+  const repSnap = await assertSucceeds(
+    getDocs(
+      query(
+        collection(pelapor1Db, 'reports'),
+        or(
+          where('reporter_uid', '==', TEST_USERS.pelapor1.uid),
+          where('supporter_uids', 'array-contains', TEST_USERS.pelapor1.uid),
+        ),
+        orderBy('prioritas_rank'),
+        orderBy('created_at'),
+        limit(200),
+      ),
+    ),
+  );
+  if (repSnap.size !== 1) {
+    throw new Error(`Expected 1 report for pelapor1, got ${repSnap.size}`);
+  }
+});
+
+test('report_photos membatasi scope avatar dan chat messages memvalidasi kepemilikan & scope foto', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const now = Timestamp.fromMillis(Date.now() - 30_000);
+    await setDoc(
+      doc(db, 'reports', 'rep_msg_1'),
+      buildBaseReport({ reporterUid: TEST_USERS.pelapor1.uid }),
+    );
+    await setDoc(
+      doc(db, 'reports', 'rep_msg_other'),
+      buildBaseReport({ reporterUid: TEST_USERS.pelapor1.uid }),
+    );
+    await setDoc(doc(db, 'report_photos', 'av_p1'), {
+      data_base64: 'AQID',
+      mime_type: 'image/jpeg',
+      owner_uid: TEST_USERS.pelapor1.uid,
+      scope: 'avatar',
+      created_at: now,
+    });
+    await setDoc(doc(db, 'report_photos', 'rep_p1'), {
+      data_base64: 'AQID',
+      mime_type: 'image/jpeg',
+      owner_uid: TEST_USERS.pelapor1.uid,
+      scope: 'report',
+      created_at: now,
+    });
+    await setDoc(doc(db, 'report_photos', 'chat_p1_rep1'), {
+      data_base64: 'AQID',
+      mime_type: 'image/jpeg',
+      owner_uid: TEST_USERS.pelapor1.uid,
+      scope: 'chat',
+      report_id: 'rep_msg_1',
+      created_at: now,
+    });
+    await setDoc(doc(db, 'report_photos', 'chat_p1_other'), {
+      data_base64: 'AQID',
+      mime_type: 'image/jpeg',
+      owner_uid: TEST_USERS.pelapor1.uid,
+      scope: 'chat',
+      report_id: 'rep_msg_other',
+      created_at: now,
+    });
+  });
+
+  const pelapor1Db = dbFor(TEST_USERS.pelapor1);
+  const pelapor2Db = dbFor(TEST_USERS.pelapor2);
+  const adminDb = dbFor(TEST_USERS.admin1);
+
+  // Avatar hanya bisa dibaca pemilik dan admin.
+  await assertSucceeds(getDoc(doc(pelapor1Db, 'report_photos', 'av_p1')));
+  await assertSucceeds(getDoc(doc(adminDb, 'report_photos', 'av_p1')));
+  await assertFails(getDoc(doc(pelapor2Db, 'report_photos', 'av_p1')));
+
+  // Chat messages menolak foto scope report, avatar, atau chat laporan lain; menerima chat laporan yang sama.
+  for (const badRef of ['photo:rep_p1', 'photo:av_p1', 'photo:chat_p1_other']) {
+    await assertFails(
+      setDoc(doc(pelapor1Db, 'reports', 'rep_msg_1', 'messages', `bad_${badRef}`), {
+        sender_uid: TEST_USERS.pelapor1.uid,
+        sender_name: TEST_USERS.pelapor1.nama,
+        sender_role: 'pelapor',
+        text: '',
+        photo_ref: badRef,
+        created_at: serverTimestamp(),
+      }),
+    );
+  }
+  await assertFails(
+    setDoc(doc(pelapor1Db, 'reports', 'rep_msg_1', 'messages', 'ws_only'), {
+      sender_uid: TEST_USERS.pelapor1.uid,
+      sender_name: TEST_USERS.pelapor1.nama,
+      sender_role: 'pelapor',
+      text: '   ',
+      created_at: serverTimestamp(),
+    }),
+  );
+  await assertSucceeds(
+    setDoc(doc(pelapor1Db, 'reports', 'rep_msg_1', 'messages', 'ok_chat_photo'), {
+      sender_uid: TEST_USERS.pelapor1.uid,
+      sender_name: TEST_USERS.pelapor1.nama,
+      sender_role: 'pelapor',
+      text: '',
+      photo_ref: 'photo:chat_p1_rep1',
+      created_at: serverTimestamp(),
+    }),
+  );
+});
+
+test('users/{uid} mewajibkan verifikasi untuk mutasi, menolak fcm_tokens update, nama spasi, dan identity_number invalid', async () => {
+  const unverifiedDb = dbFor(TEST_USERS.unverified, { emailVerified: false });
+  const pelapor1Db = dbFor(TEST_USERS.pelapor1);
+
+  // Unverified tidak boleh update nama atau soft-delete.
+  await assertFails(
+    updateDoc(doc(unverifiedDb, 'users', TEST_USERS.unverified.uid), {
+      nama: 'Citra Baru',
+    }),
+  );
+  await assertFails(
+    updateDoc(doc(unverifiedDb, 'users', TEST_USERS.unverified.uid), {
+      deleted: true,
+      deleted_at: serverTimestamp(),
+    }),
+  );
+
+  // Verified pelapor tidak boleh mengubah fcm_tokens atau mengisi nama spasi saja.
+  await assertFails(
+    updateDoc(doc(pelapor1Db, 'users', TEST_USERS.pelapor1.uid), {
+      fcm_tokens: ['tok1'],
+    }),
+  );
+  await assertFails(
+    updateDoc(doc(pelapor1Db, 'users', TEST_USERS.pelapor1.uid), {
+      nama: '   ',
+    }),
+  );
+
+  // Create user dengan identity_number yang salah digit ditolak.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await deleteDoc(doc(ctx.firestore(), 'users', TEST_USERS.unverified.uid));
+  });
+  await assertFails(
+    setDoc(doc(unverifiedDb, 'users', TEST_USERS.unverified.uid), {
+      nama: 'Citra Valid',
+      identity_number: '12345',
+      email: TEST_USERS.unverified.email,
+      sub_role: 'mahasiswa',
+      role: 'pelapor',
+      created_at: serverTimestamp(),
+    }),
+  );
+});
+
+test('pengetatan lock, foto sesudah, whitespace, supporters anti-spoof, dan feedback', async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const now = Timestamp.fromMillis(Date.now() - 30_000);
+    await setDoc(doc(db, 'active_tickets', 'loc_r101_cat_ac'), {
+      report_id: 'rep_lock_test',
+      location_id: 'loc_r101',
+      category_id: 'cat_ac',
+      created_at: now,
+    });
+    await setDoc(
+      doc(db, 'reports', 'rep_lock_test'),
+      buildBaseReport({
+        reporterUid: TEST_USERS.pelapor1.uid,
+        status: 'in_progress',
+        assignedTeknisiUid: TEST_USERS.teknisi1.uid,
+        assignedTeknisiNama: TEST_USERS.teknisi1.nama,
+      }),
+    );
+    await setDoc(
+      doc(db, 'reports', 'rep_resolved_unconfirmed'),
+      buildBaseReport({
+        reporterUid: TEST_USERS.pelapor1.uid,
+        status: 'resolved',
+        assignedTeknisiUid: TEST_USERS.teknisi1.uid,
+        assignedTeknisiNama: TEST_USERS.teknisi1.nama,
+        fotoSesudahUrl: 'photo:after_init',
+        confirmedByReporter: false,
+      }),
+    );
+    await setDoc(
+      doc(db, 'reports', 'rep_resolved_confirmed'),
+      buildBaseReport({
+        reporterUid: TEST_USERS.pelapor1.uid,
+        status: 'resolved',
+        assignedTeknisiUid: TEST_USERS.teknisi1.uid,
+        assignedTeknisiNama: TEST_USERS.teknisi1.nama,
+        fotoSesudahUrl: 'photo:after_init',
+        confirmedByReporter: true,
+      }),
+    );
+  });
+
+  const pelapor1Db = dbFor(TEST_USERS.pelapor1);
+  const pelapor2Db = dbFor(TEST_USERS.pelapor2);
+  const teknisi1Db = dbFor(TEST_USERS.teknisi1, { emailVerified: false });
+  const adminDb = dbFor(TEST_USERS.admin1);
+
+  // Teknisi resolve tanpa menghapus active_tickets lock ditolak.
+  await assertFails(
+    runTransaction(teknisi1Db, async (tx) => {
+      tx.update(doc(teknisi1Db, 'reports', 'rep_lock_test'), {
+        status: 'resolved',
+        foto_sesudah_url: 'photo:after_new',
+        resolved_at: serverTimestamp(),
+        updated_at: serverTimestamp(),
+      });
+      tx.set(doc(teknisi1Db, 'reports', 'rep_lock_test', 'logs', 'l_nolock'), {
+        actor_uid: TEST_USERS.teknisi1.uid,
+        actor_nama: TEST_USERS.teknisi1.nama,
+        actor_role: 'teknisi',
+        status_lama: 'in_progress',
+        status_baru: 'resolved',
+        catatan: 'Selesai',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+
+  // Teknisi resolve memakai foto_sebelum_url ditolak.
+  await assertFails(
+    runTransaction(teknisi1Db, async (tx) => {
+      tx.update(doc(teknisi1Db, 'reports', 'rep_lock_test'), {
+        status: 'resolved',
+        foto_sesudah_url: 'photo:photo_before_1',
+        resolved_at: serverTimestamp(),
+        updated_at: serverTimestamp(),
+      });
+      tx.delete(doc(teknisi1Db, 'active_tickets', 'loc_r101_cat_ac'));
+      tx.set(doc(teknisi1Db, 'reports', 'rep_lock_test', 'logs', 'l_samephoto'), {
+        actor_uid: TEST_USERS.teknisi1.uid,
+        actor_nama: TEST_USERS.teknisi1.nama,
+        actor_role: 'teknisi',
+        status_lama: 'in_progress',
+        status_baru: 'resolved',
+        catatan: 'Selesai',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+
+  // Pelapor reopen tanpa memulihkan active_tickets lock ditolak.
+  await assertFails(
+    runTransaction(pelapor1Db, async (tx) => {
+      tx.update(doc(pelapor1Db, 'reports', 'rep_resolved_unconfirmed'), {
+        status: 'in_progress',
+        confirmed_by_reporter: false,
+        updated_at: serverTimestamp(),
+      });
+      tx.set(
+        doc(pelapor1Db, 'reports', 'rep_resolved_unconfirmed', 'logs', 'l_reopen'),
+        {
+          actor_uid: TEST_USERS.pelapor1.uid,
+          actor_nama: TEST_USERS.pelapor1.nama,
+          actor_role: 'pelapor',
+          status_lama: 'resolved',
+          status_baru: 'in_progress',
+          catatan: 'Masih rusak',
+          created_at: serverTimestamp(),
+        },
+      );
+    }),
+  );
+
+  // Supporter dengan nama palsu ditolak.
+  await assertFails(
+    runTransaction(pelapor2Db, async (tx) => {
+      tx.update(doc(pelapor2Db, 'reports', 'rep_lock_test'), {
+        upvotes_count: increment(1),
+        supporter_uids: arrayUnion(TEST_USERS.pelapor2.uid),
+        updated_at: serverTimestamp(),
+      });
+      tx.set(
+        doc(pelapor2Db, 'reports', 'rep_lock_test', 'supporters', TEST_USERS.pelapor2.uid),
+        {
+          user_uid: TEST_USERS.pelapor2.uid,
+          nama: 'Nama Palsu',
+          created_at: serverTimestamp(),
+        },
+      );
+    }),
+  );
+
+  // Feedback: ditolak jika belum dikonfirmasi, rating di luar 1..5, atau bukan pelapor asli.
+  await assertFails(
+    setDoc(
+      doc(pelapor1Db, 'reports', 'rep_resolved_unconfirmed', 'feedback', TEST_USERS.pelapor1.uid),
+      {
+        reporter_uid: TEST_USERS.pelapor1.uid,
+        rating: 5,
+        comment: 'Bagus',
+        created_at: serverTimestamp(),
+      },
+    ),
+  );
+  await assertFails(
+    setDoc(
+      doc(pelapor1Db, 'reports', 'rep_resolved_confirmed', 'feedback', TEST_USERS.pelapor1.uid),
+      {
+        reporter_uid: TEST_USERS.pelapor1.uid,
+        rating: 6,
+        comment: 'Kebesaran',
+        created_at: serverTimestamp(),
+      },
+    ),
+  );
+  await assertFails(
+    setDoc(
+      doc(pelapor2Db, 'reports', 'rep_resolved_confirmed', 'feedback', TEST_USERS.pelapor2.uid),
+      {
+        reporter_uid: TEST_USERS.pelapor2.uid,
+        rating: 5,
+        comment: 'Bukan pelapor asli',
+        created_at: serverTimestamp(),
+      },
+    ),
+  );
+
+  // Feedback sukses setelah konfirmasi; admin dapat membaca, pelapor2 tidak boleh membaca.
+  await assertSucceeds(
+    setDoc(
+      doc(pelapor1Db, 'reports', 'rep_resolved_confirmed', 'feedback', TEST_USERS.pelapor1.uid),
+      {
+        reporter_uid: TEST_USERS.pelapor1.uid,
+        rating: 5,
+        comment: 'Perbaikan sangat baik.',
+        created_at: serverTimestamp(),
+      },
+    ),
+  );
+  await assertSucceeds(
+    getDoc(doc(adminDb, 'reports', 'rep_resolved_confirmed', 'feedback', TEST_USERS.pelapor1.uid)),
+  );
+  await assertFails(
+    getDoc(doc(pelapor2Db, 'reports', 'rep_resolved_confirmed', 'feedback', TEST_USERS.pelapor1.uid)),
+  );
+
+  // Resolve ulang setelah ditolak pelapor harus mengganti foto_sesudah_url, dan rejected harus hapus lock.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const now = Timestamp.fromMillis(Date.now() - 30_000);
+    await setDoc(
+      doc(db, 'reports', 'rep_reresolve'),
+      buildBaseReport({
+        reporterUid: TEST_USERS.pelapor1.uid,
+        status: 'in_progress',
+        assignedTeknisiUid: TEST_USERS.teknisi1.uid,
+        assignedTeknisiNama: TEST_USERS.teknisi1.nama,
+        fotoSesudahUrl: 'photo:after_old',
+      }),
+    );
+    await setDoc(doc(db, 'active_tickets', 'loc_r101_cat_ac'), {
+      report_id: 'rep_reresolve',
+      location_id: 'loc_r101',
+      category_id: 'cat_ac',
+      created_at: now,
+    });
+  });
+
+  await assertFails(
+    runTransaction(teknisi1Db, async (tx) => {
+      tx.update(doc(teknisi1Db, 'reports', 'rep_reresolve'), {
+        status: 'resolved',
+        foto_sesudah_url: 'photo:after_old',
+        resolved_at: serverTimestamp(),
+        updated_at: serverTimestamp(),
+      });
+      tx.delete(doc(teknisi1Db, 'active_tickets', 'loc_r101_cat_ac'));
+      tx.set(doc(teknisi1Db, 'reports', 'rep_reresolve', 'logs', 'l_same_after'), {
+        actor_uid: TEST_USERS.teknisi1.uid,
+        actor_nama: TEST_USERS.teknisi1.nama,
+        actor_role: 'teknisi',
+        status_lama: 'in_progress',
+        status_baru: 'resolved',
+        catatan: 'Masih pakai foto lama',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+
+  // Admin menolak tanpa menghapus active_tickets lock ditolak.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const now = Timestamp.fromMillis(Date.now() - 30_000);
+    await setDoc(
+      doc(db, 'reports', 'rep_rej_lock'),
+      buildBaseReport({ reporterUid: TEST_USERS.pelapor1.uid, status: 'reported' }),
+    );
+    await setDoc(doc(db, 'active_tickets', 'loc_r101_cat_ac'), {
+      report_id: 'rep_rej_lock',
+      location_id: 'loc_r101',
+      category_id: 'cat_ac',
+      created_at: now,
+    });
+  });
+
+  await assertFails(
+    runTransaction(adminDb, async (tx) => {
+      tx.update(doc(adminDb, 'reports', 'rep_rej_lock'), {
+        status: 'rejected',
+        updated_at: serverTimestamp(),
+      });
+      tx.set(doc(adminDb, 'reports', 'rep_rej_lock', 'logs', 'l_rej_nolock'), {
+        actor_uid: TEST_USERS.admin1.uid,
+        actor_nama: TEST_USERS.admin1.nama,
+        actor_role: 'admin',
+        status_lama: 'reported',
+        status_baru: 'rejected',
+        catatan: 'Duplikat',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+
+  // Laporan baru dengan deskripsi hanya spasi ditolak.
+  await assertFails(
+    runTransaction(pelapor1Db, async (tx) => {
+      tx.set(doc(pelapor1Db, 'active_tickets', 'loc_r101_cat_ac'), {
+        report_id: 'rep_ws_desc',
+        location_id: 'loc_r101',
+        category_id: 'cat_ac',
+        created_at: serverTimestamp(),
+      });
+      tx.set(doc(pelapor1Db, 'reports', 'rep_ws_desc'), {
+        ...buildBaseReport(),
+        deskripsi: '                    ',
+        created_at: serverTimestamp(),
+        updated_at: serverTimestamp(),
+      });
+      tx.set(
+        doc(pelapor1Db, 'reports', 'rep_ws_desc', 'supporters', TEST_USERS.pelapor1.uid),
+        {
+          user_uid: TEST_USERS.pelapor1.uid,
+          nama: TEST_USERS.pelapor1.nama,
+          created_at: serverTimestamp(),
+        },
+      );
+      tx.set(doc(pelapor1Db, 'reports', 'rep_ws_desc', 'logs', 'l_ws'), {
+        actor_uid: TEST_USERS.pelapor1.uid,
+        actor_nama: TEST_USERS.pelapor1.nama,
+        actor_role: 'pelapor',
+        status_lama: null,
+        status_baru: 'reported',
+        catatan: 'Laporan awal.',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+});
+
+test('privasi nama pelapor: laporan baru melarang reporter_name, memblokir read logs/supporters teknisi, namun tetap mendukung dokumen legacy', async () => {
+  const pelapor1Db = dbFor(TEST_USERS.pelapor1);
+  const pelapor2Db = dbFor(TEST_USERS.pelapor2);
+  const adminDb = dbFor(TEST_USERS.admin1);
+  const teknisi1Db = dbFor(TEST_USERS.teknisi1, { emailVerified: false });
+
+  // 1. Membuat laporan baru DENGAN reporter_name ditolak.
+  await assertFails(
+    runTransaction(pelapor1Db, async (tx) => {
+      tx.set(doc(pelapor1Db, 'active_tickets', 'loc_r101_cat_ac'), {
+        report_id: 'rep_with_pii',
+        location_id: 'loc_r101',
+        category_id: 'cat_ac',
+        created_at: serverTimestamp(),
+      });
+      tx.set(doc(pelapor1Db, 'reports', 'rep_with_pii'), {
+        ...buildBaseReport({ includeLegacyReporterName: true }),
+        created_at: serverTimestamp(),
+        updated_at: serverTimestamp(),
+      });
+      tx.set(
+        doc(pelapor1Db, 'reports', 'rep_with_pii', 'supporters', TEST_USERS.pelapor1.uid),
+        {
+          user_uid: TEST_USERS.pelapor1.uid,
+          nama: TEST_USERS.pelapor1.nama,
+          created_at: serverTimestamp(),
+        },
+      );
+      tx.set(doc(pelapor1Db, 'reports', 'rep_with_pii', 'logs', 'l0'), {
+        actor_uid: TEST_USERS.pelapor1.uid,
+        actor_nama: TEST_USERS.pelapor1.nama,
+        actor_role: 'pelapor',
+        status_lama: null,
+        status_baru: 'reported',
+        catatan: 'Laporan awal.',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+
+  // 2. Membuat laporan baru TANPA reporter_name berhasil; teknisi terblokir membaca PII.
+  await assertSucceeds(
+    runTransaction(pelapor1Db, async (tx) => {
+      tx.set(doc(pelapor1Db, 'active_tickets', 'loc_r101_cat_ac'), {
+        report_id: 'rep_no_pii',
+        location_id: 'loc_r101',
+        category_id: 'cat_ac',
+        created_at: serverTimestamp(),
+      });
+      tx.set(doc(pelapor1Db, 'reports', 'rep_no_pii'), {
+        ...buildBaseReport(),
+        created_at: serverTimestamp(),
+        updated_at: serverTimestamp(),
+      });
+      tx.set(
+        doc(pelapor1Db, 'reports', 'rep_no_pii', 'supporters', TEST_USERS.pelapor1.uid),
+        {
+          user_uid: TEST_USERS.pelapor1.uid,
+          nama: TEST_USERS.pelapor1.nama,
+          created_at: serverTimestamp(),
+        },
+      );
+      tx.set(doc(pelapor1Db, 'reports', 'rep_no_pii', 'logs', 'l0'), {
+        actor_uid: TEST_USERS.pelapor1.uid,
+        actor_nama: TEST_USERS.pelapor1.nama,
+        actor_role: 'pelapor',
+        status_lama: null,
+        status_baru: 'reported',
+        catatan: 'Laporan awal.',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+
+  await assertSucceeds(
+    getDoc(doc(adminDb, 'reports', 'rep_no_pii', 'supporters', TEST_USERS.pelapor1.uid)),
+  );
+  await assertSucceeds(getDoc(doc(adminDb, 'reports', 'rep_no_pii', 'logs', 'l0')));
+
+  await assertSucceeds(
+    runTransaction(adminDb, async (tx) => {
+      tx.update(doc(adminDb, 'reports', 'rep_no_pii'), {
+        status: 'verified',
+        updated_at: serverTimestamp(),
+      });
+      tx.set(doc(adminDb, 'reports', 'rep_no_pii', 'logs', 'l1'), {
+        actor_uid: TEST_USERS.admin1.uid,
+        actor_nama: TEST_USERS.admin1.nama,
+        actor_role: 'admin',
+        status_lama: 'reported',
+        status_baru: 'verified',
+        catatan: 'Terverifikasi.',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+  await assertSucceeds(
+    runTransaction(adminDb, async (tx) => {
+      tx.update(doc(adminDb, 'reports', 'rep_no_pii'), {
+        status: 'assigned',
+        assigned_teknisi_uid: TEST_USERS.teknisi1.uid,
+        assigned_teknisi_nama: TEST_USERS.teknisi1.nama,
+        updated_at: serverTimestamp(),
+      });
+      tx.set(doc(adminDb, 'reports', 'rep_no_pii', 'logs', 'l2'), {
+        actor_uid: TEST_USERS.admin1.uid,
+        actor_nama: TEST_USERS.admin1.nama,
+        actor_role: 'admin',
+        status_lama: 'verified',
+        status_baru: 'assigned',
+        catatan: 'Ditugaskan.',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+
+  const tekSnap = await assertSucceeds(getDoc(doc(teknisi1Db, 'reports', 'rep_no_pii')));
+  if (tekSnap.data()?.reporter_name !== undefined) {
+    throw new Error('Expected reporter_name to be absent on newly created report.');
+  }
+  await assertFails(
+    getDoc(doc(teknisi1Db, 'reports', 'rep_no_pii', 'supporters', TEST_USERS.pelapor1.uid)),
+  );
+  await assertFails(getDoc(doc(teknisi1Db, 'reports', 'rep_no_pii', 'logs', 'l0')));
+  await assertFails(getDoc(doc(teknisi1Db, 'users', TEST_USERS.pelapor1.uid)));
+
+  await assertSucceeds(
+    runTransaction(teknisi1Db, async (tx) => {
+      tx.update(doc(teknisi1Db, 'reports', 'rep_no_pii'), {
+        status: 'in_progress',
+        updated_at: serverTimestamp(),
+      });
+      tx.set(doc(teknisi1Db, 'reports', 'rep_no_pii', 'logs', 'l3'), {
+        actor_uid: TEST_USERS.teknisi1.uid,
+        actor_nama: TEST_USERS.teknisi1.nama,
+        actor_role: 'teknisi',
+        status_lama: 'assigned',
+        status_baru: 'in_progress',
+        catatan: 'Mulai perbaikan.',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+  await assertSucceeds(
+    runTransaction(teknisi1Db, async (tx) => {
+      tx.update(doc(teknisi1Db, 'reports', 'rep_no_pii'), {
+        status: 'resolved',
+        foto_sesudah_url: 'photo:after_priv_ok',
+        resolved_at: serverTimestamp(),
+        updated_at: serverTimestamp(),
+      });
+      tx.delete(doc(teknisi1Db, 'active_tickets', 'loc_r101_cat_ac'));
+      tx.set(doc(teknisi1Db, 'reports', 'rep_no_pii', 'logs', 'l4'), {
+        actor_uid: TEST_USERS.teknisi1.uid,
+        actor_nama: TEST_USERS.teknisi1.nama,
+        actor_role: 'teknisi',
+        status_lama: 'in_progress',
+        status_baru: 'resolved',
+        catatan: 'Selesai diperbaiki.',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+
+  // 3. Dokumen legacy dengan reporter_name tetap mendukung alur update penuh dan immutable.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const now = Timestamp.fromMillis(Date.now() - 30_000);
+    await setDoc(
+      doc(db, 'reports', 'rep_legacy_flow'),
+      buildBaseReport({
+        reporterUid: TEST_USERS.pelapor1.uid,
+        includeLegacyReporterName: true,
+        status: 'reported',
+      }),
+    );
+    await setDoc(
+      doc(db, 'reports', 'rep_legacy_flow', 'supporters', TEST_USERS.pelapor1.uid),
+      {
+        user_uid: TEST_USERS.pelapor1.uid,
+        nama: TEST_USERS.pelapor1.nama,
+        created_at: now,
+      },
+    );
+    await setDoc(doc(db, 'active_tickets', 'loc_r101_cat_ac'), {
+      report_id: 'rep_legacy_flow',
+      location_id: 'loc_r101',
+      category_id: 'cat_ac',
+      created_at: now,
+    });
+  });
+
+  await assertFails(
+    updateDoc(doc(adminDb, 'reports', 'rep_legacy_flow'), {
+      reporter_name: 'Diubah Admin',
+      status: 'verified',
+      updated_at: serverTimestamp(),
+    }),
+  );
+
+  await assertSucceeds(
+    runTransaction(pelapor2Db, async (tx) => {
+      tx.set(
+        doc(pelapor2Db, 'reports', 'rep_legacy_flow', 'supporters', TEST_USERS.pelapor2.uid),
+        {
+          user_uid: TEST_USERS.pelapor2.uid,
+          nama: TEST_USERS.pelapor2.nama,
+          created_at: serverTimestamp(),
+        },
+      );
+      tx.update(doc(pelapor2Db, 'reports', 'rep_legacy_flow'), {
+        upvotes_count: increment(1),
+        supporter_uids: arrayUnion(TEST_USERS.pelapor2.uid),
+        updated_at: serverTimestamp(),
+      });
+    }),
+  );
+  await assertSucceeds(
+    runTransaction(adminDb, async (tx) => {
+      tx.update(doc(adminDb, 'reports', 'rep_legacy_flow'), {
+        status: 'verified',
+        updated_at: serverTimestamp(),
+      });
+      tx.set(doc(adminDb, 'reports', 'rep_legacy_flow', 'logs', 'l1'), {
+        actor_uid: TEST_USERS.admin1.uid,
+        actor_nama: TEST_USERS.admin1.nama,
+        actor_role: 'admin',
+        status_lama: 'reported',
+        status_baru: 'verified',
+        catatan: 'Verifikasi legacy.',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+  await assertSucceeds(
+    runTransaction(adminDb, async (tx) => {
+      tx.update(doc(adminDb, 'reports', 'rep_legacy_flow'), {
+        status: 'assigned',
+        assigned_teknisi_uid: TEST_USERS.teknisi1.uid,
+        assigned_teknisi_nama: TEST_USERS.teknisi1.nama,
+        updated_at: serverTimestamp(),
+      });
+      tx.set(doc(adminDb, 'reports', 'rep_legacy_flow', 'logs', 'l2'), {
+        actor_uid: TEST_USERS.admin1.uid,
+        actor_nama: TEST_USERS.admin1.nama,
+        actor_role: 'admin',
+        status_lama: 'verified',
+        status_baru: 'assigned',
+        catatan: 'Tugas legacy.',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+  await assertSucceeds(
+    runTransaction(teknisi1Db, async (tx) => {
+      tx.update(doc(teknisi1Db, 'reports', 'rep_legacy_flow'), {
+        status: 'in_progress',
+        updated_at: serverTimestamp(),
+      });
+      tx.set(doc(teknisi1Db, 'reports', 'rep_legacy_flow', 'logs', 'l3'), {
+        actor_uid: TEST_USERS.teknisi1.uid,
+        actor_nama: TEST_USERS.teknisi1.nama,
+        actor_role: 'teknisi',
+        status_lama: 'assigned',
+        status_baru: 'in_progress',
+        catatan: 'Kerjakan legacy.',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+  await assertSucceeds(
+    runTransaction(teknisi1Db, async (tx) => {
+      tx.update(doc(teknisi1Db, 'reports', 'rep_legacy_flow'), {
+        status: 'resolved',
+        foto_sesudah_url: 'photo:after_legacy_ok',
+        resolved_at: serverTimestamp(),
+        updated_at: serverTimestamp(),
+      });
+      tx.delete(doc(teknisi1Db, 'active_tickets', 'loc_r101_cat_ac'));
+      tx.set(doc(teknisi1Db, 'reports', 'rep_legacy_flow', 'logs', 'l4'), {
+        actor_uid: TEST_USERS.teknisi1.uid,
+        actor_nama: TEST_USERS.teknisi1.nama,
+        actor_role: 'teknisi',
+        status_lama: 'in_progress',
+        status_baru: 'resolved',
+        catatan: 'Selesai legacy.',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+  await assertSucceeds(
+    runTransaction(pelapor1Db, async (tx) => {
+      tx.update(doc(pelapor1Db, 'reports', 'rep_legacy_flow'), {
+        confirmed_by_reporter: true,
+        updated_at: serverTimestamp(),
+      });
+      tx.set(doc(pelapor1Db, 'reports', 'rep_legacy_flow', 'logs', 'l5'), {
+        actor_uid: TEST_USERS.pelapor1.uid,
+        actor_nama: TEST_USERS.pelapor1.nama,
+        actor_role: 'pelapor',
+        status_lama: 'resolved',
+        status_baru: 'resolved',
+        catatan: 'Konfirmasi legacy.',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const now = Timestamp.fromMillis(Date.now() - 30_000);
+    await setDoc(
+      doc(db, 'reports', 'rep_legacy_cancel'),
+      buildBaseReport({
+        reporterUid: TEST_USERS.pelapor1.uid,
+        includeLegacyReporterName: true,
+        status: 'reported',
+      }),
+    );
+    await setDoc(doc(db, 'active_tickets', 'loc_r101_cat_ac'), {
+      report_id: 'rep_legacy_cancel',
+      location_id: 'loc_r101',
+      category_id: 'cat_ac',
+      created_at: now,
+    });
+  });
+
+  await assertSucceeds(
+    runTransaction(pelapor1Db, async (tx) => {
+      tx.update(doc(pelapor1Db, 'reports', 'rep_legacy_cancel'), {
+        status: 'cancelled',
+        cancelled_at: serverTimestamp(),
+        updated_at: serverTimestamp(),
+      });
+      tx.delete(doc(pelapor1Db, 'active_tickets', 'loc_r101_cat_ac'));
+      tx.set(doc(pelapor1Db, 'reports', 'rep_legacy_cancel', 'logs', 'lc'), {
+        actor_uid: TEST_USERS.pelapor1.uid,
+        actor_nama: TEST_USERS.pelapor1.nama,
+        actor_role: 'pelapor',
+        status_lama: 'reported',
+        status_baru: 'cancelled',
+        catatan: 'Batal legacy.',
         created_at: serverTimestamp(),
       });
     }),

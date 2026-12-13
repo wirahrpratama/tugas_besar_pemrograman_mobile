@@ -18,6 +18,11 @@ class FakeAiClassifier implements AiClassifierService {
   /// Bila diisi, menggantikan [hasil] (mis. Completer untuk respons lambat,
   /// atau melempar exception).
   Future<DamageClassificationResult> Function(String deskripsi)? handler;
+  Future<DamageClassificationResult> Function(
+    Uint8List imageBytes,
+    String? currentDescription,
+  )?
+  photoHandler;
 
   DamageClassificationResult? photoAnalysisResult;
 
@@ -43,6 +48,10 @@ class FakeAiClassifier implements AiClassifierService {
     List<FacilityCategory>? availableCategories,
   }) async {
     deskripsiFoto.add(currentDescription);
+    final custom = photoHandler;
+    if (custom != null) {
+      return custom(imageBytes, currentDescription);
+    }
     return photoAnalysisResult ??
         DamageClassificationResult(
           categoryId: hasil.categoryId,

@@ -24,7 +24,10 @@ class SiFasilitasApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        Provider<AuthService>(create: (_) => AuthService()),
+        Provider<AuthService>(
+          create: (_) => AuthService(),
+          dispose: (_, auth) => auth.dispose(),
+        ),
         Provider<ReportService>(create: (_) => ReportService()),
         Provider<ReportRepository>(create: (_) => ReportRepository()),
         Provider<PhotoStore>(create: (_) => FirestorePhotoStore.shared),
