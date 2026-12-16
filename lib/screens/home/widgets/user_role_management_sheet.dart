@@ -7,6 +7,7 @@ import '../../../theme/app_icon_size.dart';
 import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
 import '../../../utils/error_messages.dart';
+import '../../../widgets/app_button.dart';
 
 /// Bottom sheet manajemen peran akun pengguna untuk Admin.
 class UserRoleManagementSheet extends StatefulWidget {
@@ -63,13 +64,16 @@ class _UserRoleManagementSheetState extends State<UserRoleManagementSheet> {
           ),
         ),
         actions: [
-          TextButton(
+          AppButton(
+            label: 'Batal',
+            variant: AppButtonVariant.text,
+            fullWidth: false,
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Batal'),
           ),
-          FilledButton(
+          AppButton(
+            label: 'Ya, Ubah',
+            fullWidth: false,
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Ya, Ubah'),
           ),
         ],
       ),

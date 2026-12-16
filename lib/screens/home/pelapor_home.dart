@@ -427,61 +427,6 @@ class _PelaporHomeState extends State<PelaporHome> with WidgetsBindingObserver {
     ];
   }
 
-  Widget _buildTabContent(BuildContext context) {
-    return switch (_currentTab) {
-      PelaporTab.beranda || PelaporTab.pindai => PelaporBerandaTab(
-        categoriesStream: _categoriesHolder?.stream,
-        reportsStream: _reportsHolder?.stream ?? const Stream.empty(),
-        searchController: _searchController,
-        heroController: _heroController,
-        heroPage: _heroPage,
-        searchQuery: _searchQuery,
-        priorityFilter: _priorityFilter,
-        queuedReportsCount: _queuedReportsCount,
-        flushingQueue: _flushingQueue,
-        filterCategories: _filterCategories,
-        filterReports: _filterReports,
-        onSearchChanged: (value) => setState(() => _searchQuery = value),
-        onClearFilters: _clearSearchAndFilters,
-        onOpenPriorityFilter: () => _showPriorityFilterSheet(context),
-        onFlushQueue: () => _refreshAndFlushQueue(notifyOnFailure: true),
-        onHeroPageChanged: (index) => setState(() => _heroPage = index),
-        onScanQr: _openScanQr,
-        onSelectRoom: _openManualLocation,
-        onViewHistory: () => setState(() => _currentTab = PelaporTab.riwayat),
-        onShowAllCategories: (categories) =>
-            _showAllCategoriesSheet(context, categories),
-        onCategoryTap: (cat) => _handleCategoryTap(context, cat),
-        onInspectReport: (report) => _openReportTracking(context, report),
-        onShowProcessGuide: () => _showProcessGuideSheet(context),
-      ),
-      PelaporTab.riwayat => PelaporHistoryTab(
-        userUid: widget.user.uid,
-        reportsStream: _reportsHolder?.stream ?? const Stream.empty(),
-        searchController: _searchController,
-        searchQuery: _searchQuery,
-        hasPriorityFilter: _priorityFilter != null,
-        statusFilter: _historyStatusFilter,
-        dateRange: _historyDateRange,
-        filterReports: _filterHistoryReports,
-        onSearchChanged: (value) => setState(() => _searchQuery = value),
-        onClearFilters: _clearSearchAndFilters,
-        onOpenPriorityFilter: () => _showPriorityFilterSheet(context),
-        onStatusFilterChanged: (status) =>
-            setState(() => _historyStatusFilter = status),
-        onSelectDateRange: _selectHistoryDateRange,
-        onClearDateRange: () => setState(() => _historyDateRange = null),
-        onInspectReport: (report) => _showReportQuickDetail(context, report),
-        onOpenChat: (report) => _openReportChat(context, report),
-      ),
-      PelaporTab.profil => ProfileScreen(
-        uid: widget.user.uid,
-        userName: widget.user.nama,
-        showAppBar: false,
-      ),
-    };
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -498,7 +443,44 @@ class _PelaporHomeState extends State<PelaporHome> with WidgetsBindingObserver {
         isProfileActive: _currentTab == PelaporTab.profil,
         extraActions: _buildAppBarActions(context),
       ),
-      body: _buildTabContent(context),
+      body: _PelaporTabContent(
+        currentTab: _currentTab,
+        user: widget.user,
+        categoriesStream: _categoriesHolder?.stream,
+        reportsStream: _reportsHolder?.stream ?? const Stream.empty(),
+        searchController: _searchController,
+        heroController: _heroController,
+        heroPage: _heroPage,
+        searchQuery: _searchQuery,
+        priorityFilter: _priorityFilter,
+        queuedReportsCount: _queuedReportsCount,
+        flushingQueue: _flushingQueue,
+        historyStatusFilter: _historyStatusFilter,
+        historyDateRange: _historyDateRange,
+        filterCategories: _filterCategories,
+        filterReports: _filterReports,
+        filterHistoryReports: _filterHistoryReports,
+        onSearchChanged: (value) => setState(() => _searchQuery = value),
+        onClearFilters: _clearSearchAndFilters,
+        onOpenPriorityFilter: () => _showPriorityFilterSheet(context),
+        onFlushQueue: () => _refreshAndFlushQueue(notifyOnFailure: true),
+        onHeroPageChanged: (index) => setState(() => _heroPage = index),
+        onScanQr: _openScanQr,
+        onSelectRoom: _openManualLocation,
+        onViewHistory: () => setState(() => _currentTab = PelaporTab.riwayat),
+        onShowAllCategories: (categories) =>
+            _showAllCategoriesSheet(context, categories),
+        onCategoryTap: (cat) => _handleCategoryTap(context, cat),
+        onInspectReport: (report) => _openReportTracking(context, report),
+        onShowProcessGuide: () => _showProcessGuideSheet(context),
+        onStatusFilterChanged: (status) =>
+            setState(() => _historyStatusFilter = status),
+        onSelectDateRange: _selectHistoryDateRange,
+        onClearDateRange: () => setState(() => _historyDateRange = null),
+        onInspectHistoryReport: (report) =>
+            _showReportQuickDetail(context, report),
+        onOpenChat: (report) => _openReportChat(context, report),
+      ),
       bottomNavigationBar: PelaporBottomNavBar(
         currentIndex: _currentTab.index,
         onTap: _onTabTapped,
@@ -737,6 +719,133 @@ class _PelaporHomeState extends State<PelaporHome> with WidgetsBindingObserver {
         },
       ),
     );
+  }
+}
+
+class _PelaporTabContent extends StatelessWidget {
+  const _PelaporTabContent({
+    required this.currentTab,
+    required this.user,
+    required this.categoriesStream,
+    required this.reportsStream,
+    required this.searchController,
+    required this.heroController,
+    required this.heroPage,
+    required this.searchQuery,
+    required this.priorityFilter,
+    required this.queuedReportsCount,
+    required this.flushingQueue,
+    required this.historyStatusFilter,
+    required this.historyDateRange,
+    required this.filterCategories,
+    required this.filterReports,
+    required this.filterHistoryReports,
+    required this.onSearchChanged,
+    required this.onClearFilters,
+    required this.onOpenPriorityFilter,
+    required this.onFlushQueue,
+    required this.onHeroPageChanged,
+    required this.onScanQr,
+    required this.onSelectRoom,
+    required this.onViewHistory,
+    required this.onShowAllCategories,
+    required this.onCategoryTap,
+    required this.onInspectReport,
+    required this.onShowProcessGuide,
+    required this.onStatusFilterChanged,
+    required this.onSelectDateRange,
+    required this.onClearDateRange,
+    required this.onInspectHistoryReport,
+    required this.onOpenChat,
+  });
+
+  final PelaporTab currentTab;
+  final AppUser user;
+  final Stream<List<FacilityCategory>>? categoriesStream;
+  final Stream<List<Report>> reportsStream;
+  final TextEditingController searchController;
+  final PageController heroController;
+  final int heroPage;
+  final String searchQuery;
+  final String? priorityFilter;
+  final int queuedReportsCount;
+  final bool flushingQueue;
+  final ReportStatus? historyStatusFilter;
+  final DateTimeRange? historyDateRange;
+  final List<FacilityCategoryData> Function(List<FacilityCategoryData>)
+  filterCategories;
+  final List<Report> Function(List<Report>) filterReports;
+  final List<Report> Function(List<Report>) filterHistoryReports;
+  final ValueChanged<String> onSearchChanged;
+  final VoidCallback onClearFilters;
+  final VoidCallback onOpenPriorityFilter;
+  final VoidCallback onFlushQueue;
+  final ValueChanged<int> onHeroPageChanged;
+  final VoidCallback onScanQr;
+  final VoidCallback onSelectRoom;
+  final VoidCallback onViewHistory;
+  final ValueChanged<List<FacilityCategoryData>> onShowAllCategories;
+  final ValueChanged<FacilityCategoryData> onCategoryTap;
+  final ValueChanged<Report> onInspectReport;
+  final VoidCallback onShowProcessGuide;
+  final ValueChanged<ReportStatus?> onStatusFilterChanged;
+  final VoidCallback onSelectDateRange;
+  final VoidCallback onClearDateRange;
+  final ValueChanged<Report> onInspectHistoryReport;
+  final ValueChanged<Report> onOpenChat;
+
+  @override
+  Widget build(BuildContext context) {
+    return switch (currentTab) {
+      PelaporTab.beranda || PelaporTab.pindai => PelaporBerandaTab(
+        categoriesStream: categoriesStream,
+        reportsStream: reportsStream,
+        searchController: searchController,
+        heroController: heroController,
+        heroPage: heroPage,
+        searchQuery: searchQuery,
+        priorityFilter: priorityFilter,
+        queuedReportsCount: queuedReportsCount,
+        flushingQueue: flushingQueue,
+        filterCategories: filterCategories,
+        filterReports: filterReports,
+        onSearchChanged: onSearchChanged,
+        onClearFilters: onClearFilters,
+        onOpenPriorityFilter: onOpenPriorityFilter,
+        onFlushQueue: onFlushQueue,
+        onHeroPageChanged: onHeroPageChanged,
+        onScanQr: onScanQr,
+        onSelectRoom: onSelectRoom,
+        onViewHistory: onViewHistory,
+        onShowAllCategories: onShowAllCategories,
+        onCategoryTap: onCategoryTap,
+        onInspectReport: onInspectReport,
+        onShowProcessGuide: onShowProcessGuide,
+      ),
+      PelaporTab.riwayat => PelaporHistoryTab(
+        userUid: user.uid,
+        reportsStream: reportsStream,
+        searchController: searchController,
+        searchQuery: searchQuery,
+        hasPriorityFilter: priorityFilter != null,
+        statusFilter: historyStatusFilter,
+        dateRange: historyDateRange,
+        filterReports: filterHistoryReports,
+        onSearchChanged: onSearchChanged,
+        onClearFilters: onClearFilters,
+        onOpenPriorityFilter: onOpenPriorityFilter,
+        onStatusFilterChanged: onStatusFilterChanged,
+        onSelectDateRange: onSelectDateRange,
+        onClearDateRange: onClearDateRange,
+        onInspectReport: onInspectHistoryReport,
+        onOpenChat: onOpenChat,
+      ),
+      PelaporTab.profil => ProfileScreen(
+        uid: user.uid,
+        userName: user.nama,
+        showAppBar: false,
+      ),
+    };
   }
 }
 

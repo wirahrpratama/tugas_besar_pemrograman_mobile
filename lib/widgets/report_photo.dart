@@ -75,40 +75,6 @@ class _ReportPhotoState extends State<ReportPhoto> {
     }
   }
 
-  Widget _wrapClip(Widget child) {
-    final radius = widget.borderRadius;
-    if (radius == null) return child;
-    return ClipRRect(borderRadius: radius, child: child);
-  }
-
-  Widget _buildPlaceholder() {
-    return widget.placeholder ??
-        SizedBox(
-          width: widget.width,
-          height: widget.height,
-          child: const Center(
-            child: SizedBox.square(
-              dimension: 24,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-          ),
-        );
-  }
-
-  Widget _buildError() {
-    return widget.errorWidget ??
-        Container(
-          width: widget.width,
-          height: widget.height,
-          color: AppColors.surfaceVariant,
-          alignment: Alignment.center,
-          child: const Icon(
-            Icons.broken_image_outlined,
-            color: AppColors.muted,
-          ),
-        );
-  }
-
   (int? cacheWidth, int? cacheHeight) _resolveCacheDimensions(
     BuildContext context,
   ) {
@@ -137,8 +103,19 @@ class _ReportPhotoState extends State<ReportPhoto> {
   @override
   Widget build(BuildContext context) {
     final trimmed = widget.ref.trim();
+    final placeholder = _ReportPhotoPlaceholder(
+      width: widget.width,
+      height: widget.height,
+      placeholder: widget.placeholder,
+    );
+    final error = _ReportPhotoError(
+      width: widget.width,
+      height: widget.height,
+      errorWidget: widget.errorWidget,
+    );
+
     if (trimmed.isEmpty) {
-      return _wrapClip(_buildError());
+      return _ClippedPhotoBox(borderRadius: widget.borderRadius, child: error);
     }
 
     final (cacheWidth, cacheHeight) = _resolveCacheDimensions(context);
@@ -148,11 +125,15 @@ class _ReportPhotoState extends State<ReportPhoto> {
       final isHttp =
           uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
       if (!isHttp) {
-        return _wrapClip(_buildError());
+        return _ClippedPhotoBox(
+          borderRadius: widget.borderRadius,
+          child: error,
+        );
       }
 
-      return _wrapClip(
-        Image.network(
+      return _ClippedPhotoBox(
+        borderRadius: widget.borderRadius,
+        child: Image.network(
           trimmed,
           width: widget.width,
           height: widget.height,
@@ -161,23 +142,24 @@ class _ReportPhotoState extends State<ReportPhoto> {
           fit: widget.fit,
           loadingBuilder: (context, child, progress) {
             if (progress == null) return child;
-            return _buildPlaceholder();
+            return placeholder;
           },
-          errorBuilder: (_, __, ___) => _buildError(),
+          errorBuilder: (_, _, _) => error,
         ),
       );
     }
 
-    return _wrapClip(
-      FutureBuilder<Uint8List>(
+    return _ClippedPhotoBox(
+      borderRadius: widget.borderRadius,
+      child: FutureBuilder<Uint8List>(
         future: _photoFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return _buildPlaceholder();
+            return placeholder;
           }
           final bytes = snapshot.data;
           if (snapshot.hasError || bytes == null || bytes.isEmpty) {
-            return _buildError();
+            return error;
           }
           return Image.memory(
             bytes,
@@ -186,10 +168,78 @@ class _ReportPhotoState extends State<ReportPhoto> {
             cacheWidth: cacheWidth,
             cacheHeight: cacheHeight,
             fit: widget.fit,
-            errorBuilder: (_, __, ___) => _buildError(),
+            errorBuilder: (_, _, _) => error,
           );
         },
       ),
     );
+  }
+}
+
+class _ClippedPhotoBox extends StatelessWidget {
+  const _ClippedPhotoBox({this.borderRadius, required this.child});
+
+  final BorderRadius? borderRadius;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = borderRadius;
+    if (radius == null) return child;
+    return ClipRRect(borderRadius: radius, child: child);
+  }
+}
+
+class _ReportPhotoPlaceholder extends StatelessWidget {
+  const _ReportPhotoPlaceholder({
+    required this.width,
+    required this.height,
+    this.placeholder,
+  });
+
+  final double? width;
+  final double? height;
+  final Widget? placeholder;
+
+  @override
+  Widget build(BuildContext context) {
+    return placeholder ??
+        SizedBox(
+          width: width,
+          height: height,
+          child: const Center(
+            child: SizedBox.square(
+              dimension: 24,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+        );
+  }
+}
+
+class _ReportPhotoError extends StatelessWidget {
+  const _ReportPhotoError({
+    required this.width,
+    required this.height,
+    this.errorWidget,
+  });
+
+  final double? width;
+  final double? height;
+  final Widget? errorWidget;
+
+  @override
+  Widget build(BuildContext context) {
+    return errorWidget ??
+        Container(
+          width: width,
+          height: height,
+          color: AppColors.surfaceVariant,
+          alignment: Alignment.center,
+          child: const Icon(
+            Icons.broken_image_outlined,
+            color: AppColors.muted,
+          ),
+        );
   }
 }

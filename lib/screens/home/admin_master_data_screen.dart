@@ -13,13 +13,55 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../models/report_models.dart';
+import '../../services/report_pdf_exporter.dart';
 import '../../services/report_repository.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_icon_size.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../utils/error_messages.dart';
+import '../../widgets/app_button.dart';
 import '../../widgets/app_top_bar.dart';
+
+/// Menghasilkan kode QR unik untuk ruangan dari nama gedung, lantai, dan ruangan.
+String generateRoomQrCode({
+  required String building,
+  required String room,
+  required int floor,
+  Set<String> existingCodes = const {},
+  int? fallbackSeed,
+}) {
+  String slug(String raw, int maxLen) {
+    final cleaned = raw
+        .toUpperCase()
+        .replaceAll(RegExp(r'[^A-Z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    if (cleaned.length <= maxLen) return cleaned;
+    return cleaned.substring(0, maxLen).replaceAll(RegExp(r'-+$'), '');
+  }
+
+  final buildingSlug = slug(building, 10);
+  final roomSlug = slug(room, 14);
+  final normalizedExisting = existingCodes
+      .map((code) => code.trim().toUpperCase())
+      .toSet();
+
+  final base = (buildingSlug.isEmpty && roomSlug.isEmpty)
+      ? 'QR-RUANG-${((fallbackSeed ?? DateTime.now().millisecondsSinceEpoch) % 100000).toString().padLeft(5, '0')}'
+      : [
+          'QR',
+          if (buildingSlug.isNotEmpty) buildingSlug,
+          'L$floor',
+          if (roomSlug.isNotEmpty) roomSlug,
+        ].join('-');
+
+  if (!normalizedExisting.contains(base)) return base;
+  var counter = 2;
+  while (normalizedExisting.contains('$base-$counter')) {
+    counter++;
+  }
+  return '$base-$counter';
+}
 
 class AdminMasterDataScreen extends StatelessWidget {
   const AdminMasterDataScreen({super.key, this.user});
@@ -86,6 +128,7 @@ class _LocationManagement extends StatefulWidget {
 
 class _LocationManagementState extends State<_LocationManagement> {
   late Stream<List<CampusLocation>> _locationsStream;
+  bool _printingAll = false;
 
   @override
   void initState() {
@@ -101,83 +144,178 @@ class _LocationManagementState extends State<_LocationManagement> {
     }
   }
 
+  Future<void> _printAllQr(List<CampusLocation> locations) async {
+    if (_printingAll || locations.isEmpty) return;
+    setState(() => _printingAll = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ReportPdfExporter.printQrStickers(locations: locations);
+    } catch (error) {
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              friendlyErrorMessage(
+                error,
+                fallback: 'PDF stiker QR massal gagal dibuat.',
+              ),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _printingAll = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final repository = widget.repository;
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          child: SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: () => _editLocation(context, repository),
-              icon: const Icon(Icons.add),
-              label: const Text('Tambah ruangan'),
+    return StreamBuilder<List<CampusLocation>>(
+      stream: _locationsStream,
+      builder: (context, snapshot) {
+        final locations = snapshot.data ?? const <CampusLocation>[];
+        final existingCodes = locations
+            .map((loc) => loc.kodeRuangan.trim().toUpperCase())
+            .toSet();
+        return Column(
+          children: [
+            _LocationActionBar(
+              hasLocations: locations.isNotEmpty,
+              printingAll: _printingAll,
+              onAdd: () => _editLocation(
+                context,
+                repository,
+                existingCodes: existingCodes,
+              ),
+              onPrintAll: () => _printAllQr(locations),
+            ),
+            Expanded(
+              child: _LocationListBody(
+                snapshot: snapshot,
+                repository: repository,
+                existingCodes: existingCodes,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _LocationActionBar extends StatelessWidget {
+  const _LocationActionBar({
+    required this.hasLocations,
+    required this.printingAll,
+    required this.onAdd,
+    required this.onPrintAll,
+  });
+
+  final bool hasLocations;
+  final bool printingAll;
+  final VoidCallback onAdd;
+  final VoidCallback onPrintAll;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Column(
+        children: [
+          AppButton(label: 'Tambah ruangan', icon: Icons.add, onPressed: onAdd),
+          if (hasLocations) ...[
+            const SizedBox(height: AppSpacing.sm),
+            AppButton(
+              label: printingAll
+                  ? 'Menyiapkan PDF QR…'
+                  : 'Cetak Semua Stiker QR (PDF)',
+              variant: AppButtonVariant.outline,
+              icon: Icons.print_outlined,
+              loading: printingAll,
+              onPressed: onPrintAll,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _LocationListBody extends StatelessWidget {
+  const _LocationListBody({
+    required this.snapshot,
+    required this.repository,
+    required this.existingCodes,
+  });
+
+  final AsyncSnapshot<List<CampusLocation>> snapshot;
+  final ReportRepository repository;
+  final Set<String> existingCodes;
+
+  @override
+  Widget build(BuildContext context) {
+    if (snapshot.hasError) {
+      return const Center(
+        child: Text('Daftar ruangan gagal dimuat. Periksa koneksi.'),
+      );
+    }
+    if (!snapshot.hasData) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final locations = snapshot.data!;
+    if (locations.isEmpty) {
+      return const Center(child: Text('Belum ada data ruangan.'));
+    }
+    return ListView.builder(
+      itemCount: locations.length,
+      itemBuilder: (context, index) {
+        final location = locations[index];
+        return Card(
+          margin: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.xs,
+          ),
+          child: ListTile(
+            leading: const Icon(
+              Icons.meeting_room_outlined,
+              color: AppColors.primary,
+            ),
+            title: Text(location.namaRuangan),
+            subtitle: Text(
+              '${location.namaGedung} · Lt. ${location.lantai} · ${location.kodeRuangan}',
+            ),
+            isThreeLine: true,
+            trailing: PopupMenuButton<String>(
+              onSelected: (action) {
+                if (action == 'edit') {
+                  _editLocation(
+                    context,
+                    repository,
+                    location: location,
+                    existingCodes: existingCodes,
+                  );
+                } else if (action == 'sticker') {
+                  _showSticker(context, location);
+                } else if (action == 'delete') {
+                  _deleteLocation(context, repository, location);
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'edit', child: Text('Edit ruangan')),
+                PopupMenuItem(value: 'sticker', child: Text('Buat stiker QR')),
+                PopupMenuItem(
+                  value: 'delete',
+                  child: Text(
+                    'Hapus ruangan',
+                    style: TextStyle(color: AppColors.danger),
+                  ),
+                ),
+              ],
             ),
           ),
-        ),
-        Expanded(
-          child: StreamBuilder<List<CampusLocation>>(
-            stream: _locationsStream,
-            builder: (context, snapshot) {
-              if (snapshot.hasError) {
-                return const Center(
-                  child: Text('Daftar ruangan gagal dimuat. Periksa koneksi.'),
-                );
-              }
-              if (!snapshot.hasData) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (snapshot.data!.isEmpty) {
-                return const Center(child: Text('Belum ada data ruangan.'));
-              }
-              return ListView.builder(
-                itemCount: snapshot.data!.length,
-                itemBuilder: (context, index) {
-                  final location = snapshot.data![index];
-                  return Card(
-                    margin: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                      vertical: AppSpacing.xs,
-                    ),
-                    child: ListTile(
-                      leading: const Icon(
-                        Icons.meeting_room_outlined,
-                        color: AppColors.primary,
-                      ),
-                      title: Text(location.namaRuangan),
-                      subtitle: Text(
-                        '${location.namaGedung} · Lt. ${location.lantai} · ${location.kodeRuangan}',
-                      ),
-                      isThreeLine: true,
-                      trailing: PopupMenuButton<String>(
-                        onSelected: (action) {
-                          if (action == 'edit') {
-                            _editLocation(context, repository, location);
-                          } else {
-                            _showSticker(context, location);
-                          }
-                        },
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(
-                            value: 'edit',
-                            child: Text('Edit ruangan'),
-                          ),
-                          PopupMenuItem(
-                            value: 'sticker',
-                            child: Text('Buat stiker QR'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              );
-            },
-          ),
-        ),
-      ],
+        );
+      },
     );
   }
 }
@@ -215,59 +353,17 @@ class _CategoryManagementState extends State<_CategoryManagement> {
       children: [
         Padding(
           padding: const EdgeInsets.all(AppSpacing.md),
-          child: SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: () => _editCategory(context, repository),
-              icon: const Icon(Icons.add),
-              label: const Text('Tambah kategori'),
-            ),
+          child: AppButton(
+            label: 'Tambah kategori',
+            icon: Icons.add,
+            onPressed: () => _editCategory(context, repository),
           ),
         ),
         Expanded(
           child: StreamBuilder<List<FacilityCategory>>(
             stream: _categoriesStream,
-            builder: (context, snapshot) {
-              if (snapshot.hasError) {
-                return const Center(
-                  child: Text('Daftar kategori gagal dimuat. Periksa koneksi.'),
-                );
-              }
-              if (!snapshot.hasData) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (snapshot.data!.isEmpty) {
-                return const Center(child: Text('Belum ada kategori.'));
-              }
-              return ListView.builder(
-                itemCount: snapshot.data!.length,
-                itemBuilder: (context, index) {
-                  final category = snapshot.data![index];
-                  return Card(
-                    margin: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                      vertical: AppSpacing.xs,
-                    ),
-                    child: ListTile(
-                      leading: const Icon(
-                        Icons.category_outlined,
-                        color: AppColors.primary,
-                      ),
-                      title: Text(category.namaObjek),
-                      subtitle: Text(
-                        'SLA ${category.targetSlaJam} jam · prioritas ${category.prioritasDefault}',
-                      ),
-                      trailing: IconButton(
-                        tooltip: 'Edit kategori',
-                        icon: const Icon(Icons.edit_outlined),
-                        onPressed: () =>
-                            _editCategory(context, repository, category),
-                      ),
-                    ),
-                  );
-                },
-              );
-            },
+            builder: (context, snapshot) =>
+                _CategoryListBody(snapshot: snapshot, repository: repository),
           ),
         ),
       ],
@@ -275,14 +371,87 @@ class _CategoryManagementState extends State<_CategoryManagement> {
   }
 }
 
+class _CategoryListBody extends StatelessWidget {
+  const _CategoryListBody({required this.snapshot, required this.repository});
+
+  final AsyncSnapshot<List<FacilityCategory>> snapshot;
+  final ReportRepository repository;
+
+  @override
+  Widget build(BuildContext context) {
+    if (snapshot.hasError) {
+      return const Center(
+        child: Text('Daftar kategori gagal dimuat. Periksa koneksi.'),
+      );
+    }
+    if (!snapshot.hasData) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final categories = snapshot.data!;
+    if (categories.isEmpty) {
+      return const Center(child: Text('Belum ada kategori.'));
+    }
+    return ListView.builder(
+      itemCount: categories.length,
+      itemBuilder: (context, index) {
+        final category = categories[index];
+        return Card(
+          margin: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.xs,
+          ),
+          child: ListTile(
+            leading: const Icon(
+              Icons.category_outlined,
+              color: AppColors.primary,
+            ),
+            title: Text(category.namaObjek),
+            subtitle: Text(
+              'SLA ${category.targetSlaJam} jam · prioritas ${category.prioritasDefault}',
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: 'Edit kategori',
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: () => _editCategory(context, repository, category),
+                ),
+                IconButton(
+                  tooltip: 'Hapus kategori',
+                  icon: const Icon(
+                    Icons.delete_outline,
+                    color: AppColors.danger,
+                  ),
+                  onPressed: () =>
+                      _deleteCategory(context, repository, category),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 Future<void> _editLocation(
   BuildContext context,
-  ReportRepository repository, [
+  ReportRepository repository, {
   CampusLocation? location,
-]) async {
+  Set<String> existingCodes = const {},
+}) async {
+  final otherCodes = existingCodes
+      .where(
+        (code) =>
+            location == null ||
+            code != location.kodeRuangan.trim().toUpperCase(),
+      )
+      .toSet();
   final result = await showDialog<CampusLocation>(
     context: context,
-    builder: (_) => _LocationEditor(location: location),
+    builder: (_) =>
+        _LocationEditor(location: location, existingCodes: otherCodes),
   );
   if (result == null || !context.mounted) return;
   const timeout = Duration(seconds: 30);
@@ -378,6 +547,98 @@ Future<void> _editCategory(
   }
 }
 
+Future<void> _deleteLocation(
+  BuildContext context,
+  ReportRepository repository,
+  CampusLocation location,
+) => _runMasterDataDelete(
+  context,
+  title: 'Hapus ruangan',
+  message:
+      'Hapus ruangan "${location.namaRuangan}" (${location.kodeRuangan})? '
+      'Ruangan ini tidak akan muncul lagi saat pelapor membuat aduan baru.',
+  onDelete: () => repository.deleteLocation(location.id),
+  successMessage: 'Ruangan dihapus.',
+  fallbackError: 'Ruangan gagal dihapus. Coba lagi.',
+);
+
+Future<void> _deleteCategory(
+  BuildContext context,
+  ReportRepository repository,
+  FacilityCategory category,
+) => _runMasterDataDelete(
+  context,
+  title: 'Hapus kategori',
+  message:
+      'Hapus kategori "${category.namaObjek}"? '
+      'Kategori ini tidak akan muncul lagi saat pelapor membuat aduan baru.',
+  onDelete: () => repository.deleteCategory(category.id),
+  successMessage: 'Kategori dihapus.',
+  fallbackError: 'Kategori gagal dihapus. Coba lagi.',
+);
+
+Future<void> _runMasterDataDelete(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required Future<void> Function() onDelete,
+  required String successMessage,
+  required String fallbackError,
+}) async {
+  final confirmed = await _confirmMasterDataDeletion(
+    context,
+    title: title,
+    message: message,
+  );
+  if (!confirmed || !context.mounted) return;
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await onDelete().timeout(const Duration(seconds: 30));
+    if (!messenger.mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(successMessage)));
+  } catch (error) {
+    if (!messenger.mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(friendlyErrorMessage(error, fallback: fallbackError)),
+        ),
+      );
+  }
+}
+
+Future<bool> _confirmMasterDataDeletion(
+  BuildContext context, {
+  required String title,
+  required String message,
+}) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(title),
+      content: SingleChildScrollView(child: Text(message)),
+      actions: [
+        AppButton(
+          label: 'Batal',
+          variant: AppButtonVariant.text,
+          fullWidth: false,
+          onPressed: () => Navigator.pop(dialogContext, false),
+        ),
+        AppButton(
+          label: 'Hapus',
+          variant: AppButtonVariant.danger,
+          fullWidth: false,
+          onPressed: () => Navigator.pop(dialogContext, true),
+        ),
+      ],
+    ),
+  );
+  return confirmed == true;
+}
+
 Future<void> _showSticker(BuildContext context, CampusLocation location) =>
     showDialog<void>(
       context: context,
@@ -385,9 +646,10 @@ Future<void> _showSticker(BuildContext context, CampusLocation location) =>
     );
 
 class _LocationEditor extends StatefulWidget {
-  const _LocationEditor({this.location});
+  const _LocationEditor({this.location, this.existingCodes = const {}});
 
   final CampusLocation? location;
+  final Set<String> existingCodes;
 
   @override
   State<_LocationEditor> createState() => _LocationEditorState();
@@ -426,6 +688,19 @@ class _LocationEditorState extends State<_LocationEditor> {
     return null;
   }
 
+  void _generateQrCode() {
+    final parsedFloor = int.tryParse(_floor.text.trim()) ?? 1;
+    final generated = generateRoomQrCode(
+      building: _building.text.trim(),
+      room: _room.text.trim(),
+      floor: parsedFloor.clamp(0, 200),
+      existingCodes: widget.existingCodes,
+    );
+    setState(() {
+      _code.text = generated;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
@@ -438,7 +713,16 @@ class _LocationEditorState extends State<_LocationEditor> {
             children: [
               TextFormField(
                 controller: _code,
-                decoration: const InputDecoration(labelText: 'Kode QR'),
+                decoration: InputDecoration(
+                  labelText: 'Kode QR',
+                  helperText:
+                      'Ketik manual atau tekan ikon untuk buat otomatis',
+                  suffixIcon: IconButton(
+                    tooltip: 'Buat kode QR otomatis',
+                    icon: const Icon(Icons.auto_awesome_outlined),
+                    onPressed: _generateQrCode,
+                  ),
+                ),
                 validator: _required,
                 textCapitalization: TextCapitalization.characters,
               ),
@@ -472,11 +756,15 @@ class _LocationEditorState extends State<_LocationEditor> {
         ),
       ),
       actions: [
-        TextButton(
+        AppButton(
+          label: 'Batal',
+          variant: AppButtonVariant.text,
+          fullWidth: false,
           onPressed: () => Navigator.pop(context),
-          child: const Text('Batal'),
         ),
-        FilledButton(
+        AppButton(
+          label: 'Simpan',
+          fullWidth: false,
           onPressed: () {
             if (!_formKey.currentState!.validate()) return;
             Navigator.pop(
@@ -490,7 +778,6 @@ class _LocationEditorState extends State<_LocationEditor> {
               ),
             );
           },
-          child: const Text('Simpan'),
         ),
       ],
     );
@@ -591,11 +878,15 @@ class _CategoryEditorState extends State<_CategoryEditor> {
         ),
       ),
       actions: [
-        TextButton(
+        AppButton(
+          label: 'Batal',
+          variant: AppButtonVariant.text,
+          fullWidth: false,
           onPressed: () => Navigator.pop(context),
-          child: const Text('Batal'),
         ),
-        FilledButton(
+        AppButton(
+          label: 'Simpan',
+          fullWidth: false,
           onPressed: () {
             if (!_formKey.currentState!.validate()) return;
             Navigator.pop(
@@ -608,7 +899,6 @@ class _CategoryEditorState extends State<_CategoryEditor> {
               ),
             );
           },
-          child: const Text('Simpan'),
         ),
       ],
     );
@@ -722,9 +1012,11 @@ class _StickerDialogState extends State<_StickerDialog> {
         ),
       ),
       actions: [
-        TextButton(
+        AppButton(
+          label: 'Tutup',
+          variant: AppButtonVariant.text,
+          fullWidth: false,
           onPressed: _busy ? null : () => Navigator.pop(context),
-          child: const Text('Tutup'),
         ),
         IconButton(
           tooltip: 'Bagikan PNG',

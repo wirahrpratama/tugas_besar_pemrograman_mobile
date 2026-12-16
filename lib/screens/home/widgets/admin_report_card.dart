@@ -11,6 +11,7 @@ import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
 import '../../../utils/date_formatting.dart';
 import '../../../utils/error_messages.dart';
+import '../../../widgets/app_button.dart';
 import '../../tracking/photo_preview_dialog.dart';
 import '../../tracking/report_chat_screen.dart';
 
@@ -438,20 +439,23 @@ class _AdminActionsState extends State<_AdminActions> {
           runSpacing: AppSpacing.sm,
           children: [
             if (_canSet(ReportStatus.verified))
-              FilledButton.icon(
+              AppButton(
+                label: 'Verifikasi',
+                icon: Icons.verified_outlined,
+                fullWidth: false,
                 onPressed: () => _updateWith(
                   reportService: context.read<ReportService>(),
                   messenger: ScaffoldMessenger.of(context),
                   status: ReportStatus.verified,
                 ),
-                icon: const Icon(Icons.verified_outlined),
-                label: const Text('Verifikasi'),
               ),
             if (_canSet(ReportStatus.rejected))
-              OutlinedButton.icon(
+              AppButton(
+                label: 'Tolak',
+                variant: AppButtonVariant.outline,
+                icon: Icons.close,
+                fullWidth: false,
                 onPressed: () => _reject(context),
-                icon: const Icon(Icons.close),
-                label: const Text('Tolak'),
               ),
           ],
         );
@@ -461,16 +465,19 @@ class _AdminActionsState extends State<_AdminActions> {
           runSpacing: AppSpacing.sm,
           children: [
             if (_canSet(ReportStatus.assigned))
-              FilledButton.icon(
+              AppButton(
+                label: 'Tugaskan Teknisi',
+                icon: Icons.assignment_ind_outlined,
+                fullWidth: false,
                 onPressed: () => _assign(context),
-                icon: const Icon(Icons.assignment_ind_outlined),
-                label: const Text('Tugaskan Teknisi'),
               ),
             if (_canSet(ReportStatus.rejected))
-              OutlinedButton.icon(
+              AppButton(
+                label: 'Tolak',
+                variant: AppButtonVariant.outline,
+                icon: Icons.close,
+                fullWidth: false,
                 onPressed: () => _reject(context),
-                icon: const Icon(Icons.close),
-                label: const Text('Tolak'),
               ),
           ],
         );
@@ -515,15 +522,19 @@ class _RejectReportDialogState extends State<_RejectReportDialog> {
         ),
       ),
       actions: [
-        TextButton(
+        AppButton(
+          label: 'Batal',
+          variant: AppButtonVariant.text,
+          fullWidth: false,
           onPressed: () => Navigator.pop(context),
-          child: const Text('Batal'),
         ),
-        FilledButton(
+        AppButton(
+          label: 'Tolak',
+          variant: AppButtonVariant.danger,
+          fullWidth: false,
           onPressed: canSubmit
               ? () => Navigator.pop(context, _controller.text.trim())
               : null,
-          child: const Text('Tolak'),
         ),
       ],
     );

@@ -39,27 +39,9 @@ class AppButton extends StatelessWidget {
 
   bool get _enabled => !loading && onPressed != null;
 
-  Widget _label() {
-    final child = loading
-        ? const SizedBox.square(
-            dimension: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          )
-        : icon != null
-        ? Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: AppIconSize.button),
-              const SizedBox(width: AppSpacing.sm),
-              Text(label),
-            ],
-          )
-        : Text(label);
-    return fullWidth ? Center(child: child) : child;
-  }
-
   ButtonStyle _style(BuildContext context) {
     final labelStyle = Theme.of(context).textTheme.labelLarge;
+    final minSize = fullWidth ? const Size.fromHeight(48) : const Size(0, 48);
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppRadius.md),
     );
@@ -67,25 +49,25 @@ class AppButton extends StatelessWidget {
       AppButtonVariant.danger => FilledButton.styleFrom(
         backgroundColor: AppColors.danger,
         foregroundColor: AppColors.surface,
-        minimumSize: const Size.fromHeight(48),
+        minimumSize: minSize,
         shape: shape,
         textStyle: labelStyle,
       ),
       AppButtonVariant.secondary => FilledButton.styleFrom(
         backgroundColor: AppColors.primaryContainer,
         foregroundColor: AppColors.primaryOnContainer,
-        minimumSize: const Size.fromHeight(48),
+        minimumSize: minSize,
         shape: shape,
         textStyle: labelStyle,
       ),
       AppButtonVariant.outline => OutlinedButton.styleFrom(
-        minimumSize: const Size.fromHeight(48),
+        minimumSize: minSize,
         shape: shape,
         textStyle: labelStyle,
       ),
       AppButtonVariant.text => TextButton.styleFrom(textStyle: labelStyle),
       AppButtonVariant.primary => FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(48),
+        minimumSize: minSize,
         shape: shape,
         textStyle: labelStyle,
       ),
@@ -94,7 +76,12 @@ class AppButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final child = _label();
+    final child = _AppButtonLabel(
+      label: label,
+      icon: icon,
+      loading: loading,
+      centered: fullWidth,
+    );
     final onTap = _enabled ? onPressed : null;
 
     final Widget button = switch (variant) {
@@ -113,5 +100,39 @@ class AppButton extends StatelessWidget {
 
     if (!fullWidth) return button;
     return SizedBox(width: double.infinity, child: button);
+  }
+}
+
+class _AppButtonLabel extends StatelessWidget {
+  const _AppButtonLabel({
+    required this.label,
+    required this.icon,
+    required this.loading,
+    required this.centered,
+  });
+
+  final String label;
+  final IconData? icon;
+  final bool loading;
+  final bool centered;
+
+  @override
+  Widget build(BuildContext context) {
+    final child = loading
+        ? const SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : icon != null
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: AppIconSize.button),
+              const SizedBox(width: AppSpacing.sm),
+              Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+            ],
+          )
+        : Text(label);
+    return centered ? Center(child: child) : child;
   }
 }

@@ -14,6 +14,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_icon_size.dart';
 import '../../theme/app_spacing.dart';
 import '../../utils/error_messages.dart';
+import '../../widgets/app_button.dart';
 import '../../widgets/app_top_bar.dart';
 import '../../widgets/empty_state_card.dart';
 import '../tracking/photo_preview_dialog.dart';
@@ -738,23 +739,17 @@ class _TechnicianReportActionFooter extends StatelessWidget {
       );
     }
     if (report.status == ReportStatus.assigned) {
-      return SizedBox(
-        width: double.infinity,
-        child: FilledButton.icon(
-          onPressed: onStartWork,
-          icon: const Icon(Icons.play_arrow),
-          label: const Text('Mulai Kerjakan'),
-        ),
+      return AppButton(
+        label: 'Mulai Kerjakan',
+        icon: Icons.play_arrow,
+        onPressed: onStartWork,
       );
     }
     if (report.status == ReportStatus.inProgress) {
-      return SizedBox(
-        width: double.infinity,
-        child: FilledButton.icon(
-          onPressed: onResolveWithPhoto,
-          icon: const Icon(Icons.check_circle_outline),
-          label: const Text('Selesaikan dengan Foto'),
-        ),
+      return AppButton(
+        label: 'Selesaikan dengan Foto',
+        icon: Icons.check_circle_outline,
+        onPressed: onResolveWithPhoto,
       );
     }
     return Text(
