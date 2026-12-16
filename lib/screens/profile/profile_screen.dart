@@ -428,7 +428,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
       builder: (context, snap) {
         final user = snap.data;
         final resolvedName = user?.nama ?? widget.userName;
-        final body = _buildBody(context, snap, user);
+        final identityLabel = user == null
+            ? ''
+            : (user.role == UserRole.pelapor
+                  ? (user.subRole == 'mahasiswa'
+                        ? 'Nomor Induk Mahasiswa (NIM)'
+                        : 'Nomor Induk Pegawai (NIP)')
+                  : 'NIP / ID Pegawai');
+        final roleDisplay = user == null
+            ? ''
+            : (user.role == UserRole.pelapor
+                  ? '${_roleLabels[user.role]} (${_capitalize(user.subRole)})'
+                  : _roleLabels[user.role]!);
+        final body = _ProfileBody(
+          snap: snap,
+          user: user,
+          reportsStream: user == null ? null : _ensureReportsStream(user),
+          uploadingPhoto: _uploadingPhoto,
+          syncingEmail: _syncingEmail,
+          identityLabel: identityLabel,
+          roleDisplay: roleDisplay,
+          chipLabel: user == null ? '' : _chipLabel(user),
+          initials: user == null ? '' : _getInitials(user.nama),
+          metricLabels: user == null ? null : _metricLabels(user.role),
+          onRetryReports: () => setState(() => _reportsStream = null),
+          onEditPhoto: user == null ? null : () => _editFotoProfil(user),
+          onEditNama: user == null ? null : () => _editNama(user),
+          onEditEmail: user == null ? null : () => _editEmail(user),
+          onCheckEmailStatus: _syncEmailVerification,
+          onOpenHelpdeskEmail: _openHelpdeskEmail,
+          onCopyHelpdeskEmail: _copyHelpdeskEmail,
+          onLogout: () => _logout(context),
+        );
         final showSubBack =
             widget.showAppBar && (ModalRoute.of(context)?.canPop ?? false);
 
@@ -456,22 +487,62 @@ class _ProfileScreenState extends State<ProfileScreen> {
       },
     );
   }
+}
 
-  Widget _buildBody(
-    BuildContext context,
-    AsyncSnapshot<AppUser?> snap,
-    AppUser? user,
-  ) {
+class _ProfileBody extends StatelessWidget {
+  const _ProfileBody({
+    required this.snap,
+    required this.user,
+    required this.reportsStream,
+    required this.uploadingPhoto,
+    required this.syncingEmail,
+    required this.identityLabel,
+    required this.roleDisplay,
+    required this.chipLabel,
+    required this.initials,
+    required this.metricLabels,
+    required this.onRetryReports,
+    required this.onEditPhoto,
+    required this.onEditNama,
+    required this.onEditEmail,
+    required this.onCheckEmailStatus,
+    required this.onOpenHelpdeskEmail,
+    required this.onCopyHelpdeskEmail,
+    required this.onLogout,
+  });
+
+  final AsyncSnapshot<AppUser?> snap;
+  final AppUser? user;
+  final Stream<List<Report>>? reportsStream;
+  final bool uploadingPhoto;
+  final bool syncingEmail;
+  final String identityLabel;
+  final String roleDisplay;
+  final String chipLabel;
+  final String initials;
+  final ({String total, String active, String done})? metricLabels;
+  final VoidCallback onRetryReports;
+  final VoidCallback? onEditPhoto;
+  final VoidCallback? onEditNama;
+  final VoidCallback? onEditEmail;
+  final VoidCallback onCheckEmailStatus;
+  final Future<void> Function() onOpenHelpdeskEmail;
+  final Future<void> Function() onCopyHelpdeskEmail;
+  final VoidCallback onLogout;
+
+  @override
+  Widget build(BuildContext context) {
     if (snap.hasError) {
       return ProfileStatusState(
         icon: Icons.cloud_off_rounded,
         iconColor: AppColors.danger,
         title: 'Gagal memuat profil',
         subtitle: 'Periksa koneksi internet Anda lalu coba lagi.',
-        onLogout: () => _logout(context),
+        onLogout: onLogout,
       );
     }
-    if (user == null) {
+    final activeUser = user;
+    if (activeUser == null) {
       if (snap.connectionState == ConnectionState.waiting) {
         return const Center(child: CircularProgressIndicator());
       }
@@ -480,34 +551,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
         iconColor: AppColors.muted,
         title: 'Profil tidak ditemukan',
         subtitle: 'Silakan masuk ulang atau hubungi admin fasilitas.',
-        onLogout: () => _logout(context),
+        onLogout: onLogout,
       );
     }
 
     return _ProfileContent(
-      user: user,
-      reportsStream: _ensureReportsStream(user),
-      uploadingPhoto: _uploadingPhoto,
-      syncingEmail: _syncingEmail,
-      identityLabel: user.role == UserRole.pelapor
-          ? (user.subRole == 'mahasiswa'
-                ? 'Nomor Induk Mahasiswa (NIM)'
-                : 'Nomor Induk Pegawai (NIP)')
-          : 'NIP / ID Pegawai',
-      roleDisplay: user.role == UserRole.pelapor
-          ? '${_roleLabels[user.role]} (${_capitalize(user.subRole)})'
-          : _roleLabels[user.role]!,
-      chipLabel: _chipLabel(user),
-      initials: _getInitials(user.nama),
-      metricLabels: _metricLabels(user.role),
-      onRetryReports: () => setState(() => _reportsStream = null),
-      onEditPhoto: () => _editFotoProfil(user),
-      onEditNama: () => _editNama(user),
-      onEditEmail: () => _editEmail(user),
-      onCheckEmailStatus: _syncEmailVerification,
-      onOpenHelpdeskEmail: _openHelpdeskEmail,
-      onCopyHelpdeskEmail: _copyHelpdeskEmail,
-      onLogout: () => _logout(context),
+      user: activeUser,
+      reportsStream: reportsStream!,
+      uploadingPhoto: uploadingPhoto,
+      syncingEmail: syncingEmail,
+      identityLabel: identityLabel,
+      roleDisplay: roleDisplay,
+      chipLabel: chipLabel,
+      initials: initials,
+      metricLabels: metricLabels!,
+      onRetryReports: onRetryReports,
+      onEditPhoto: onEditPhoto!,
+      onEditNama: onEditNama!,
+      onEditEmail: onEditEmail!,
+      onCheckEmailStatus: onCheckEmailStatus,
+      onOpenHelpdeskEmail: onOpenHelpdeskEmail,
+      onCopyHelpdeskEmail: onCopyHelpdeskEmail,
+      onLogout: onLogout,
     );
   }
 }

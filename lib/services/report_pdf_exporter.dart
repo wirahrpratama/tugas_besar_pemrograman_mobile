@@ -257,6 +257,159 @@ abstract final class ReportPdfExporter {
     );
   }
 
+  /// Membuat dokumen PDF A4 berisi grid stiker QR 2 kolom untuk seluruh [locations].
+  static Future<Uint8List> buildQrStickersPdf({
+    required List<CampusLocation> locations,
+    DateTime? generatedAt,
+  }) async {
+    final now = (generatedAt ?? DateTime.now()).toLocal();
+    final bundledFonts = await _loadBundledFonts();
+    final hasUnicodeFont = bundledFonts != null;
+    final theme = bundledFonts != null
+        ? pw.ThemeData.withFont(base: bundledFonts.$1, bold: bundledFonts.$2)
+        : pw.ThemeData.base();
+
+    final rows = <pw.Widget>[];
+    for (var i = 0; i < locations.length; i += 2) {
+      final left = locations[i];
+      final right = i + 1 < locations.length ? locations[i + 1] : null;
+      rows.add(
+        pw.Padding(
+          padding: const pw.EdgeInsets.only(bottom: 12),
+          child: pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Expanded(
+                child: _qrStickerCard(left, unicodeFont: hasUnicodeFont),
+              ),
+              pw.SizedBox(width: 12),
+              pw.Expanded(
+                child: right == null
+                    ? pw.SizedBox.shrink()
+                    : _qrStickerCard(right, unicodeFont: hasUnicodeFont),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final doc = pw.Document(theme: theme);
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        maxPages: maxPdfPages,
+        margin: const pw.EdgeInsets.all(24),
+        build: (context) => [
+          pw.Text(
+            'SiFasilitas - Stiker QR Ruangan Kampus',
+            style: pw.TextStyle(
+              fontSize: 15,
+              fontWeight: pw.FontWeight.bold,
+              color: PdfColor.fromInt(AppColors.primaryDark.toARGB32()),
+            ),
+          ),
+          pw.SizedBox(height: 4),
+          pw.Text(
+            'Total ruangan: ${locations.length} | Dicetak: ${formatDateTimeShort(now)}',
+            style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700),
+          ),
+          pw.SizedBox(height: 14),
+          if (rows.isEmpty)
+            pw.Text(
+              'Belum ada data ruangan untuk dicetak.',
+              style: const pw.TextStyle(fontSize: 11),
+            )
+          else
+            ...rows,
+        ],
+      ),
+    );
+    return doc.save();
+  }
+
+  static Future<void> printQrStickers({
+    required List<CampusLocation> locations,
+  }) async {
+    final bytes = await buildQrStickersPdf(locations: locations);
+    await Printing.layoutPdf(
+      name: 'Stiker_QR_Ruangan_SiFasilitas.pdf',
+      onLayout: (_) async => bytes,
+    );
+  }
+
+  static pw.Widget _qrStickerCard(
+    CampusLocation location, {
+    required bool unicodeFont,
+  }) {
+    final building = _sanitizeForPdf(
+      location.namaGedung,
+      unicodeFont: unicodeFont,
+    );
+    final room = _sanitizeForPdf(
+      location.namaRuangan,
+      unicodeFont: unicodeFont,
+    );
+    final code = _sanitizeForPdf(
+      location.kodeRuangan,
+      unicodeFont: unicodeFont,
+    );
+
+    return pw.Container(
+      padding: const pw.EdgeInsets.all(14),
+      decoration: pw.BoxDecoration(
+        color: PdfColors.white,
+        border: pw.Border.all(
+          color: PdfColor.fromInt(AppColors.border.toARGB32()),
+        ),
+        borderRadius: pw.BorderRadius.circular(10),
+      ),
+      child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.center,
+        children: [
+          pw.Text(
+            'SiFasilitas',
+            style: pw.TextStyle(
+              fontSize: 12,
+              fontWeight: pw.FontWeight.bold,
+              color: PdfColor.fromInt(AppColors.primaryDark.toARGB32()),
+            ),
+          ),
+          pw.SizedBox(height: 2),
+          pw.Text(
+            '$building | Lt. ${location.lantai}',
+            textAlign: pw.TextAlign.center,
+            style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
+          ),
+          pw.Text(
+            room,
+            textAlign: pw.TextAlign.center,
+            style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.SizedBox(height: 10),
+          pw.BarcodeWidget(
+            barcode: pw.Barcode.qrCode(),
+            data: location.kodeRuangan,
+            width: 108,
+            height: 108,
+          ),
+          pw.SizedBox(height: 8),
+          pw.Text(
+            code,
+            textAlign: pw.TextAlign.center,
+            style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.SizedBox(height: 2),
+          pw.Text(
+            'Pindai untuk melaporkan fasilitas',
+            textAlign: pw.TextAlign.center,
+            style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+          ),
+        ],
+      ),
+    );
+  }
+
   static pw.Widget _summaryCell(String label, String value) {
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,

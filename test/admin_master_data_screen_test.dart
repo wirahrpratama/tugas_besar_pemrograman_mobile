@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:sifasilitas/models/report_models.dart';
 import 'package:sifasilitas/screens/home/admin_master_data_screen.dart';
+import 'package:sifasilitas/services/report_pdf_exporter.dart';
 import 'package:sifasilitas/services/report_repository.dart';
 
 class _FakeMasterDataRepository implements ReportRepository {
@@ -11,12 +12,16 @@ class _FakeMasterDataRepository implements ReportRepository {
     this.categories = const [],
     this.locationsError,
     this.categoriesError,
+    this.deleteLocationError,
+    this.deleteCategoryError,
   });
 
   final List<CampusLocation> locations;
   final List<FacilityCategory> categories;
   final Object? locationsError;
   final Object? categoriesError;
+  final Object? deleteLocationError;
+  final Object? deleteCategoryError;
 
   final List<
     ({String kodeRuangan, String namaGedung, String namaRuangan, int lantai})
@@ -24,6 +29,8 @@ class _FakeMasterDataRepository implements ReportRepository {
   createdLocations = [];
   final List<({String namaObjek, String prioritasDefault, int targetSlaJam})>
   createdCategories = [];
+  final List<String> deletedLocationIds = [];
+  final List<String> deletedCategoryIds = [];
 
   @override
   Stream<List<CampusLocation>> watchLocations() {
@@ -68,6 +75,18 @@ class _FakeMasterDataRepository implements ReportRepository {
       targetSlaJam: targetSlaJam,
     ));
     return 'cat-new-${createdCategories.length}';
+  }
+
+  @override
+  Future<void> deleteLocation(String locationId) async {
+    if (deleteLocationError != null) throw deleteLocationError!;
+    deletedLocationIds.add(locationId);
+  }
+
+  @override
+  Future<void> deleteCategory(String categoryId) async {
+    if (deleteCategoryError != null) throw deleteCategoryError!;
+    deletedCategoryIds.add(categoryId);
   }
 
   @override
@@ -294,6 +313,268 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('Sedang'), findsOneWidget);
+    },
+  );
+
+  test(
+    'generateRoomQrCode membuat kode QR bersih, unik, dan fallback aman',
+    () {
+      expect(
+        generateRoomQrCode(building: 'Gedung A', room: 'Ruang 101', floor: 1),
+        'QR-GEDUNG-A-L1-RUANG-101',
+      );
+
+      expect(
+        generateRoomQrCode(
+          building: 'Gedung A',
+          room: 'Ruang 101',
+          floor: 1,
+          existingCodes: {
+            'QR-GEDUNG-A-L1-RUANG-101',
+            'QR-GEDUNG-A-L1-RUANG-101-2',
+          },
+        ),
+        'QR-GEDUNG-A-L1-RUANG-101-3',
+      );
+
+      expect(
+        generateRoomQrCode(building: '', room: '', floor: 1, fallbackSeed: 42),
+        'QR-RUANG-00042',
+      );
+    },
+  );
+
+  testWidgets(
+    'tombol buat kode QR otomatis mengisi Kode QR unik dan tombol Cetak Semua Stiker QR muncul saat ruangan tersedia',
+    (tester) async {
+      final repo = _FakeMasterDataRepository(
+        locations: const [
+          CampusLocation(
+            id: 'loc_1',
+            kodeRuangan: 'QR-GEDUNG-A-L1-RUANG-101',
+            namaGedung: 'Gedung A',
+            namaRuangan: 'Ruang 101',
+            lantai: 1,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        Provider<ReportRepository>.value(
+          value: repo,
+          child: const MaterialApp(home: AdminMasterDataScreen(user: admin)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Cetak Semua Stiker QR (PDF)'), findsOneWidget);
+
+      await tester.tap(find.text('Tambah ruangan'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Nama gedung'),
+        'Gedung A',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Nama ruangan'),
+        'Ruang 101',
+      );
+      await tester.enterText(find.widgetWithText(TextFormField, 'Lantai'), '1');
+
+      await tester.tap(find.byTooltip('Buat kode QR otomatis'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Simpan'));
+      await tester.pumpAndSettle();
+
+      expect(repo.createdLocations, hasLength(1));
+      expect(
+        repo.createdLocations.first.kodeRuangan,
+        'QR-GEDUNG-A-L1-RUANG-101-2',
+      );
+    },
+  );
+
+  testWidgets(
+    'tombol Cetak Semua Stiker QR disembunyikan jika belum ada ruangan',
+    (tester) async {
+      final repo = _FakeMasterDataRepository(locations: const []);
+
+      await tester.pumpWidget(
+        Provider<ReportRepository>.value(
+          value: repo,
+          child: const MaterialApp(home: AdminMasterDataScreen(user: admin)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Cetak Semua Stiker QR (PDF)'), findsNothing);
+      expect(find.text('Belum ada data ruangan.'), findsOneWidget);
+    },
+  );
+
+  test(
+    'ReportPdfExporter.buildQrStickersPdf menghasilkan PDF valid untuk beberapa ruangan',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final bytes = await ReportPdfExporter.buildQrStickersPdf(
+        locations: const [
+          CampusLocation(
+            id: 'loc_1',
+            kodeRuangan: 'QR-GDA-101',
+            namaGedung: 'Gedung A',
+            namaRuangan: 'Ruang 101',
+            lantai: 1,
+          ),
+          CampusLocation(
+            id: 'loc_2',
+            kodeRuangan: 'QR-GDB-202',
+            namaGedung: 'Gedung B',
+            namaRuangan: 'Lab Jaringan',
+            lantai: 2,
+          ),
+          CampusLocation(
+            id: 'loc_3',
+            kodeRuangan: 'QR-GDC-303',
+            namaGedung: 'Gedung C',
+            namaRuangan: 'Aula Utama',
+            lantai: 3,
+          ),
+        ],
+        generatedAt: DateTime(2026, 12, 16, 20, 0),
+      );
+
+      expect(bytes, isNotEmpty);
+      expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
+    },
+  );
+
+  testWidgets(
+    'admin dapat menghapus ruangan & kategori setelah konfirmasi dan batal tidak menghapus',
+    (tester) async {
+      final repo = _FakeMasterDataRepository(
+        locations: const [
+          CampusLocation(
+            id: 'loc_1',
+            kodeRuangan: 'QR-GDA-101',
+            namaGedung: 'Gedung A',
+            namaRuangan: 'Ruang 101',
+            lantai: 1,
+          ),
+        ],
+        categories: const [
+          FacilityCategory(
+            id: 'cat_ac',
+            namaObjek: 'AC & Pendingin',
+            prioritasDefault: 'tinggi',
+            targetSlaJam: 6,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        Provider<ReportRepository>.value(
+          value: repo,
+          child: const MaterialApp(home: AdminMasterDataScreen(user: admin)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Buka menu ruangan lalu batal terlebih dahulu.
+      await tester.tap(find.byType(PopupMenuButton<String>).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hapus ruangan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hapus ruangan'), findsOneWidget);
+      await tester.tap(find.text('Batal'));
+      await tester.pumpAndSettle();
+      expect(repo.deletedLocationIds, isEmpty);
+
+      // Konfirmasi hapus ruangan.
+      await tester.tap(find.byType(PopupMenuButton<String>).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hapus ruangan'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Hapus'));
+      await tester.pumpAndSettle();
+      expect(repo.deletedLocationIds, ['loc_1']);
+      expect(find.text('Ruangan dihapus.'), findsOneWidget);
+
+      // Pindah ke tab Kategori dan konfirmasi hapus kategori.
+      await tester.tap(find.text('Kategori'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Hapus kategori').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Hapus'));
+      await tester.pumpAndSettle();
+      expect(repo.deletedCategoryIds, ['cat_ac']);
+      expect(find.text('Kategori dihapus.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'menampilkan pesan ramah saat penghapusan ruangan atau kategori ditolak karena tiket aktif',
+    (tester) async {
+      final repo = _FakeMasterDataRepository(
+        locations: const [
+          CampusLocation(
+            id: 'loc_busy',
+            kodeRuangan: 'QR-GDA-101',
+            namaGedung: 'Gedung A',
+            namaRuangan: 'Ruang 101',
+            lantai: 1,
+          ),
+        ],
+        categories: const [
+          FacilityCategory(
+            id: 'cat_busy',
+            namaObjek: 'Proyektor',
+            prioritasDefault: 'sedang',
+            targetSlaJam: 12,
+          ),
+        ],
+        deleteLocationError: StateError(
+          'Ruangan tidak dapat dihapus karena masih memiliki tiket aktif.',
+        ),
+        deleteCategoryError: StateError(
+          'Kategori tidak dapat dihapus karena masih dipakai oleh tiket aktif.',
+        ),
+      );
+
+      await tester.pumpWidget(
+        Provider<ReportRepository>.value(
+          value: repo,
+          child: const MaterialApp(home: AdminMasterDataScreen(user: admin)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(PopupMenuButton<String>).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hapus ruangan'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Hapus'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Ruangan tidak dapat dihapus karena masih memiliki tiket aktif.',
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Kategori'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Hapus kategori').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Hapus'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Kategori tidak dapat dihapus karena masih dipakai oleh tiket aktif.',
+        ),
+        findsOneWidget,
+      );
     },
   );
 }

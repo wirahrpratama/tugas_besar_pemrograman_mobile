@@ -34,6 +34,13 @@ class ReportRepository {
     'darurat',
   };
 
+  static const Set<String> _activeStatusValues = {
+    'reported',
+    'verified',
+    'assigned',
+    'in_progress',
+  };
+
   FirebaseFirestore get _db => _dbOverride ?? FirebaseFirestore.instance;
 
   /// Mencari lokasi kampus berdasarkan isi QR Code (`kode_ruangan`).
@@ -240,6 +247,46 @@ class ReportRepository {
         .update(normalized.toMap());
   }
 
+  Future<void> _ensureNoActiveReports({
+    required String field,
+    required String value,
+    required String activeErrorMessage,
+  }) async {
+    final snap = await _db
+        .collection('reports')
+        .where(field, isEqualTo: value)
+        .get();
+    final hasActive = snap.docs.any((doc) {
+      final rawStatus = (doc.data()['status'] ?? '')
+          .toString()
+          .trim()
+          .toLowerCase();
+      return _activeStatusValues.contains(rawStatus);
+    });
+    if (hasActive) {
+      throw StateError(activeErrorMessage);
+    }
+  }
+
+  /// Menghapus ruangan master bila tidak memiliki laporan aktif.
+  Future<void> deleteLocation(String locationId) async {
+    final normalized = locationId.trim();
+    if (normalized.isEmpty) {
+      throw ArgumentError.value(
+        locationId,
+        'locationId',
+        'ID lokasi wajib diisi.',
+      );
+    }
+    await _ensureNoActiveReports(
+      field: 'location_id',
+      value: normalized,
+      activeErrorMessage:
+          'Ruangan tidak dapat dihapus karena masih memiliki tiket aktif.',
+    );
+    await _db.collection('locations').doc(normalized).delete();
+  }
+
   Future<String> createCategory({
     required String namaObjek,
     required String prioritasDefault,
@@ -280,6 +327,25 @@ class ReportRepository {
         .collection('categories')
         .doc(normalized.id)
         .update(normalized.toMap());
+  }
+
+  /// Menghapus kategori master bila tidak sedang dipakai oleh laporan aktif.
+  Future<void> deleteCategory(String categoryId) async {
+    final normalized = categoryId.trim();
+    if (normalized.isEmpty) {
+      throw ArgumentError.value(
+        categoryId,
+        'categoryId',
+        'ID kategori wajib diisi.',
+      );
+    }
+    await _ensureNoActiveReports(
+      field: 'category_id',
+      value: normalized,
+      activeErrorMessage:
+          'Kategori tidak dapat dihapus karena masih dipakai oleh tiket aktif.',
+    );
+    await _db.collection('categories').doc(normalized).delete();
   }
 
   Future<Map<String, double>> getTechnicianAverageRatings(
