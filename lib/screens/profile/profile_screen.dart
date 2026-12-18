@@ -50,6 +50,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _uploadingPhoto = false;
   bool _sheetOpen = false;
   bool _syncingEmail = false;
+  bool _changingPassword = false;
   bool _signingOut = false;
 
   AuthService? _auth;
@@ -325,6 +326,37 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  Future<void> _changePassword() async {
+    if (_changingPassword) return;
+    final auth = context.read<AuthService>();
+    final messenger = ScaffoldMessenger.of(context);
+    final result =
+        await showDialog<({String currentPassword, String newPassword})>(
+          context: context,
+          builder: (_) => const ChangePasswordDialog(),
+        );
+    if (!mounted || result == null) return;
+    setState(() => _changingPassword = true);
+    try {
+      await auth
+          .changePassword(
+            currentPassword: result.currentPassword,
+            newPassword: result.newPassword,
+          )
+          .timeout(_requestTimeout);
+      _showSnack(messenger, 'Password berhasil diperbarui.');
+    } on AuthException catch (e) {
+      _showSnack(messenger, e.message);
+    } catch (e) {
+      _showSnack(
+        messenger,
+        friendlyErrorMessage(e, fallback: 'Gagal memperbarui password.'),
+      );
+    } finally {
+      if (mounted) setState(() => _changingPassword = false);
+    }
+  }
+
   Future<void> _syncEmailVerification() async {
     if (_syncingEmail) return;
     final auth = context.read<AuthService>();
@@ -446,6 +478,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           reportsStream: user == null ? null : _ensureReportsStream(user),
           uploadingPhoto: _uploadingPhoto,
           syncingEmail: _syncingEmail,
+          changingPassword: _changingPassword,
           identityLabel: identityLabel,
           roleDisplay: roleDisplay,
           chipLabel: user == null ? '' : _chipLabel(user),
@@ -455,6 +488,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           onEditPhoto: user == null ? null : () => _editFotoProfil(user),
           onEditNama: user == null ? null : () => _editNama(user),
           onEditEmail: user == null ? null : () => _editEmail(user),
+          onChangePassword: user == null ? null : _changePassword,
           onCheckEmailStatus: _syncEmailVerification,
           onOpenHelpdeskEmail: _openHelpdeskEmail,
           onCopyHelpdeskEmail: _copyHelpdeskEmail,
@@ -496,6 +530,7 @@ class _ProfileBody extends StatelessWidget {
     required this.reportsStream,
     required this.uploadingPhoto,
     required this.syncingEmail,
+    required this.changingPassword,
     required this.identityLabel,
     required this.roleDisplay,
     required this.chipLabel,
@@ -505,6 +540,7 @@ class _ProfileBody extends StatelessWidget {
     required this.onEditPhoto,
     required this.onEditNama,
     required this.onEditEmail,
+    required this.onChangePassword,
     required this.onCheckEmailStatus,
     required this.onOpenHelpdeskEmail,
     required this.onCopyHelpdeskEmail,
@@ -516,6 +552,7 @@ class _ProfileBody extends StatelessWidget {
   final Stream<List<Report>>? reportsStream;
   final bool uploadingPhoto;
   final bool syncingEmail;
+  final bool changingPassword;
   final String identityLabel;
   final String roleDisplay;
   final String chipLabel;
@@ -525,6 +562,7 @@ class _ProfileBody extends StatelessWidget {
   final VoidCallback? onEditPhoto;
   final VoidCallback? onEditNama;
   final VoidCallback? onEditEmail;
+  final VoidCallback? onChangePassword;
   final VoidCallback onCheckEmailStatus;
   final Future<void> Function() onOpenHelpdeskEmail;
   final Future<void> Function() onCopyHelpdeskEmail;
@@ -560,6 +598,7 @@ class _ProfileBody extends StatelessWidget {
       reportsStream: reportsStream!,
       uploadingPhoto: uploadingPhoto,
       syncingEmail: syncingEmail,
+      changingPassword: changingPassword,
       identityLabel: identityLabel,
       roleDisplay: roleDisplay,
       chipLabel: chipLabel,
@@ -569,6 +608,7 @@ class _ProfileBody extends StatelessWidget {
       onEditPhoto: onEditPhoto!,
       onEditNama: onEditNama!,
       onEditEmail: onEditEmail!,
+      onChangePassword: onChangePassword!,
       onCheckEmailStatus: onCheckEmailStatus,
       onOpenHelpdeskEmail: onOpenHelpdeskEmail,
       onCopyHelpdeskEmail: onCopyHelpdeskEmail,
@@ -583,6 +623,7 @@ class _ProfileContent extends StatelessWidget {
     required this.reportsStream,
     required this.uploadingPhoto,
     required this.syncingEmail,
+    required this.changingPassword,
     required this.identityLabel,
     required this.roleDisplay,
     required this.chipLabel,
@@ -592,6 +633,7 @@ class _ProfileContent extends StatelessWidget {
     required this.onEditPhoto,
     required this.onEditNama,
     required this.onEditEmail,
+    required this.onChangePassword,
     required this.onCheckEmailStatus,
     required this.onOpenHelpdeskEmail,
     required this.onCopyHelpdeskEmail,
@@ -602,6 +644,7 @@ class _ProfileContent extends StatelessWidget {
   final Stream<List<Report>> reportsStream;
   final bool uploadingPhoto;
   final bool syncingEmail;
+  final bool changingPassword;
   final String identityLabel;
   final String roleDisplay;
   final String chipLabel;
@@ -611,6 +654,7 @@ class _ProfileContent extends StatelessWidget {
   final VoidCallback onEditPhoto;
   final VoidCallback onEditNama;
   final VoidCallback onEditEmail;
+  final VoidCallback onChangePassword;
   final VoidCallback onCheckEmailStatus;
   final Future<void> Function() onOpenHelpdeskEmail;
   final Future<void> Function() onCopyHelpdeskEmail;
@@ -646,8 +690,10 @@ class _ProfileContent extends StatelessWidget {
               identityLabel: identityLabel,
               roleDisplay: roleDisplay,
               syncingEmail: syncingEmail,
+              changingPassword: changingPassword,
               onEditNama: onEditNama,
               onEditEmail: onEditEmail,
+              onChangePassword: onChangePassword,
               onCheckEmailStatus: onCheckEmailStatus,
             ),
             const SizedBox(height: AppSpacing.xl),
@@ -872,8 +918,10 @@ class _ProfileAccountSection extends StatelessWidget {
     required this.identityLabel,
     required this.roleDisplay,
     required this.syncingEmail,
+    required this.changingPassword,
     required this.onEditNama,
     required this.onEditEmail,
+    required this.onChangePassword,
     required this.onCheckEmailStatus,
   });
 
@@ -881,8 +929,10 @@ class _ProfileAccountSection extends StatelessWidget {
   final String identityLabel;
   final String roleDisplay;
   final bool syncingEmail;
+  final bool changingPassword;
   final VoidCallback onEditNama;
   final VoidCallback onEditEmail;
+  final VoidCallback onChangePassword;
   final VoidCallback onCheckEmailStatus;
 
   ButtonStyle _compactTextButtonStyle() => TextButton.styleFrom(
@@ -947,6 +997,22 @@ class _ProfileAccountSection extends StatelessWidget {
                   syncing: syncingEmail,
                   onCheckStatus: onCheckEmailStatus,
                 ),
+              const Divider(height: 1),
+              ProfileInfoRow(
+                icon: Icons.lock_outline_rounded,
+                label: 'Password',
+                value: '••••••••',
+                action: TextButton(
+                  onPressed: changingPassword ? null : onChangePassword,
+                  style: _compactTextButtonStyle(),
+                  child: changingPassword
+                      ? const SizedBox.square(
+                          dimension: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Ubah'),
+                ),
+              ),
               const Divider(height: 1),
               ProfileInfoRow(
                 icon: Icons.shield_outlined,

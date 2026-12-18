@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:sifasilitas/models/report_models.dart';
 import 'package:sifasilitas/screens/tracking/report_chat_screen.dart';
 import 'package:sifasilitas/screens/tracking/report_tracking_screen.dart';
+import 'package:sifasilitas/screens/tracking/widgets/tracking_role_cards.dart';
 import 'package:sifasilitas/services/photo_store.dart';
 import 'package:sifasilitas/services/report_repository.dart';
 import 'package:sifasilitas/services/report_service.dart';
@@ -784,6 +785,300 @@ void main() {
         await pumpTracking(tester, report: longReport, repo: repo);
         await tester.pumpAndSettle();
 
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+
+  group('Tampilan Detail Peran Admin & Teknisi', () {
+    testWidgets(
+      'admin melihat Detail Tiket lengkap termasuk lokasi, info pelapor, aksi tindak lanjut, feedback, dan log',
+      (tester) async {
+        final report = makeTrackingReport(
+          status: ReportStatus.reported,
+          upvotesCount: 3,
+          assignedTeknisiNama: 'Teknisi Andi',
+        );
+        final repo = FakeTrackingRepository(
+          initialReport: report,
+          initialLocation: const CampusLocation(
+            id: 'loc-r101',
+            kodeRuangan: 'QR-GDA-101',
+            namaGedung: 'Gedung A',
+            namaRuangan: 'Ruang 101',
+            lantai: 3,
+          ),
+          initialLogs: [
+            ReportLog(
+              id: 'l1',
+              actorUid: 'pelapor-1',
+              actorNama: 'Rafi Andara',
+              actorRole: UserRole.pelapor,
+              statusLama: null,
+              statusBaru: ReportStatus.reported,
+              catatan: 'Laporan dibuat.',
+              createdAt: DateTime(2026, 12, 4, 8, 30),
+            ),
+          ],
+        );
+        final service = FakeTrackingService();
+
+        await pumpTracking(
+          tester,
+          report: report,
+          user: trackingAdminUser,
+          repo: repo,
+          service: service,
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Detail Tiket'), findsOneWidget);
+        expect(find.text('Lokasi Lengkap'), findsOneWidget);
+        expect(find.text('Lantai 3'), findsOneWidget);
+        expect(find.text('Chat Pelapor'), findsOneWidget);
+
+        await tester.scrollUntilVisible(
+          find.text('Tindak Lanjut Admin'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Tindak Lanjut Admin'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Verifikasi'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Verifikasi'), findsOneWidget);
+        expect(find.text('Tolak'), findsOneWidget);
+
+        await tester.scrollUntilVisible(
+          find.text('Informasi Pelapor & Penanganan'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Rafi Andara'), findsOneWidget);
+        expect(find.text('3 pelapor'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(AdminTicketInfoCard),
+            matching: find.text('Teknisi Andi'),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.scrollUntilVisible(
+          find.text('Riwayat Pembaruan'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Progres Penanganan'), findsOneWidget);
+        expect(find.text('Riwayat Pembaruan'), findsOneWidget);
+        expect(repo.watchLogsCalls, 1);
+
+        await tester.scrollUntilVisible(
+          find.text('Verifikasi'),
+          -200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(find.text('Verifikasi'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Verifikasi'));
+        await tester.pumpAndSettle();
+
+        expect(service.statusUpdateCalls, hasLength(1));
+        expect(
+          service.statusUpdateCalls.single.newStatus,
+          ReportStatus.verified,
+        );
+      },
+    );
+
+    testWidgets(
+      'admin melihat Umpan balik Pelapor pada Detail Tiket yang sudah selesai dan dikonfirmasi',
+      (tester) async {
+        final resolvedReport = makeTrackingReport(
+          status: ReportStatus.resolved,
+          confirmedByReporter: true,
+        );
+        final repo = FakeTrackingRepository(
+          initialReport: resolvedReport,
+          initialFeedback: const ReportFeedback(
+            reporterUid: 'pelapor-1',
+            rating: 5,
+            comment: 'Perbaikan sangat cepat.',
+          ),
+        );
+
+        await pumpTracking(
+          tester,
+          report: resolvedReport,
+          user: trackingAdminUser,
+          repo: repo,
+        );
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(
+          find.text('Umpan balik Pelapor'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Umpan balik Pelapor'), findsOneWidget);
+        expect(find.text('5/5'), findsOneWidget);
+        expect(find.text('Perbaikan sangat cepat.'), findsOneWidget);
+        expect(
+          find.text('Sudah dikonfirmasi selesai oleh pelapor'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'teknisi melihat Detail Tugas dengan lokasi lengkap tanpa terpotong dan tanpa PII, chat, feedback, atau logs',
+      (tester) async {
+        final longLocationReport = Report(
+          id: 'rep-tek-detail',
+          ticketNumber: 'TKT-20261204-TEK001',
+          reporterUid: 'pelapor-1',
+          reporterName: 'Siti Rahmawati',
+          reporterSubRole: 'mahasiswa',
+          locationId: 'loc-tek-1',
+          kodeRuangan: 'QR-TS-LAB-STRUKTUR-LANTAI3-UTARA',
+          namaGedung: 'Gedung Teknik Sipil Sayap Utara Kompleks Akademik',
+          namaRuangan: 'Laboratorium Struktur dan Material Bangunan Lantai Tiga',
+          categoryId: 'cat_ac',
+          namaObjek: 'AC & Pendingin Ruangan',
+          prioritas: 'tinggi',
+          prioritasRank: 2,
+          targetSlaJam: 6,
+          deskripsi: 'AC unit barat mengeluarkan bunyi bergetar dan mati.',
+          fotoSebelumUrl: '',
+          status: ReportStatus.assigned,
+          assignedTeknisiUid: 'tek-1',
+          assignedTeknisiNama: 'Teknisi Lapangan',
+          upvotesCount: 5,
+          supporterUids: const ['pelapor-1'],
+          confirmedByReporter: false,
+          createdAt: DateTime(2026, 12, 4, 8, 30),
+          slaDeadline: DateTime(2026, 12, 4, 14, 30),
+        );
+        final repo = FakeTrackingRepository(
+          initialReport: longLocationReport,
+          initialLocation: const CampusLocation(
+            id: 'loc-tek-1',
+            kodeRuangan: 'QR-TS-LAB-STRUKTUR-LANTAI3-UTARA',
+            namaGedung: 'Gedung Teknik Sipil Sayap Utara Kompleks Akademik',
+            namaRuangan:
+                'Laboratorium Struktur dan Material Bangunan Lantai Tiga',
+            lantai: 3,
+          ),
+        );
+
+        await pumpTracking(
+          tester,
+          report: longLocationReport,
+          user: trackingTeknisiUser,
+          repo: repo,
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Detail Tugas'), findsOneWidget);
+        expect(find.text('Lokasi Lengkap'), findsOneWidget);
+        expect(
+          find.text('Gedung Teknik Sipil Sayap Utara Kompleks Akademik'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Laboratorium Struktur dan Material Bangunan Lantai Tiga'),
+          findsOneWidget,
+        );
+        expect(find.text('Lantai 3'), findsOneWidget);
+        expect(
+          find.text('QR-TS-LAB-STRUKTUR-LANTAI3-UTARA'),
+          findsOneWidget,
+        );
+        expect(find.text('Prioritas tinggi'), findsOneWidget);
+        expect(find.text('Target SLA 6 jam'), findsOneWidget);
+        expect(find.text('Informasi Tugas'), findsOneWidget);
+        expect(find.text('Pelapor (mahasiswa)'), findsOneWidget);
+        expect(find.text('Progres Penanganan'), findsOneWidget);
+
+        // Privasi & RBAC Firestore Rules: teknisi tidak boleh mengakses PII,
+        // jumlah dukungan, chat, feedback, aksi admin, maupun subkoleksi logs.
+        expect(repo.watchLogsCalls, 0);
+        expect(find.textContaining('Siti Rahmawati'), findsNothing);
+        expect(find.textContaining('dukungan'), findsNothing);
+        expect(find.text('Chat Pelapor'), findsNothing);
+        expect(find.text('Chat Admin'), findsNothing);
+        expect(find.text('Umpan balik Pelapor'), findsNothing);
+        expect(find.text('Riwayat Pembaruan'), findsNothing);
+        expect(find.text('Verifikasi'), findsNothing);
+        expect(find.text('Tugaskan Teknisi'), findsNothing);
+        expect(find.text('Tolak'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Detail Tiket Admin dan Detail Tugas Teknisi bebas overflow pada layar 360x800 dengan lokasi panjang',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final longReport = Report(
+          id: 'rep-360-role',
+          ticketNumber: 'TKT-20261204-LONG360',
+          reporterUid: 'pelapor-1',
+          reporterName: 'Rafi Andara Nasution Mahasiswa Informatika',
+          reporterSubRole: 'mahasiswa',
+          locationId: 'loc-long',
+          kodeRuangan: 'QR-GEDUNG-FASILKOM-TI-LT3-LAB-PEMROGRAMAN-01',
+          namaGedung:
+              'Gedung A Fakultas Ilmu Komputer dan Teknologi Informasi',
+          namaRuangan: 'Laboratorium Pemrograman Mobile Lantai Tiga Sayap Barat',
+          categoryId: 'cat_ac',
+          namaObjek: 'AC & Pendingin Ruangan',
+          prioritas: 'darurat',
+          prioritasRank: 1,
+          targetSlaJam: 4,
+          deskripsi:
+              'Unit pendingin ruangan berbunyi keras dan mengeluarkan bau hangus.',
+          fotoSebelumUrl: '',
+          status: ReportStatus.reported,
+          upvotesCount: 7,
+          supporterUids: const ['pelapor-1'],
+          confirmedByReporter: false,
+          createdAt: DateTime(2026, 12, 4, 8, 0),
+          slaDeadline: DateTime(2026, 12, 4, 12, 0),
+        );
+        final repo = FakeTrackingRepository(
+          initialReport: longReport,
+          initialLocation: const CampusLocation(
+            id: 'loc-long',
+            kodeRuangan: 'QR-GEDUNG-FASILKOM-TI-LT3-LAB-PEMROGRAMAN-01',
+            namaGedung:
+                'Gedung A Fakultas Ilmu Komputer dan Teknologi Informasi',
+            namaRuangan:
+                'Laboratorium Pemrograman Mobile Lantai Tiga Sayap Barat',
+            lantai: 3,
+          ),
+        );
+
+        await pumpTracking(
+          tester,
+          report: longReport,
+          user: trackingAdminUser,
+          repo: repo,
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        await pumpTracking(
+          tester,
+          report: longReport,
+          user: trackingTeknisiUser,
+          repo: repo,
+        );
+        await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       },
     );

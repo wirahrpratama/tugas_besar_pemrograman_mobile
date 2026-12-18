@@ -110,6 +110,8 @@ void main() {
         300,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(find.text('Privasi & Data'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Privasi & Data'));
       await tester.pumpAndSettle();
 
@@ -484,6 +486,207 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'pelapor dapat memvalidasi dan mengubah password melalui ProfileScreen',
+    (tester) async {
+      final auth = _FakeAuthService(
+        const AppUser(
+          uid: 'rep-1',
+          nama: 'Pelapor Satu',
+          identityNumber: '241402053',
+          email: 'pelapor@students.usu.ac.id',
+          subRole: 'mahasiswa',
+          role: UserRole.pelapor,
+        ),
+      );
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            Provider<AuthService>.value(value: auth),
+            Provider<ReportRepository>.value(value: _FakeReportRepo(const [])),
+          ],
+          child: const MaterialApp(home: ProfileScreen(uid: 'rep-1')),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Password'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      // Tombol Ubah ke-3 adalah pada baris Password (setelah Nama Lengkap & Email).
+      final ubahPasswordBtn = find.widgetWithText(TextButton, 'Ubah').at(2);
+      await tester.ensureVisible(ubahPasswordBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(ubahPasswordBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ubah Password'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password Saat Ini'),
+        'Lama1234',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password Baru'),
+        'abc',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Konfirmasi Password Baru'),
+        'abc',
+      );
+      await tester.tap(find.text('Simpan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Password minimal 8 karakter.'), findsOneWidget);
+      expect(auth.changePasswordCalls, 0);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password Baru'),
+        'Lama1234',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Konfirmasi Password Baru'),
+        'Lama1234',
+      );
+      await tester.tap(find.text('Simpan'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Password baru harus berbeda dari password saat ini.'),
+        findsOneWidget,
+      );
+      expect(auth.changePasswordCalls, 0);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password Baru'),
+        'Baru1234',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Konfirmasi Password Baru'),
+        'Baru1235',
+      );
+      await tester.tap(find.text('Simpan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Konfirmasi password tidak sama.'), findsOneWidget);
+      expect(auth.changePasswordCalls, 0);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Konfirmasi Password Baru'),
+        'Baru1234',
+      );
+      await tester.tap(find.text('Simpan'));
+      await tester.pumpAndSettle();
+
+      expect(auth.changePasswordCalls, 1);
+      expect(auth.lastCurrentPassword, 'Lama1234');
+      expect(auth.lastNewPassword, 'Baru1234');
+      expect(find.text('Password berhasil diperbarui.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'ubah password menampilkan pesan error saat password saat ini salah',
+    (tester) async {
+      final auth = _FakeAuthService(
+        const AppUser(
+          uid: 'rep-1',
+          nama: 'Pelapor Satu',
+          identityNumber: '241402053',
+          email: 'pelapor@students.usu.ac.id',
+          subRole: 'mahasiswa',
+          role: UserRole.pelapor,
+        ),
+      )..changePasswordError = const AuthException('Password saat ini salah.');
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            Provider<AuthService>.value(value: auth),
+            Provider<ReportRepository>.value(value: _FakeReportRepo(const [])),
+          ],
+          child: const MaterialApp(home: ProfileScreen(uid: 'rep-1')),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Password'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      final ubahPasswordBtn = find.widgetWithText(TextButton, 'Ubah').at(2);
+      await tester.ensureVisible(ubahPasswordBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(ubahPasswordBtn);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password Saat Ini'),
+        'Salah123',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password Baru'),
+        'Baru1234',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Konfirmasi Password Baru'),
+        'Baru1234',
+      );
+      await tester.tap(find.text('Simpan'));
+      await tester.pumpAndSettle();
+
+      expect(auth.changePasswordCalls, 1);
+      expect(find.text('Password saat ini salah.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'dialog ubah password bebas overflow saat keyboard muncul di layar 360x640',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+      addTearDown(tester.view.reset);
+
+      final auth = _FakeAuthService(
+        const AppUser(
+          uid: 'rep-1',
+          nama: 'Pelapor Satu',
+          identityNumber: '241402053',
+          email: 'pelapor@students.usu.ac.id',
+          subRole: 'mahasiswa',
+          role: UserRole.pelapor,
+        ),
+      );
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            Provider<AuthService>.value(value: auth),
+            Provider<ReportRepository>.value(value: _FakeReportRepo(const [])),
+          ],
+          child: const MaterialApp(home: ProfileScreen(uid: 'rep-1')),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Password'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      final ubahPasswordBtn = find.widgetWithText(TextButton, 'Ubah').at(2);
+      await tester.ensureVisible(ubahPasswordBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(ubahPasswordBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ubah Password'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 Report _report(String ticket, ReportStatus status) => Report(
@@ -518,6 +721,10 @@ class _FakeAuthService implements AuthService {
   Completer<void>? deleteCompleter;
   String? lastRequestedEmail;
   String? lastRequestedPassword;
+  String? lastCurrentPassword;
+  String? lastNewPassword;
+  int changePasswordCalls = 0;
+  Object? changePasswordError;
   int syncEmailCalls = 0;
   final List<String?> updatedPhotoUrls = <String?>[];
 
@@ -533,6 +740,19 @@ class _FakeAuthService implements AuthService {
   }) async {
     lastRequestedEmail = newEmail;
     lastRequestedPassword = currentPassword;
+  }
+
+  @override
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    changePasswordCalls++;
+    lastCurrentPassword = currentPassword;
+    lastNewPassword = newPassword;
+    if (changePasswordError != null) {
+      throw changePasswordError!;
+    }
   }
 
   @override

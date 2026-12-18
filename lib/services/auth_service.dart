@@ -291,15 +291,58 @@ class AuthService {
       await user.verifyBeforeUpdateEmail(normalized);
       await _userDoc(uid).update({'pending_email': normalized});
     } on FirebaseAuthException catch (e) {
-      if (e.code == 'wrong-password' ||
-          e.code == 'invalid-credential' ||
-          e.code == 'INVALID_LOGIN_CREDENTIALS') {
-        throw const AuthException('Password saat ini salah.');
-      }
-      throw AuthException(_messageFor(e));
+      throw AuthException(_reauthMessageFor(e));
     } on FirebaseException catch (e) {
       throw AuthException('Gagal memperbarui email (${e.code}).');
     }
+  }
+
+  /// Memperbarui password akun setelah re-autentikasi dengan [currentPassword].
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final user = _auth.currentUser;
+    final currentEmail = user?.email?.trim();
+    if (user == null || currentEmail == null || currentEmail.isEmpty) {
+      throw const AuthException(
+        'Sesi login tidak ditemukan. Silakan masuk kembali.',
+      );
+    }
+    if (currentPassword.isEmpty) {
+      throw const AuthException('Password saat ini wajib diisi.');
+    }
+    if (newPassword.isEmpty) {
+      throw const AuthException('Password baru wajib diisi.');
+    }
+    if (newPassword == currentPassword) {
+      throw const AuthException(
+        'Password baru harus berbeda dari password saat ini.',
+      );
+    }
+
+    try {
+      await user.reauthenticateWithCredential(
+        EmailAuthProvider.credential(
+          email: currentEmail,
+          password: currentPassword,
+        ),
+      );
+      await user.updatePassword(newPassword);
+    } on FirebaseAuthException catch (e) {
+      throw AuthException(_reauthMessageFor(e));
+    } on FirebaseException catch (e) {
+      throw AuthException('Gagal memperbarui password (${e.code}).');
+    }
+  }
+
+  static String _reauthMessageFor(FirebaseAuthException e) {
+    if (e.code == 'wrong-password' ||
+        e.code == 'invalid-credential' ||
+        e.code == 'INVALID_LOGIN_CREDENTIALS') {
+      return 'Password saat ini salah.';
+    }
+    return _messageFor(e);
   }
 
   /// Memuat ulang akun Firebase Auth dan menyinkronkan email baru ke Firestore

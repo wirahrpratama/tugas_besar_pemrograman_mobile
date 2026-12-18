@@ -64,6 +64,15 @@ class FakeAiClassifier implements AiClassifierService {
   }
 
   @override
+  Future<RepairPhotoVerificationResult> verifyRepairPhotos({
+    required Uint8List before,
+    required Uint8List after,
+  }) async {
+    final assessment = await compareRepairPhotos(before: before, after: after);
+    return RepairPhotoVerificationResult(assessment: assessment);
+  }
+
+  @override
   Future<RepairPhotoAssessment?> compareRepairPhotos({
     required Uint8List before,
     required Uint8List after,

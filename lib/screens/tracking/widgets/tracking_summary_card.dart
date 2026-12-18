@@ -6,15 +6,23 @@ import '../../../theme/app_icon_size.dart';
 import '../../../theme/app_radius.dart';
 import '../../../theme/app_spacing.dart';
 import '../../../utils/date_formatting.dart';
+import '../../../widgets/report_location_box.dart';
 import '../../../widgets/report_photo.dart';
 import '../../home/widgets/pelapor_active_reports.dart';
 import '../photo_preview_dialog.dart';
 
 /// Kartu ringkasan informasi utama tiket, chip SLA/prioritas, dan foto bukti.
 class TrackingSummaryCard extends StatelessWidget {
-  const TrackingSummaryCard({super.key, required this.report});
+  const TrackingSummaryCard({
+    super.key,
+    required this.report,
+    this.viewerRole = UserRole.pelapor,
+    this.location,
+  });
 
   final Report report;
+  final UserRole viewerRole;
+  final CampusLocation? location;
 
   bool get _isActiveStatus => switch (report.status) {
     ReportStatus.reported ||
@@ -42,7 +50,11 @@ class TrackingSummaryCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _TrackingSummaryHeader(report: report),
+            _TrackingSummaryHeader(
+              report: report,
+              viewerRole: viewerRole,
+              location: location,
+            ),
             const SizedBox(height: AppSpacing.sm),
             Text(
               report.deskripsi,
@@ -52,6 +64,8 @@ class TrackingSummaryCard extends StatelessWidget {
             _TrackingMetadataChips(
               report: report,
               isActiveStatus: _isActiveStatus,
+              viewerRole: viewerRole,
+              location: location,
             ),
             _TrackingTimestamps(report: report),
             if (beforePhotoRef.isNotEmpty) ...[
@@ -86,9 +100,15 @@ class TrackingSummaryCard extends StatelessWidget {
 }
 
 class _TrackingSummaryHeader extends StatelessWidget {
-  const _TrackingSummaryHeader({required this.report});
+  const _TrackingSummaryHeader({
+    required this.report,
+    required this.viewerRole,
+    required this.location,
+  });
 
   final Report report;
+  final UserRole viewerRole;
+  final CampusLocation? location;
 
   @override
   Widget build(BuildContext context) {
@@ -151,24 +171,33 @@ class _TrackingSummaryHeader extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.sm),
-        Row(
-          children: [
-            const Icon(
-              Icons.location_on_outlined,
-              size: AppIconSize.button,
-              color: AppColors.primary,
-            ),
-            const SizedBox(width: AppSpacing.xs),
-            Expanded(
-              child: Text(
-                '${report.namaRuangan}, ${report.namaGedung}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: AppColors.muted,
+        if (viewerRole == UserRole.pelapor)
+          Row(
+            children: [
+              const Icon(
+                Icons.location_on_outlined,
+                size: AppIconSize.button,
+                color: AppColors.primary,
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: Text(
+                  '${report.namaRuangan}, ${report.namaGedung}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppColors.muted,
+                  ),
                 ),
               ),
-            ),
-          ],
-        ),
+            ],
+          )
+        else
+          ReportLocationBox(
+            namaGedung: report.namaGedung,
+            namaRuangan: report.namaRuangan,
+            kodeRuangan: report.kodeRuangan,
+            lantai: location?.lantai,
+            compact: true,
+          ),
       ],
     );
   }
@@ -178,10 +207,14 @@ class _TrackingMetadataChips extends StatelessWidget {
   const _TrackingMetadataChips({
     required this.report,
     required this.isActiveStatus,
+    required this.viewerRole,
+    required this.location,
   });
 
   final Report report;
   final bool isActiveStatus;
+  final UserRole viewerRole;
+  final CampusLocation? location;
 
   @override
   Widget build(BuildContext context) {
@@ -197,10 +230,16 @@ class _TrackingMetadataChips extends StatelessWidget {
           icon: Icons.flag_outlined,
           label: 'Prioritas ${report.prioritas}',
         ),
-        if (report.kodeRuangan.trim().isNotEmpty)
+        if (viewerRole == UserRole.pelapor &&
+            report.kodeRuangan.trim().isNotEmpty)
           _ReportInfoChip(
             icon: Icons.qr_code_2_rounded,
             label: report.kodeRuangan.trim(),
+          ),
+        if (viewerRole == UserRole.pelapor && location != null)
+          _ReportInfoChip(
+            icon: Icons.layers_outlined,
+            label: 'Lantai ${location!.lantai}',
           ),
         _ReportInfoChip(
           icon: Icons.schedule_rounded,
@@ -219,12 +258,13 @@ class _TrackingMetadataChips extends StatelessWidget {
             borderColor: isSlaOverdue ? AppColors.danger : null,
             textColor: isSlaOverdue ? AppColors.dangerOnContainer : null,
           ),
-        if (report.upvotesCount > 0)
+        if (viewerRole != UserRole.teknisi && report.upvotesCount > 0)
           _ReportInfoChip(
             icon: Icons.thumb_up_alt_outlined,
             label: '${report.upvotesCount} dukungan',
           ),
-        if (report.assignedTeknisiNama?.trim().isNotEmpty ?? false)
+        if (viewerRole != UserRole.teknisi &&
+            (report.assignedTeknisiNama?.trim().isNotEmpty ?? false))
           _ReportInfoChip(
             icon: Icons.engineering_outlined,
             label: report.assignedTeknisiNama!.trim(),
@@ -259,6 +299,13 @@ class _TrackingTimestamps extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
           Text(
             'Dibuat ${formatDateTimeMedium(createdAt)}',
+            style: theme.textTheme.labelSmall?.copyWith(color: AppColors.muted),
+          ),
+        ],
+        if (report.resolvedAt case final resolvedAt?) ...[
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'Diselesaikan ${formatDateTimeMedium(resolvedAt)}',
             style: theme.textTheme.labelSmall?.copyWith(color: AppColors.muted),
           ),
         ],

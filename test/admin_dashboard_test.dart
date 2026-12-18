@@ -9,6 +9,7 @@ import 'package:sifasilitas/models/report_models.dart';
 import 'package:sifasilitas/screens/home/admin_dashboard.dart';
 import 'package:sifasilitas/screens/home/widgets/user_role_management_sheet.dart';
 import 'package:sifasilitas/screens/tracking/photo_preview_dialog.dart';
+import 'package:sifasilitas/screens/tracking/report_tracking_screen.dart';
 import 'package:sifasilitas/services/photo_store.dart';
 import 'package:sifasilitas/services/report_repository.dart';
 import 'package:sifasilitas/services/report_service.dart';
@@ -508,6 +509,67 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'admin dapat membuka halaman Detail Tiket lengkap dari kartu laporan',
+    (tester) async {
+      final report = _report(
+        'TKT-ADMIN-DETAIL',
+        'tinggi',
+        status: ReportStatus.verified,
+        reporterName: 'Andi Wijaya',
+      );
+      final repository = _FakeReportRepository(
+        [report],
+        location: const CampusLocation(
+          id: 'location-1',
+          kodeRuangan: 'QR-101',
+          namaGedung: 'Gedung A',
+          namaRuangan: 'Ruang 101',
+          lantai: 2,
+        ),
+      );
+
+      await tester.pumpWidget(
+        Provider<ReportRepository>.value(
+          value: repository,
+          child: const MaterialApp(home: AdminDashboard(user: _admin)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(find.text('TKT-ADMIN-DETAIL'), 200);
+      await tester.tap(find.text('TKT-ADMIN-DETAIL'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Lokasi Lengkap'), findsOneWidget);
+      expect(find.text('Detail Tiket'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Detail Tiket'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Detail Tiket'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ReportTrackingScreen), findsOneWidget);
+      expect(find.text('Detail Tiket'), findsOneWidget);
+      expect(find.text('Lantai 2'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('Informasi Pelapor & Penanganan'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Andi Wijaya'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('Riwayat Pembaruan'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Progres Penanganan'), findsOneWidget);
+      expect(find.text('Riwayat Pembaruan'), findsOneWidget);
+    },
+  );
 }
 
 const _admin = AppUser(
@@ -653,11 +715,13 @@ class _FakeReportRepository implements ReportRepository {
     this.reports, {
     this.users = const [],
     this.reportsError,
+    this.location,
   });
 
   final List<Report> reports;
   final List<AppUser> users;
   Object? reportsError;
+  final CampusLocation? location;
   int watchReportsCalls = 0;
   final List<String> sentMessages = [];
   final Map<String, ReportFeedback> feedbacks = {};
@@ -726,6 +790,18 @@ class _FakeReportRepository implements ReportRepository {
   }) async {
     sentMessages.add(text);
   }
+
+  @override
+  Stream<Report?> watchReport(String id) => Stream.value(
+    reports.where((r) => r.id == id).firstOrNull,
+  );
+
+  @override
+  Stream<List<ReportLog>> watchLogs(String reportId) =>
+      Stream.value(const <ReportLog>[]);
+
+  @override
+  Future<CampusLocation?> getLocationById(String locationId) async => location;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

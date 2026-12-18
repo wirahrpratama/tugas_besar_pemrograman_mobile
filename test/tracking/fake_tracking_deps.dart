@@ -34,6 +34,15 @@ const trackingAdminUser = AppUser(
   role: UserRole.admin,
 );
 
+const trackingTeknisiUser = AppUser(
+  uid: 'tek-1',
+  nama: 'Teknisi Lapangan',
+  identityNumber: '198801012010011002',
+  email: 'teknisi@usu.ac.id',
+  subRole: 'teknisi',
+  role: UserRole.teknisi,
+);
+
 /// Valid 1x1 transparent PNG so `Image.memory` inside [ReportPhoto] decodes cleanly.
 final Uint8List sampleTrackingPngBytes = Uint8List.fromList(const <int>[
   0x89,
@@ -160,15 +169,20 @@ class FakeTrackingRepository implements ReportRepository {
     List<ReportLog> initialLogs = const [],
     ReportFeedback? initialFeedback,
     List<ReportChatMessage> initialMessages = const [],
+    CampusLocation? initialLocation,
+    this.reporterNameOverride,
   }) : report = initialReport,
        logs = initialLogs,
        feedback = initialFeedback,
-       messages = initialMessages;
+       messages = initialMessages,
+       location = initialLocation;
 
   Report? report;
   List<ReportLog> logs;
   ReportFeedback? feedback;
   List<ReportChatMessage> messages;
+  CampusLocation? location;
+  String? reporterNameOverride;
 
   Stream<Report?>? reportStreamOverride;
   Stream<List<ReportLog>>? logsStreamOverride;
@@ -179,6 +193,7 @@ class FakeTrackingRepository implements ReportRepository {
   int watchLogsCalls = 0;
   int watchFeedbackCalls = 0;
   int watchChatCalls = 0;
+  int getLocationByIdCalls = 0;
 
   final List<String> watchedReportIds = [];
   final List<String> watchedChatReportIds = [];
@@ -277,18 +292,59 @@ class FakeTrackingRepository implements ReportRepository {
   }
 
   @override
+  Future<CampusLocation?> getLocationById(String locationId) async {
+    getLocationByIdCalls++;
+    return location;
+  }
+
+  @override
+  Future<String?> getReporterName(Report report) async {
+    final inline = report.reporterName.trim();
+    if (inline.isNotEmpty) return inline;
+    return reporterNameOverride;
+  }
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class FakeTrackingService implements ReportService {
   final List<Map<String, dynamic>> confirmCalls = [];
   final List<Map<String, dynamic>> cancelCalls = [];
+  final List<
+    ({
+      String reportId,
+      String actorUid,
+      ReportStatus newStatus,
+      String catatan,
+      String? assignedTeknisiUid,
+    })
+  >
+  statusUpdateCalls = [];
 
   Object? confirmError;
   Completer<void>? confirmPending;
 
   Object? cancelError;
   Completer<void>? cancelPending;
+
+  @override
+  Future<void> updateReportStatus({
+    required String reportId,
+    required String actorUid,
+    required ReportStatus newStatus,
+    required String catatan,
+    String? assignedTeknisiUid,
+    String? fotoSesudahUrl,
+  }) async {
+    statusUpdateCalls.add((
+      reportId: reportId,
+      actorUid: actorUid,
+      newStatus: newStatus,
+      catatan: catatan,
+      assignedTeknisiUid: assignedTeknisiUid,
+    ));
+  }
 
   @override
   Future<void> confirmResolution(

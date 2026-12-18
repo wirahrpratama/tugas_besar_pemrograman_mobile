@@ -394,3 +394,136 @@ class _EditEmailDialogState extends State<EditEmailDialog> {
     );
   }
 }
+
+/// Dialog ubah password akun dengan verifikasi ulang password saat ini.
+class ChangePasswordDialog extends StatefulWidget {
+  const ChangePasswordDialog({super.key});
+
+  @override
+  State<ChangePasswordDialog> createState() => _ChangePasswordDialogState();
+}
+
+class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _currentController = TextEditingController();
+  final _newController = TextEditingController();
+  final _confirmController = TextEditingController();
+  bool _obscureCurrent = true;
+  bool _obscureNew = true;
+  bool _obscureConfirm = true;
+
+  @override
+  void dispose() {
+    _currentController.dispose();
+    _newController.dispose();
+    _confirmController.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    if (_formKey.currentState!.validate()) {
+      Navigator.of(context).pop((
+        currentPassword: _currentController.text,
+        newPassword: _newController.text,
+      ));
+    }
+  }
+
+  Widget _buildPasswordField({
+    required TextEditingController controller,
+    required String labelText,
+    required bool obscure,
+    required VoidCallback onToggleObscure,
+    required String? Function(String?) validator,
+    bool autofocus = false,
+    String? helperText,
+    TextInputAction textInputAction = TextInputAction.next,
+    ValueChanged<String>? onFieldSubmitted,
+  }) {
+    return TextFormField(
+      controller: controller,
+      autofocus: autofocus,
+      obscureText: obscure,
+      textInputAction: textInputAction,
+      onFieldSubmitted: onFieldSubmitted,
+      decoration: InputDecoration(
+        labelText: labelText,
+        helperText: helperText,
+        helperMaxLines: 2,
+        suffixIcon: IconButton(
+          tooltip: obscure ? 'Tampilkan password' : 'Sembunyikan password',
+          icon: Icon(
+            obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+          ),
+          onPressed: onToggleObscure,
+        ),
+      ),
+      validator: validator,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Ubah Password'),
+      content: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildPasswordField(
+                controller: _currentController,
+                labelText: 'Password Saat Ini',
+                autofocus: true,
+                obscure: _obscureCurrent,
+                onToggleObscure: () =>
+                    setState(() => _obscureCurrent = !_obscureCurrent),
+                validator: (v) => (v == null || v.isEmpty)
+                    ? 'Password saat ini wajib diisi.'
+                    : null,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              _buildPasswordField(
+                controller: _newController,
+                labelText: 'Password Baru',
+                helperText: 'Minimal 8 karakter, kombinasi huruf dan angka.',
+                obscure: _obscureNew,
+                onToggleObscure: () =>
+                    setState(() => _obscureNew = !_obscureNew),
+                validator: (value) {
+                  final formatError = Validators.password(value);
+                  if (formatError != null) return formatError;
+                  if (value == _currentController.text) {
+                    return 'Password baru harus berbeda dari password saat ini.';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: AppSpacing.md),
+              _buildPasswordField(
+                controller: _confirmController,
+                labelText: 'Konfirmasi Password Baru',
+                obscure: _obscureConfirm,
+                textInputAction: TextInputAction.done,
+                onFieldSubmitted: (_) => _save(),
+                onToggleObscure: () =>
+                    setState(() => _obscureConfirm = !_obscureConfirm),
+                validator: (v) =>
+                    Validators.confirmPassword(v, _newController.text),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Batal'),
+        ),
+        FilledButton(onPressed: _save, child: const Text('Simpan')),
+      ],
+    );
+  }
+}

@@ -177,9 +177,11 @@ void main() {
         );
         expect(capturedHeaders?['x-goog-api-key'], 'test-key-123');
         expect(capturedHeaders?['content-type'], contains('application/json'));
-        expect(capturedBody?['generationConfig'], {
-          'responseMimeType': 'application/json',
-        });
+        final genConfig =
+            capturedBody?['generationConfig'] as Map<String, dynamic>?;
+        expect(genConfig?['responseMimeType'], 'application/json');
+        expect(genConfig?['responseSchema'], isA<Map<String, dynamic>>());
+        expect(genConfig?['thinkingConfig'], {'thinkingLevel': 'minimal'});
 
         expect(result.categoryId, 'cat_proyektor');
         expect(result.prioritas, 'tinggi');
@@ -289,6 +291,7 @@ void main() {
           final service = AiClassifierService(
             geminiApiKey: 'key',
             client: client,
+            retryBaseDelay: Duration.zero,
           );
           final result = await service.classifyComplaint(
             'Stop kontak di lab mengeluarkan percikan api',
@@ -425,6 +428,248 @@ void main() {
         );
         expect(generic.categoryId, 'cat_ruang_kelas');
         expect(generic.prioritas, 'rendah');
+      },
+    );
+  });
+
+  group('AiClassifierService - Ketahanan Gemini & Verifikasi Foto', () {
+    test(
+      'mengambil JSON dari part non-thought, boolean string, dan respons terbungkus teks/list',
+      () async {
+        final thoughtClient = MockClient((_) async {
+          return http.Response(
+            jsonEncode({
+              'candidates': [
+                {
+                  'content': {
+                    'parts': [
+                      {
+                        'thought': true,
+                        'text': 'Mari analisis gambar terlebih dahulu...',
+                      },
+                      {
+                        'text':
+                            'Berikut hasil verifikasi:\n'
+                            '[{"objek_sama": "true", "tampak_diperbaiki": "ya", "ringkasan": "Lampu baru sudah menyala."}]',
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+            200,
+          );
+        });
+
+        final result =
+            await AiClassifierService(
+              geminiApiKey: 'key',
+              client: thoughtClient,
+            ).verifyRepairPhotos(
+              before: Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 1]),
+              after: Uint8List.fromList([0xFF, 0xD8, 0xFF, 1]),
+            );
+
+        expect(result.isAvailable, isTrue);
+        expect(result.errorMessage, isNull);
+        expect(result.assessment?.sameFacility, isTrue);
+        expect(result.assessment?.repaired, isTrue);
+        expect(result.assessment?.summary, 'Lampu baru sudah menyala.');
+      },
+    );
+
+    test(
+      'melakukan retry otomatis pada HTTP 503/429 dan TimeoutException lalu berhasil',
+      () async {
+        var attempt = 0;
+        final client = MockClient((_) async {
+          attempt++;
+          if (attempt == 1) {
+            return http.Response('Service Unavailable', 503);
+          }
+          if (attempt == 2) {
+            throw TimeoutException('transient timeout');
+          }
+          return _geminiResponse(
+            jsonEncode({
+              'objek_sama': true,
+              'tampak_diperbaiki': false,
+              'ringkasan': 'Masih terlihat kabel menggantung.',
+            }),
+          );
+        });
+
+        final result =
+            await AiClassifierService(
+              geminiApiKey: 'key',
+              client: client,
+              retryBaseDelay: Duration.zero,
+            ).verifyRepairPhotos(
+              before: Uint8List.fromList([1, 2, 3]),
+              after: Uint8List.fromList([4, 5, 6]),
+            );
+
+        expect(attempt, 3);
+        expect(result.isAvailable, isTrue);
+        expect(result.assessment?.sameFacility, isTrue);
+        expect(result.assessment?.repaired, isFalse);
+      },
+    );
+
+    test(
+      'mengembalikan pesan diagnosa jelas untuk key kosong, 429, 403, dan timeout berulang',
+      () async {
+        final unconfigured = await const AiClassifierService(
+          geminiApiKey: '',
+        ).verifyRepairPhotos(
+          before: Uint8List.fromList([1]),
+          after: Uint8List.fromList([2]),
+        );
+        expect(unconfigured.isAvailable, isFalse);
+        expect(unconfigured.errorMessage, contains('belum dikonfigurasi'));
+
+        final rateLimited = await AiClassifierService(
+          geminiApiKey: 'key',
+          retryBaseDelay: Duration.zero,
+          client: MockClient((_) async => http.Response('rate limit', 429)),
+        ).verifyRepairPhotos(
+          before: Uint8List.fromList([1]),
+          after: Uint8List.fromList([2]),
+        );
+        expect(rateLimited.isAvailable, isFalse);
+        expect(rateLimited.errorMessage, contains('Batas permintaan'));
+
+        final forbidden = await AiClassifierService(
+          geminiApiKey: 'key',
+          retryBaseDelay: Duration.zero,
+          client: MockClient((_) async => http.Response('forbidden', 403)),
+        ).verifyRepairPhotos(
+          before: Uint8List.fromList([1]),
+          after: Uint8List.fromList([2]),
+        );
+        expect(forbidden.isAvailable, isFalse);
+        expect(forbidden.errorMessage, contains('API key Gemini tidak valid'));
+
+        final timedOut = await AiClassifierService(
+          geminiApiKey: 'key',
+          retryBaseDelay: Duration.zero,
+          client: MockClient((_) async => throw TimeoutException('timeout')),
+        ).verifyRepairPhotos(
+          before: Uint8List.fromList([1]),
+          after: Uint8List.fromList([2]),
+        );
+        expect(timedOut.isAvailable, isFalse);
+        expect(timedOut.errorMessage, contains('melebihi batas waktu'));
+      },
+    );
+
+    test(
+      'otomatis fallback ke defaultModel saat model kustom mengembalikan HTTP 404',
+      () async {
+        final requestedPaths = <String>[];
+        final client = MockClient((request) async {
+          requestedPaths.add(request.url.path);
+          if (request.url.path.contains('gemini-2.5-flash')) {
+            return http.Response('Not Found', 404);
+          }
+          return _geminiResponse(
+            jsonEncode({
+              'objek_sama': true,
+              'tampak_diperbaiki': true,
+              'ringkasan': 'Perbaikan terverifikasi pada model default.',
+            }),
+          );
+        });
+
+        final result =
+            await AiClassifierService(
+              geminiApiKey: 'key',
+              model: 'gemini-2.5-flash',
+              retryBaseDelay: Duration.zero,
+              client: client,
+            ).verifyRepairPhotos(
+              before: Uint8List.fromList([1]),
+              after: Uint8List.fromList([2]),
+            );
+
+        expect(requestedPaths, [
+          '/v1beta/models/gemini-2.5-flash:generateContent',
+          '/v1beta/models/${AiClassifierService.defaultModel}:generateContent',
+        ]);
+        expect(result.isAvailable, isTrue);
+        expect(
+          result.assessment?.summary,
+          'Perbaikan terverifikasi pada model default.',
+        );
+      },
+    );
+
+    test(
+      'otomatis menghapus thinkingConfig jika endpoint mengembalikan HTTP 400 terkait thinking',
+      () async {
+        final bodies = <Map<String, dynamic>>[];
+        final client = MockClient((request) async {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          bodies.add(body);
+          final genConfig = body['generationConfig'] as Map<String, dynamic>;
+          if (genConfig.containsKey('thinkingConfig')) {
+            return http.Response(
+              '{"error":{"message":"Unknown name thinkingConfig"}}',
+              400,
+            );
+          }
+          return _geminiResponse(
+            jsonEncode({
+              'objek_sama': true,
+              'tampak_diperbaiki': true,
+              'ringkasan': 'Berhasil tanpa thinkingConfig.',
+            }),
+          );
+        });
+
+        final result =
+            await AiClassifierService(
+              geminiApiKey: 'key',
+              retryBaseDelay: Duration.zero,
+              client: client,
+            ).verifyRepairPhotos(
+              before: Uint8List.fromList([1]),
+              after: Uint8List.fromList([2]),
+            );
+
+        expect(bodies, hasLength(2));
+        expect(
+          (bodies[0]['generationConfig'] as Map).containsKey('thinkingConfig'),
+          isTrue,
+        );
+        expect(
+          (bodies[1]['generationConfig'] as Map).containsKey('thinkingConfig'),
+          isFalse,
+        );
+        expect(result.isAvailable, isTrue);
+      },
+    );
+
+    test(
+      'analyzePhoto mengisi visionError saat gagal tanpa menganggap foto lolos validasi',
+      () async {
+        final client = MockClient((_) async => http.Response('rate limit', 429));
+
+        final result =
+            await AiClassifierService(
+              geminiApiKey: 'key',
+              retryBaseDelay: Duration.zero,
+              client: client,
+            ).analyzePhoto(
+              Uint8List.fromList([1, 2, 3]),
+              currentDescription: 'AC ruang kuliah tidak dingin',
+            );
+
+        expect(result.categoryId, 'cat_ac');
+        expect(result.photoSuitable, isNull);
+        expect(result.photoAssessment, isNull);
+        expect(result.draftDescription, isNull);
+        expect(result.visionError, contains('Batas permintaan'));
       },
     );
   });

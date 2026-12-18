@@ -26,6 +26,7 @@ class ReportRepository {
   final int _messagesLimit;
   final int _usersLimit;
   final Map<String, String> _reporterNameCache = {};
+  final Map<String, CampusLocation> _locationCache = {};
 
   static const Set<String> _validPriorities = {
     'rendah',
@@ -54,6 +55,19 @@ class ReportRepository {
         .get();
     if (snap.docs.isEmpty) return null;
     return CampusLocation.fromDoc(snap.docs.first);
+  }
+
+  /// Mengambil detail lokasi kampus berdasarkan [locationId] dengan cache memori.
+  Future<CampusLocation?> getLocationById(String locationId) async {
+    final normalized = locationId.trim();
+    if (normalized.isEmpty) return null;
+    final cached = _locationCache[normalized];
+    if (cached != null) return cached;
+    final doc = await _db.collection('locations').doc(normalized).get();
+    if (!doc.exists || doc.data() == null) return null;
+    final location = CampusLocation.fromDoc(doc);
+    _locationCache[normalized] = location;
+    return location;
   }
 
   /// Mencari satu tiket aktif untuk fasilitas terpilih sebelum pelapor mengisi

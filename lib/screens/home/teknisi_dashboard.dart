@@ -12,12 +12,15 @@ import '../../services/report_repository.dart';
 import '../../services/report_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_icon_size.dart';
+import '../../theme/app_priority_style.dart';
 import '../../theme/app_spacing.dart';
 import '../../utils/error_messages.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_top_bar.dart';
 import '../../widgets/empty_state_card.dart';
+import '../../widgets/report_location_box.dart';
 import '../tracking/photo_preview_dialog.dart';
+import '../tracking/report_tracking_screen.dart';
 import 'widgets/role_dashboard_cards.dart';
 
 class TeknisiDashboard extends StatefulWidget {
@@ -180,7 +183,7 @@ class _TechnicianTaskListState extends State<_TechnicianTaskList> {
                 snapshot: snapshot,
                 visibleReports: visibleReports,
                 statusFilter: _statusFilter,
-                actorUid: widget.user.uid,
+                user: widget.user,
                 onRetry: widget.onRetry,
               ),
             ],
@@ -299,14 +302,14 @@ class _TechnicianTaskContentSliver extends StatelessWidget {
     required this.snapshot,
     required this.visibleReports,
     required this.statusFilter,
-    required this.actorUid,
+    required this.user,
     required this.onRetry,
   });
 
   final AsyncSnapshot<List<Report>> snapshot;
   final List<Report> visibleReports;
   final ReportStatus? statusFilter;
-  final String actorUid;
+  final AppUser user;
   final VoidCallback onRetry;
 
   @override
@@ -360,7 +363,7 @@ class _TechnicianTaskContentSliver extends StatelessWidget {
         itemBuilder: (_, index) => _TechnicianReportCard(
           key: ValueKey(visibleReports[index].id),
           report: visibleReports[index],
-          actorUid: actorUid,
+          user: user,
         ),
       ),
     );
@@ -412,15 +415,17 @@ class _TechnicianUnavailable extends StatelessWidget {
   }
 }
 
+enum _PhotoVerificationDecision { approve, retryAi, cancel }
+
 class _TechnicianReportCard extends StatefulWidget {
   const _TechnicianReportCard({
     super.key,
     required this.report,
-    required this.actorUid,
+    required this.user,
   });
 
   final Report report;
-  final String actorUid;
+  final AppUser user;
 
   @override
   State<_TechnicianReportCard> createState() => _TechnicianReportCardState();
@@ -428,6 +433,9 @@ class _TechnicianReportCard extends StatefulWidget {
 
 class _TechnicianReportCardState extends State<_TechnicianReportCard> {
   static const _requestTimeout = Duration(seconds: 30);
+  static const _aiVerificationTimeout = Duration(seconds: 60);
+
+  String get _actorUid => widget.user.uid;
 
   bool _loading = false;
   bool _choosingSource = false;
@@ -446,7 +454,7 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
       await reportService
           .updateReportStatus(
             reportId: widget.report.id,
-            actorUid: widget.actorUid,
+            actorUid: _actorUid,
             newStatus: ReportStatus.inProgress,
             catatan: 'Teknisi mulai mengerjakan tiket.',
           )
@@ -523,30 +531,46 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
       final Uint8List afterBytes = await photoStore.compressForAnalysis(file);
 
       if (ai != null) {
-        RepairPhotoAssessment? assessment;
-        if (PhotoStore.isPhotoRef(widget.report.fotoSebelumUrl)) {
-          try {
-            final before = await photoStore
-                .loadPhoto(widget.report.fotoSebelumUrl)
-                .timeout(_requestTimeout);
-            assessment = await ai
-                .compareRepairPhotos(before: before, after: afterBytes)
-                .timeout(_requestTimeout);
-          } catch (_) {
-            _notify(
-              messenger,
-              'AI belum dapat membandingkan foto. Periksa bukti secara manual sebelum melanjutkan.',
-            );
+        final hasInternalBeforePhoto = PhotoStore.isPhotoRef(
+          widget.report.fotoSebelumUrl,
+        );
+        Uint8List? beforeBytes;
+        while (mounted) {
+          RepairPhotoAssessment? assessment;
+          String? failureMessage;
+          if (hasInternalBeforePhoto) {
+            try {
+              beforeBytes ??= await photoStore
+                  .loadPhoto(widget.report.fotoSebelumUrl)
+                  .timeout(_requestTimeout);
+              final verification = await ai
+                  .verifyRepairPhotos(before: beforeBytes, after: afterBytes)
+                  .timeout(_aiVerificationTimeout);
+              assessment = verification.assessment;
+              failureMessage = verification.errorMessage;
+            } catch (error) {
+              failureMessage = friendlyErrorMessage(
+                error,
+                fallback:
+                    'AI belum dapat membandingkan foto. Periksa bukti secara manual sebelum melanjutkan.',
+              );
+            }
+          } else {
+            failureMessage =
+                'Foto awal berbentuk tautan eksternal; periksa bukti perbaikan secara manual sebelum menutup tiket.';
           }
-        } else {
-          _notify(
-            messenger,
-            'Foto awal berbentuk tautan eksternal; periksa bukti perbaikan secara manual sebelum menutup tiket.',
+          if (!mounted) return;
+          final decision = await _confirmPhotoAssessment(
+            assessment,
+            errorMessage: failureMessage,
+            canRetry: hasInternalBeforePhoto,
           );
+          if (decision == _PhotoVerificationDecision.retryAi) continue;
+          if (decision != _PhotoVerificationDecision.approve || !mounted) {
+            return;
+          }
+          break;
         }
-        if (!mounted) return;
-        final approved = await _confirmPhotoAssessment(assessment);
-        if (!approved || !mounted) return;
       }
 
       final photoRef = await photoStore
@@ -559,7 +583,7 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
       await reportService
           .updateReportStatus(
             reportId: widget.report.id,
-            actorUid: widget.actorUid,
+            actorUid: _actorUid,
             newStatus: ReportStatus.resolved,
             catatan: 'Perbaikan selesai dan bukti foto dilampirkan.',
             fotoSesudahUrl: photoRef,
@@ -576,9 +600,11 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
     }
   }
 
-  Future<bool> _confirmPhotoAssessment(
-    RepairPhotoAssessment? assessment,
-  ) async {
+  Future<_PhotoVerificationDecision> _confirmPhotoAssessment(
+    RepairPhotoAssessment? assessment, {
+    String? errorMessage,
+    bool canRetry = false,
+  }) async {
     final verified =
         assessment != null && assessment.sameFacility && assessment.repaired;
     final title = verified
@@ -586,10 +612,12 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
         : assessment == null
         ? 'Verifikasi AI tidak tersedia'
         : 'Bukti perlu diperiksa ulang';
-    final message =
-        assessment?.summary ??
-        'Periksa sendiri apakah foto sesudah menunjukkan fasilitas yang sama dan hasil perbaikannya jelas.';
-    return await showDialog<bool>(
+    final unavailableBody = (errorMessage != null && errorMessage.isNotEmpty)
+        ? '$errorMessage\n\n'
+              'Periksa sendiri apakah foto sesudah menunjukkan fasilitas yang sama dan hasil perbaikannya jelas.'
+        : 'Periksa sendiri apakah foto sesudah menunjukkan fasilitas yang sama dan hasil perbaikannya jelas.';
+    final message = assessment?.summary ?? unavailableBody;
+    return await showDialog<_PhotoVerificationDecision>(
           context: context,
           builder: (dialogContext) => AlertDialog(
             icon: Icon(
@@ -598,29 +626,49 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
             title: Text(title),
             content: SingleChildScrollView(child: Text(message)),
             actions: [
+              if (assessment == null && canRetry)
+                OutlinedButton(
+                  onPressed: () => Navigator.pop(
+                    dialogContext,
+                    _PhotoVerificationDecision.retryAi,
+                  ),
+                  child: const Text('Coba verifikasi lagi'),
+                ),
               if (assessment != null && !verified) ...[
                 TextButton(
-                  onPressed: () => Navigator.pop(dialogContext, true),
+                  onPressed: () => Navigator.pop(
+                    dialogContext,
+                    _PhotoVerificationDecision.approve,
+                  ),
                   child: const Text('Tetap tutup tiket'),
                 ),
                 FilledButton(
-                  onPressed: () => Navigator.pop(dialogContext, false),
+                  onPressed: () => Navigator.pop(
+                    dialogContext,
+                    _PhotoVerificationDecision.cancel,
+                  ),
                   child: const Text('Pilih foto lain'),
                 ),
               ] else ...[
                 TextButton(
-                  onPressed: () => Navigator.pop(dialogContext, false),
+                  onPressed: () => Navigator.pop(
+                    dialogContext,
+                    _PhotoVerificationDecision.cancel,
+                  ),
                   child: const Text('Periksa lagi'),
                 ),
                 FilledButton(
-                  onPressed: () => Navigator.pop(dialogContext, true),
+                  onPressed: () => Navigator.pop(
+                    dialogContext,
+                    _PhotoVerificationDecision.approve,
+                  ),
                   child: const Text('Tutup tiket'),
                 ),
               ],
             ],
           ),
         ) ??
-        false;
+        _PhotoVerificationDecision.cancel;
   }
 
   @override
@@ -641,7 +689,7 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
         subtitle: Text(
           '${report.namaObjek}\n'
           '${report.namaGedung} · ${report.namaRuangan}',
-          maxLines: 2,
+          maxLines: 3,
           overflow: TextOverflow.ellipsis,
         ),
         childrenPadding: const EdgeInsets.fromLTRB(
@@ -653,12 +701,51 @@ class _TechnicianReportCardState extends State<_TechnicianReportCard> {
         children: [
           Align(
             alignment: Alignment.centerLeft,
-            child: Chip(
-              avatar: const Icon(Icons.info_outline, size: AppIconSize.sm),
-              label: Text(report.status.label),
+            child: Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xs,
+              children: [
+                Chip(
+                  avatar: const Icon(Icons.info_outline, size: AppIconSize.sm),
+                  label: Text(report.status.label),
+                ),
+                Chip(
+                  label: Text(
+                    'Prioritas: ${report.prioritas}',
+                    style: TextStyle(
+                      color: AppPriorityStyle.of(report.prioritas).foreground,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  backgroundColor: AppPriorityStyle.of(
+                    report.prioritas,
+                  ).background,
+                ),
+                Chip(
+                  avatar: const Icon(
+                    Icons.schedule_rounded,
+                    size: AppIconSize.sm,
+                  ),
+                  label: Text('SLA ${report.targetSlaJam} jam'),
+                ),
+              ],
             ),
           ),
           _TechnicianReportBody(report: report),
+          const SizedBox(height: AppSpacing.md),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      ReportTrackingScreen(report: report, user: widget.user),
+                ),
+              ),
+              icon: const Icon(Icons.description_outlined),
+              label: const Text('Detail Tugas'),
+            ),
+          ),
           const SizedBox(height: AppSpacing.md),
           _TechnicianReportActionFooter(
             report: report,
@@ -684,6 +771,13 @@ class _TechnicianReportBody extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        const SizedBox(height: AppSpacing.sm),
+        ReportLocationBox(
+          namaGedung: report.namaGedung,
+          namaRuangan: report.namaRuangan,
+          kodeRuangan: report.kodeRuangan,
+          compact: true,
+        ),
         const SizedBox(height: AppSpacing.sm),
         if (beforeUrl.isNotEmpty) ...[
           Text(

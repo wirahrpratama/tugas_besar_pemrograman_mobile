@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:sifasilitas/models/report_models.dart';
 import 'package:sifasilitas/screens/home/teknisi_dashboard.dart';
 import 'package:sifasilitas/screens/tracking/photo_preview_dialog.dart';
+import 'package:sifasilitas/screens/tracking/report_tracking_screen.dart';
 import 'package:sifasilitas/services/ai_classifier_service.dart';
 import 'package:sifasilitas/services/photo_store.dart';
 import 'package:sifasilitas/services/report_repository.dart';
@@ -224,6 +225,162 @@ void main() {
       expect(find.text('TKT-TEK-RETRY'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'teknisi dapat mengulang verifikasi AI tanpa memilih foto ulang saat verifikasi awal gagal',
+    (tester) async {
+      final tempFile = File('${Directory.systemTemp.path}/tek_retry_ai.jpg')
+        ..writeAsBytesSync(_FakePhotoStore._png);
+      addTearDown(() async {
+        if (await tempFile.exists()) await tempFile.delete();
+      });
+
+      final repository = _FakeReportRepository([
+        _report(
+          'TKT-AI-RETRY',
+          ReportStatus.inProgress,
+          fotoSebelumUrl: 'photo:tek-before-1',
+        ),
+      ]);
+      final service = _FakeTeknisiReportService();
+      final picker = FakeImagePicker()..hasil = XFile(tempFile.path);
+      final retryAi = _RetryThenPassPhotoAi();
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            Provider<ReportRepository>.value(value: repository),
+            Provider<PhotoStore>.value(value: _FakePhotoStore()),
+            Provider<ReportService>.value(value: service),
+            Provider<ImagePicker>.value(value: picker),
+            Provider<AiClassifierService?>.value(value: retryAi),
+          ],
+          child: const MaterialApp(home: TeknisiDashboard(user: _technician)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('TKT-AI-RETRY'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Selesaikan dengan Foto'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Selesaikan dengan Foto'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pilih dari galeri'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.text('Verifikasi AI tidak tersedia'), findsOneWidget);
+      expect(
+        find.textContaining('Batas permintaan AI Gemini sedang tercapai'),
+        findsOneWidget,
+      );
+      expect(find.text('Coba verifikasi lagi'), findsOneWidget);
+      expect(picker.sources, [ImageSource.gallery]);
+      expect(retryAi.verifyCalls, 1);
+
+      await tester.tap(find.text('Coba verifikasi lagi'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(picker.sources, [ImageSource.gallery]);
+      expect(retryAi.verifyCalls, 2);
+      expect(find.text('Bukti terlihat sesuai'), findsOneWidget);
+      expect(
+        find.text('AC sudah berfungsi normal dan terpasang rapi.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Tutup tiket'));
+      await tester.pumpAndSettle();
+
+      expect(service.resolvedReportIds, ['TKT-AI-RETRY']);
+      expect(find.text('Tiket berhasil diselesaikan.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'teknisi melihat lokasi lengkap tanpa terpotong di kartu dan dapat membuka Detail Tugas',
+    (tester) async {
+      const longGedung =
+          'Gedung Kuliah Bersama Fakultas Ilmu Komputer Sayap Timur';
+      const longRuangan =
+          'Laboratorium Rekayasa Perangkat Lunak dan Sistem Informasi Lantai Tiga';
+      const longKode = 'QR-FASILKOM-RPL-LANTAI3-UTARA';
+
+      final report = Report(
+        id: 'TKT-TEK-DETAIL',
+        ticketNumber: 'TKT-TEK-DETAIL',
+        reporterUid: 'reporter-1',
+        reporterName: 'Siti Rahmawati',
+        reporterSubRole: 'mahasiswa',
+        locationId: 'loc-long-1',
+        kodeRuangan: longKode,
+        namaGedung: longGedung,
+        namaRuangan: longRuangan,
+        categoryId: 'cat_ac',
+        namaObjek: 'AC',
+        prioritas: 'tinggi',
+        prioritasRank: 2,
+        targetSlaJam: 6,
+        deskripsi: 'AC ruang laboratorium mati total.',
+        fotoSebelumUrl: '',
+        status: ReportStatus.assigned,
+        assignedTeknisiUid: _technician.uid,
+        assignedTeknisiNama: _technician.nama,
+        upvotesCount: 4,
+        supporterUids: const ['reporter-1'],
+        confirmedByReporter: false,
+      );
+      final repository = _FakeReportRepository(
+        [report],
+        location: const CampusLocation(
+          id: 'loc-long-1',
+          kodeRuangan: longKode,
+          namaGedung: longGedung,
+          namaRuangan: longRuangan,
+          lantai: 3,
+        ),
+      );
+
+      await tester.pumpWidget(
+        Provider<ReportRepository>.value(
+          value: repository,
+          child: const MaterialApp(home: TeknisiDashboard(user: _technician)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('TKT-TEK-DETAIL'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Lokasi Lengkap'), findsOneWidget);
+      expect(find.text(longGedung), findsWidgets);
+      expect(find.text(longRuangan), findsWidgets);
+      expect(find.text(longKode), findsOneWidget);
+      expect(find.text('SLA 6 jam'), findsOneWidget);
+      expect(find.text('Detail Tugas'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Detail Tugas'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Detail Tugas'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ReportTrackingScreen), findsOneWidget);
+      expect(find.text('Detail Tugas'), findsOneWidget);
+      expect(find.text('Lantai 3'), findsOneWidget);
+      expect(find.text(longGedung), findsOneWidget);
+      expect(find.text(longRuangan), findsOneWidget);
+      expect(find.text(longKode), findsOneWidget);
+      expect(find.text('Pelapor (mahasiswa)'), findsOneWidget);
+      expect(find.text('Progres Penanganan'), findsOneWidget);
+      expect(find.textContaining('Siti Rahmawati'), findsNothing);
+      expect(find.text('Riwayat Pembaruan'), findsNothing);
+      expect(find.text('Chat Pelapor'), findsNothing);
+      expect(find.text('Umpan balik Pelapor'), findsNothing);
+      expect(repository.watchLogsCalls, 0);
+    },
+  );
 }
 
 const _technician = AppUser(
@@ -360,11 +517,13 @@ class _FakePhotoStore extends PhotoStore {
 }
 
 class _FakeReportRepository implements ReportRepository {
-  _FakeReportRepository(this.reports);
+  _FakeReportRepository(this.reports, {this.location});
 
   final List<Report> reports;
+  final CampusLocation? location;
   Object? reportsError;
   int watchCalls = 0;
+  int watchLogsCalls = 0;
 
   @override
   Stream<List<Report>> watchReportsForTeknisi(String uid) {
@@ -372,6 +531,20 @@ class _FakeReportRepository implements ReportRepository {
     if (reportsError != null) return Stream.error(reportsError!);
     return Stream.value(reports);
   }
+
+  @override
+  Stream<Report?> watchReport(String id) => Stream.value(
+    reports.where((r) => r.id == id).firstOrNull,
+  );
+
+  @override
+  Stream<List<ReportLog>> watchLogs(String reportId) {
+    watchLogsCalls++;
+    return Stream.value(const <ReportLog>[]);
+  }
+
+  @override
+  Future<CampusLocation?> getLocationById(String locationId) async => location;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -400,6 +573,14 @@ class _FakeTeknisiReportService implements ReportService {
 
 class _UnverifiedPhotoAi implements AiClassifierService {
   @override
+  Future<RepairPhotoVerificationResult> verifyRepairPhotos({
+    required Uint8List before,
+    required Uint8List after,
+  }) async => RepairPhotoVerificationResult(
+    assessment: await compareRepairPhotos(before: before, after: after),
+  );
+
+  @override
   Future<RepairPhotoAssessment?> compareRepairPhotos({
     required Uint8List before,
     required Uint8List after,
@@ -408,6 +589,34 @@ class _UnverifiedPhotoAi implements AiClassifierService {
     repaired: false,
     summary: 'Kerusakan Wi-Fi tidak terlihat secara visual.',
   );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _RetryThenPassPhotoAi implements AiClassifierService {
+  int verifyCalls = 0;
+
+  @override
+  Future<RepairPhotoVerificationResult> verifyRepairPhotos({
+    required Uint8List before,
+    required Uint8List after,
+  }) async {
+    verifyCalls++;
+    if (verifyCalls == 1) {
+      return const RepairPhotoVerificationResult(
+        errorMessage:
+            'Batas permintaan AI Gemini sedang tercapai. Tunggu beberapa detik lalu coba lagi.',
+      );
+    }
+    return const RepairPhotoVerificationResult(
+      assessment: RepairPhotoAssessment(
+        sameFacility: true,
+        repaired: true,
+        summary: 'AC sudah berfungsi normal dan terpasang rapi.',
+      ),
+    );
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

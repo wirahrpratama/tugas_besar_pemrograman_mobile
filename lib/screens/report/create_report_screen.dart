@@ -614,6 +614,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
       _catatanAnalisisFoto =
           analyzedResult?.photoAssessment ??
           analysisError ??
+          analyzedResult?.visionError ??
           (analyzedResult?.photoSuitable == true
               ? 'Foto terlihat sesuai.'
               : 'AI vision tidak tersedia. Pastikan gambar jelas dan menunjukkan fasilitas kampus.');
@@ -625,6 +626,7 @@ class _CreateReportScreenState extends State<CreateReportScreen> {
             analyzedResult.photoAssessment != null;
         if (applySuggestions && !hasVisionResult) {
           _pesanSaranGagal =
+              analyzedResult.visionError ??
               'Analisis foto tidak tersedia. Periksa koneksi dan API key Gemini.';
         } else if (analyzedResult.photoSuitable == false) {
           if (applySuggestions) {
