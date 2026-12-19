@@ -275,21 +275,31 @@ class _ReportActivityItem extends StatelessWidget {
     final isReporterReopened =
         log.statusLama == ReportStatus.resolved &&
         log.statusBaru == ReportStatus.inProgress;
+    final isTeknisiReassigned =
+        log.statusBaru == ReportStatus.assigned &&
+        (log.statusLama == ReportStatus.assigned ||
+            log.statusLama == ReportStatus.inProgress);
     final status = ReportStatusBadgeStyle.fromStatus(log.statusBaru);
 
     final label = isReporterConfirmed
         ? 'Perbaikan Dikonfirmasi Pelapor'
         : isReporterReopened
         ? 'Perbaikan Ditolak Pelapor · Dikerjakan Ulang'
+        : isTeknisiReassigned
+        ? 'Teknisi Dipindahkan'
         : status.label;
     final icon = isReporterConfirmed
         ? Icons.verified_rounded
         : isReporterReopened
         ? Icons.replay_rounded
+        : isTeknisiReassigned
+        ? Icons.swap_horiz_rounded
         : status.icon;
     final color = isReporterConfirmed
         ? AppColors.primaryOnContainer
         : isReporterReopened
+        ? AppColors.warningOnContainer
+        : isTeknisiReassigned
         ? AppColors.warningOnContainer
         : status.color;
 

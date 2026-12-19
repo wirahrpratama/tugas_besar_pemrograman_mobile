@@ -1698,3 +1698,218 @@ test('privasi nama pelapor: laporan baru melarang reporter_name, memblokir read 
   );
 });
 
+test('reports admin technician reassignment rules and audit logs', async () => {
+  const adminDb = dbFor(TEST_USERS.admin1);
+  const teknisi1Db = dbFor(TEST_USERS.teknisi1);
+  const teknisi2Db = dbFor(TEST_USERS.teknisi2);
+  const pelapor1Db = dbFor(TEST_USERS.pelapor1);
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(
+      doc(db, 'reports', 'rep_reassign'),
+      buildBaseReport({
+        reporterUid: TEST_USERS.pelapor1.uid,
+        status: 'assigned',
+        assignedTeknisiUid: TEST_USERS.teknisi1.uid,
+        assignedTeknisiNama: TEST_USERS.teknisi1.nama,
+      }),
+    );
+    await setDoc(doc(db, 'active_tickets', 'loc_r101_cat_ac'), {
+      report_id: 'rep_reassign',
+      location_id: 'loc_r101',
+      category_id: 'cat_ac',
+      created_at: Timestamp.now(),
+    });
+  });
+
+  // Same-technician reassignment, non-admin reassign, keeping in_progress, spoofed name, or non-teknisi fails.
+  await assertFails(
+    runTransaction(adminDb, async (tx) => {
+      tx.update(doc(adminDb, 'reports', 'rep_reassign'), {
+        status: 'assigned',
+        assigned_teknisi_uid: TEST_USERS.teknisi1.uid,
+        assigned_teknisi_nama: TEST_USERS.teknisi1.nama,
+        updated_at: serverTimestamp(),
+      });
+      tx.set(doc(adminDb, 'reports', 'rep_reassign', 'logs', 'l_same'), {
+        actor_uid: TEST_USERS.admin1.uid,
+        actor_nama: TEST_USERS.admin1.nama,
+        actor_role: 'admin',
+        status_lama: 'assigned',
+        status_baru: 'assigned',
+        catatan: 'Sama',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+  await assertFails(
+    updateDoc(doc(teknisi1Db, 'reports', 'rep_reassign'), {
+      status: 'assigned',
+      assigned_teknisi_uid: TEST_USERS.teknisi2.uid,
+      assigned_teknisi_nama: TEST_USERS.teknisi2.nama,
+      updated_at: serverTimestamp(),
+    }),
+  );
+  await assertFails(
+    updateDoc(doc(pelapor1Db, 'reports', 'rep_reassign'), {
+      status: 'assigned',
+      assigned_teknisi_uid: TEST_USERS.teknisi2.uid,
+      assigned_teknisi_nama: TEST_USERS.teknisi2.nama,
+      updated_at: serverTimestamp(),
+    }),
+  );
+  await assertFails(
+    updateDoc(doc(adminDb, 'reports', 'rep_reassign'), {
+      status: 'assigned',
+      assigned_teknisi_uid: TEST_USERS.teknisi2.uid,
+      assigned_teknisi_nama: 'Nama Palsu',
+      updated_at: serverTimestamp(),
+    }),
+  );
+  await assertFails(
+    updateDoc(doc(adminDb, 'reports', 'rep_reassign'), {
+      status: 'assigned',
+      assigned_teknisi_uid: TEST_USERS.pelapor1.uid,
+      assigned_teknisi_nama: TEST_USERS.pelapor1.nama,
+      updated_at: serverTimestamp(),
+    }),
+  );
+  // Standalone log assigned -> assigned without parent update fails.
+  await assertFails(
+    setDoc(doc(adminDb, 'reports', 'rep_reassign', 'logs', 'l_fake_only'), {
+      actor_uid: TEST_USERS.admin1.uid,
+      actor_nama: TEST_USERS.admin1.nama,
+      actor_role: 'admin',
+      status_lama: 'assigned',
+      status_baru: 'assigned',
+      catatan: 'Log palsu',
+      created_at: serverTimestamp(),
+    }),
+  );
+
+  // Admin reassigns assigned -> assigned from teknisi1 to teknisi2 with audit log.
+  await assertSucceeds(
+    runTransaction(adminDb, async (tx) => {
+      tx.update(doc(adminDb, 'reports', 'rep_reassign'), {
+        status: 'assigned',
+        assigned_teknisi_uid: TEST_USERS.teknisi2.uid,
+        assigned_teknisi_nama: TEST_USERS.teknisi2.nama,
+        updated_at: serverTimestamp(),
+      });
+      tx.set(doc(adminDb, 'reports', 'rep_reassign', 'logs', 'l_reassign_1'), {
+        actor_uid: TEST_USERS.admin1.uid,
+        actor_nama: TEST_USERS.admin1.nama,
+        actor_role: 'admin',
+        status_lama: 'assigned',
+        status_baru: 'assigned',
+        catatan: 'Teknisi dipindahkan dari Budi Teknisi ke Dedi Teknisi',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+
+  // Old teknisi loses update access; new teknisi starts work (assigned -> in_progress).
+  await assertFails(
+    updateDoc(doc(teknisi1Db, 'reports', 'rep_reassign'), {
+      status: 'in_progress',
+      updated_at: serverTimestamp(),
+    }),
+  );
+  await assertSucceeds(
+    runTransaction(teknisi2Db, async (tx) => {
+      tx.update(doc(teknisi2Db, 'reports', 'rep_reassign'), {
+        status: 'in_progress',
+        updated_at: serverTimestamp(),
+      });
+      tx.set(doc(teknisi2Db, 'reports', 'rep_reassign', 'logs', 'l_prog'), {
+        actor_uid: TEST_USERS.teknisi2.uid,
+        actor_nama: TEST_USERS.teknisi2.nama,
+        actor_role: 'teknisi',
+        status_lama: 'assigned',
+        status_baru: 'in_progress',
+        catatan: 'Mulai dikerjakan Dedi.',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+
+  // Keeping status in_progress while swapping assigned_teknisi_uid fails.
+  await assertFails(
+    updateDoc(doc(adminDb, 'reports', 'rep_reassign'), {
+      status: 'in_progress',
+      assigned_teknisi_uid: TEST_USERS.teknisi1.uid,
+      assigned_teknisi_nama: TEST_USERS.teknisi1.nama,
+      updated_at: serverTimestamp(),
+    }),
+  );
+
+  // Admin reassigns in_progress -> assigned back to teknisi1 with audit log.
+  await assertSucceeds(
+    runTransaction(adminDb, async (tx) => {
+      tx.update(doc(adminDb, 'reports', 'rep_reassign'), {
+        status: 'assigned',
+        assigned_teknisi_uid: TEST_USERS.teknisi1.uid,
+        assigned_teknisi_nama: TEST_USERS.teknisi1.nama,
+        updated_at: serverTimestamp(),
+      });
+      tx.set(doc(adminDb, 'reports', 'rep_reassign', 'logs', 'l_reassign_2'), {
+        actor_uid: TEST_USERS.admin1.uid,
+        actor_nama: TEST_USERS.admin1.nama,
+        actor_role: 'admin',
+        status_lama: 'in_progress',
+        status_baru: 'assigned',
+        catatan: 'Teknisi dipindahkan dari Dedi Teknisi ke Budi Teknisi',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+
+  // New assignee (teknisi1) finishes ticket and resolved ticket cannot be reassigned.
+  await assertSucceeds(
+    runTransaction(teknisi1Db, async (tx) => {
+      tx.update(doc(teknisi1Db, 'reports', 'rep_reassign'), {
+        status: 'in_progress',
+        updated_at: serverTimestamp(),
+      });
+      tx.set(doc(teknisi1Db, 'reports', 'rep_reassign', 'logs', 'l_prog_2'), {
+        actor_uid: TEST_USERS.teknisi1.uid,
+        actor_nama: TEST_USERS.teknisi1.nama,
+        actor_role: 'teknisi',
+        status_lama: 'assigned',
+        status_baru: 'in_progress',
+        catatan: 'Dilanjutkan Budi.',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+  await assertSucceeds(
+    runTransaction(teknisi1Db, async (tx) => {
+      tx.update(doc(teknisi1Db, 'reports', 'rep_reassign'), {
+        status: 'resolved',
+        foto_sesudah_url: 'photo:after_reassign',
+        resolved_at: serverTimestamp(),
+        updated_at: serverTimestamp(),
+      });
+      tx.delete(doc(teknisi1Db, 'active_tickets', 'loc_r101_cat_ac'));
+      tx.set(doc(teknisi1Db, 'reports', 'rep_reassign', 'logs', 'l_res'), {
+        actor_uid: TEST_USERS.teknisi1.uid,
+        actor_nama: TEST_USERS.teknisi1.nama,
+        actor_role: 'teknisi',
+        status_lama: 'in_progress',
+        status_baru: 'resolved',
+        catatan: 'Selesai.',
+        created_at: serverTimestamp(),
+      });
+    }),
+  );
+  await assertFails(
+    updateDoc(doc(adminDb, 'reports', 'rep_reassign'), {
+      status: 'assigned',
+      assigned_teknisi_uid: TEST_USERS.teknisi2.uid,
+      assigned_teknisi_nama: TEST_USERS.teknisi2.nama,
+      updated_at: serverTimestamp(),
+    }),
+  );
+});
+

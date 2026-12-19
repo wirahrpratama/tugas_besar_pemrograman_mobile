@@ -185,6 +185,7 @@ class _AdminReportActionsState extends State<AdminReportActions> {
     required ReportStatus status,
     String catatan = '',
     String? teknisiUid,
+    String? successMessage,
   }) async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -200,7 +201,8 @@ class _AdminReportActionsState extends State<AdminReportActions> {
           .timeout(_requestTimeout);
       _notify(
         messenger,
-        'Status tiket ${widget.report.ticketNumber} diperbarui.',
+        successMessage ??
+            'Status tiket ${widget.report.ticketNumber} diperbarui.',
       );
     } catch (error) {
       _notify(
@@ -231,7 +233,7 @@ class _AdminReportActionsState extends State<AdminReportActions> {
     }
   }
 
-  Future<void> _assign(BuildContext context) async {
+  Future<void> _assign(BuildContext context, {bool isReassign = false}) async {
     if (_busy) return;
     final repository = context.read<ReportRepository>();
     final reportService = context.read<ReportService>();
@@ -250,6 +252,31 @@ class _AdminReportActionsState extends State<AdminReportActions> {
     }
     if (mounted) setState(() => _busy = false);
     if (!context.mounted) return;
+
+    if (isReassign) {
+      final currentUid = widget.report.assignedTeknisiUid?.trim();
+      final candidates = technicians
+          .where((tech) => tech.uid != currentUid)
+          .toList();
+      final result = await showDialog<({AppUser teknisi, String reason})>(
+        context: context,
+        builder: (_) => _ReassignTeknisiDialog(
+          currentTeknisiNama: widget.report.assignedTeknisiNama,
+          candidates: candidates,
+        ),
+      );
+      if (!mounted || result == null) return;
+      await _updateWith(
+        reportService: reportService,
+        messenger: messenger,
+        status: ReportStatus.assigned,
+        catatan: result.reason,
+        teknisiUid: result.teknisi.uid,
+        successMessage:
+            'Tugas ${widget.report.ticketNumber} dipindahkan ke ${result.teknisi.nama}.',
+      );
+      return;
+    }
 
     final selected = await showDialog<AppUser>(
       context: context,
@@ -356,6 +383,24 @@ class _AdminReportActionsState extends State<AdminReportActions> {
               ),
           ],
         );
+      case ReportStatus.assigned:
+      case ReportStatus.inProgress:
+        if (!_canSet(ReportStatus.assigned)) {
+          return const SizedBox.shrink();
+        }
+        return Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [
+            AppButton(
+              label: 'Pindahkan Teknisi',
+              variant: AppButtonVariant.outline,
+              icon: Icons.swap_horiz_rounded,
+              fullWidth: false,
+              onPressed: () => _assign(context, isReassign: true),
+            ),
+          ],
+        );
       default:
         return const SizedBox.shrink();
     }
@@ -410,6 +455,131 @@ class _RejectReportDialogState extends State<_RejectReportDialog> {
           onPressed: canSubmit
               ? () => Navigator.pop(context, _controller.text.trim())
               : null,
+        ),
+      ],
+    );
+  }
+}
+
+class _ReassignTeknisiDialog extends StatefulWidget {
+  const _ReassignTeknisiDialog({
+    required this.currentTeknisiNama,
+    required this.candidates,
+  });
+
+  final String? currentTeknisiNama;
+  final List<AppUser> candidates;
+
+  @override
+  State<_ReassignTeknisiDialog> createState() => _ReassignTeknisiDialogState();
+}
+
+class _ReassignTeknisiDialogState extends State<_ReassignTeknisiDialog> {
+  final _reasonController = TextEditingController();
+  AppUser? _selected;
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final currentNama = widget.currentTeknisiNama?.trim();
+    final hasCurrent = currentNama != null && currentNama.isNotEmpty;
+
+    return AlertDialog(
+      title: const Text('Pindahkan Teknisi'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (hasCurrent) ...[
+                Text(
+                  'Teknisi saat ini: $currentNama',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppColors.muted,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+              ],
+              if (widget.candidates.isEmpty)
+                Text(
+                  'Tidak ada teknisi lain yang tersedia.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: AppColors.muted,
+                  ),
+                )
+              else ...[
+                ...widget.candidates.map((tech) {
+                  final selected = _selected?.uid == tech.uid;
+                  return ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.xs,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppRadius.sm),
+                    ),
+                    selected: selected,
+                    leading: Icon(
+                      selected
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_off,
+                      color: selected
+                          ? theme.colorScheme.primary
+                          : AppColors.muted,
+                    ),
+                    title: Text(
+                      tech.nama,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      tech.email,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: () => setState(() => _selected = tech),
+                  );
+                }),
+                const SizedBox(height: AppSpacing.md),
+                TextField(
+                  controller: _reasonController,
+                  maxLength: 250,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Alasan pemindahan (opsional)',
+                    hintText: 'Misalnya teknisi sedang padat atau belum merespons',
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        AppButton(
+          label: 'Batal',
+          variant: AppButtonVariant.text,
+          fullWidth: false,
+          onPressed: () => Navigator.pop(context),
+        ),
+        AppButton(
+          label: 'Pindahkan',
+          icon: Icons.swap_horiz_rounded,
+          fullWidth: false,
+          onPressed: _selected == null
+              ? null
+              : () => Navigator.pop(context, (
+                  teknisi: _selected!,
+                  reason: _reasonController.text.trim(),
+                )),
         ),
       ],
     );

@@ -179,8 +179,8 @@ void main() {
         ReportStatus.cancelled,
       },
       ReportStatus.verified: {ReportStatus.assigned, ReportStatus.rejected},
-      ReportStatus.assigned: {ReportStatus.inProgress},
-      ReportStatus.inProgress: {ReportStatus.resolved},
+      ReportStatus.assigned: {ReportStatus.inProgress, ReportStatus.assigned},
+      ReportStatus.inProgress: {ReportStatus.resolved, ReportStatus.assigned},
       ReportStatus.resolved: {ReportStatus.inProgress},
       ReportStatus.rejected: {},
       ReportStatus.cancelled: {},
@@ -1533,6 +1533,175 @@ void main() {
             diterima: true,
           ),
           throwsA(predicate((e) => e.toString().contains('403 Forbidden'))),
+        );
+      },
+    );
+
+    test(
+      'admin dapat memindahkan teknisi pada status assigned dan in_progress beserta audit log',
+      () async {
+        db.store.docs['users/u_admin'] = const AppUser(
+          uid: 'u_admin',
+          nama: 'Admin Kampus',
+          identityNumber: '198001012010011001',
+          email: 'admin@usu.ac.id',
+          subRole: 'admin',
+          role: UserRole.admin,
+        ).toMap();
+        db.store.docs['users/u_teknisi'] = const AppUser(
+          uid: 'u_teknisi',
+          nama: 'Teknisi A',
+          identityNumber: '199001012020011001',
+          email: 'teka@usu.ac.id',
+          subRole: 'teknisi',
+          role: UserRole.teknisi,
+        ).toMap();
+        db.store.docs['users/u_teknisi_2'] = const AppUser(
+          uid: 'u_teknisi_2',
+          nama: 'Teknisi B',
+          identityNumber: '199001012020011002',
+          email: 'tekb@usu.ac.id',
+          subRole: 'teknisi',
+          role: UserRole.teknisi,
+        ).toMap();
+        db.store.docs['reports/rep_reassign'] = {
+          'reporter_uid': 'u_pelapor',
+          'location_id': 'loc_r101',
+          'category_id': 'cat_ac',
+          'status': 'assigned',
+          'assigned_teknisi_uid': 'u_teknisi',
+          'assigned_teknisi_nama': 'Teknisi A',
+          'foto_sebelum_url': 'photo:before_1',
+          'confirmed_by_reporter': false,
+        };
+
+        await service.updateReportStatus(
+          reportId: 'rep_reassign',
+          actorUid: 'u_admin',
+          newStatus: ReportStatus.assigned,
+          catatan: 'Teknisi A berhalangan',
+          assignedTeknisiUid: 'u_teknisi_2',
+        );
+
+        final afterAssigned = db.store.docs['reports/rep_reassign']!;
+        expect(afterAssigned['status'], 'assigned');
+        expect(afterAssigned['assigned_teknisi_uid'], 'u_teknisi_2');
+        expect(afterAssigned['assigned_teknisi_nama'], 'Teknisi B');
+
+        final log1 = db.store.ops.lastWhere(
+          (o) => o.path.startsWith('reports/rep_reassign/logs/'),
+        );
+        expect(log1.data['status_lama'], 'assigned');
+        expect(log1.data['status_baru'], 'assigned');
+        expect(
+          log1.data['catatan'],
+          'Teknisi dipindahkan dari Teknisi A ke Teknisi B · Teknisi A berhalangan',
+        );
+
+        // Kembalikan dari in_progress -> assigned ke Teknisi A tanpa catatan tambahan.
+        db.store.docs['reports/rep_reassign']!['status'] = 'in_progress';
+        await service.updateReportStatus(
+          reportId: 'rep_reassign',
+          actorUid: 'u_admin',
+          newStatus: ReportStatus.assigned,
+          catatan: '',
+          assignedTeknisiUid: 'u_teknisi',
+        );
+
+        final afterInProgress = db.store.docs['reports/rep_reassign']!;
+        expect(afterInProgress['status'], 'assigned');
+        expect(afterInProgress['assigned_teknisi_uid'], 'u_teknisi');
+        expect(afterInProgress['assigned_teknisi_nama'], 'Teknisi A');
+
+        final log2 = db.store.ops.lastWhere(
+          (o) => o.path.startsWith('reports/rep_reassign/logs/'),
+        );
+        expect(log2.data['status_lama'], 'in_progress');
+        expect(log2.data['status_baru'], 'assigned');
+        expect(
+          log2.data['catatan'],
+          'Teknisi dipindahkan dari Teknisi B ke Teknisi A',
+        );
+      },
+    );
+
+    test(
+      'pemindahan teknisi menolak teknisi sama, non-admin, dan status resolved',
+      () async {
+        db.store.docs['users/u_admin'] = const AppUser(
+          uid: 'u_admin',
+          nama: 'Admin Kampus',
+          identityNumber: '198001012010011001',
+          email: 'admin@usu.ac.id',
+          subRole: 'admin',
+          role: UserRole.admin,
+        ).toMap();
+        db.store.docs['users/u_teknisi_2'] = const AppUser(
+          uid: 'u_teknisi_2',
+          nama: 'Teknisi B',
+          identityNumber: '199001012020011002',
+          email: 'tekb@usu.ac.id',
+          subRole: 'teknisi',
+          role: UserRole.teknisi,
+        ).toMap();
+        db.store.docs['reports/rep_guard'] = {
+          'reporter_uid': 'u_pelapor',
+          'location_id': 'loc_r101',
+          'category_id': 'cat_ac',
+          'status': 'assigned',
+          'assigned_teknisi_uid': 'u_teknisi',
+          'assigned_teknisi_nama': 'Teknisi A',
+          'foto_sebelum_url': 'photo:before_1',
+          'confirmed_by_reporter': false,
+        };
+
+        await expectLater(
+          service.updateReportStatus(
+            reportId: 'rep_guard',
+            actorUid: 'u_admin',
+            newStatus: ReportStatus.assigned,
+            catatan: 'Sama',
+            assignedTeknisiUid: 'u_teknisi',
+          ),
+          throwsA(
+            predicate((e) => e.toString().contains('422 Validasi Gagal')),
+          ),
+        );
+
+        await expectLater(
+          service.updateReportStatus(
+            reportId: 'rep_guard',
+            actorUid: 'u_teknisi',
+            newStatus: ReportStatus.assigned,
+            catatan: 'Teknisi pindah sendiri',
+            assignedTeknisiUid: 'u_teknisi_2',
+          ),
+          throwsA(predicate((e) => e.toString().contains('403 Forbidden'))),
+        );
+
+        await expectLater(
+          service.updateReportStatus(
+            reportId: 'rep_guard',
+            actorUid: 'u_pelapor',
+            newStatus: ReportStatus.assigned,
+            catatan: 'Pelapor pindah',
+            assignedTeknisiUid: 'u_teknisi_2',
+          ),
+          throwsA(predicate((e) => e.toString().contains('403 Forbidden'))),
+        );
+
+        db.store.docs['reports/rep_guard']!['status'] = 'resolved';
+        await expectLater(
+          service.updateReportStatus(
+            reportId: 'rep_guard',
+            actorUid: 'u_admin',
+            newStatus: ReportStatus.assigned,
+            catatan: 'Sudah selesai',
+            assignedTeknisiUid: 'u_teknisi_2',
+          ),
+          throwsA(
+            predicate((e) => e.toString().contains('422 Transisi Ilegal')),
+          ),
         );
       },
     );

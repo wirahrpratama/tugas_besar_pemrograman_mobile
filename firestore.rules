@@ -757,6 +757,20 @@ service cloud.firestore {
                 && newData.assigned_teknisi_nama.size() <= 100
                 && newData.assigned_teknisi_nama
                    == get(userPath(newData.assigned_teknisi_uid)).data.get('nama', ''))
+              || (oldData.status in ['assigned', 'in_progress']
+                && newData.status == 'assigned'
+                && changedKeys().hasOnly([
+                  'status', 'updated_at',
+                  'assigned_teknisi_uid', 'assigned_teknisi_nama'
+                ])
+                && isValidTeknisi(newData.get('assigned_teknisi_uid', null))
+                && newData.assigned_teknisi_uid
+                   != oldData.get('assigned_teknisi_uid', null)
+                && newData.get('assigned_teknisi_nama', null) is string
+                && newData.assigned_teknisi_nama.size() > 0
+                && newData.assigned_teknisi_nama.size() <= 100
+                && newData.assigned_teknisi_nama
+                   == get(userPath(newData.assigned_teknisi_uid)).data.get('nama', ''))
             );
       }
 
@@ -996,6 +1010,21 @@ service cloud.firestore {
               );
         }
 
+        function isAdminReassignLog() {
+          let d = request.resource.data;
+          return roleOf(request.auth.uid) == 'admin'
+              && exists(reportPath())
+              && get(reportPath()).data.status in ['assigned', 'in_progress']
+              && d.status_lama == get(reportPath()).data.status
+              && d.status_baru == 'assigned'
+              && getAfter(reportPath()).data.status == 'assigned'
+              && isValidTeknisi(
+                getAfter(reportPath()).data.get('assigned_teknisi_uid', null)
+              )
+              && getAfter(reportPath()).data.get('assigned_teknisi_uid', null)
+                 != get(reportPath()).data.get('assigned_teknisi_uid', null);
+        }
+
         allow read: if isVerifiedAccount()
             && exists(reportPath())
             && (
@@ -1006,7 +1035,8 @@ service cloud.firestore {
         allow create: if isOwnLog()
             && (isInitialLog()
                 || isStatusChangeLog()
-                || isReporterConfirmationLog());
+                || isReporterConfirmationLog()
+                || isAdminReassignLog());
         allow update, delete: if false;
       }
 

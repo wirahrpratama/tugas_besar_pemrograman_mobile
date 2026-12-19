@@ -1013,6 +1013,7 @@ void main() {
         expect(find.text('Riwayat Pembaruan'), findsNothing);
         expect(find.text('Verifikasi'), findsNothing);
         expect(find.text('Tugaskan Teknisi'), findsNothing);
+        expect(find.text('Pindahkan Teknisi'), findsNothing);
         expect(find.text('Tolak'), findsNothing);
       },
     );
@@ -1080,6 +1081,110 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'admin dapat memindahkan teknisi pada Detail Tiket in_progress tanpa overflow di 360x640 dan log tampil rapi',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        const tekB = AppUser(
+          uid: 'tek-2',
+          nama: 'Teknisi Budi',
+          identityNumber: '199001012020011009',
+          email: 'budi.tek@usu.ac.id',
+          subRole: 'teknisi',
+          role: UserRole.teknisi,
+        );
+        final report = makeTrackingReport(
+          status: ReportStatus.inProgress,
+          assignedTeknisiUid: trackingTeknisiUser.uid,
+          assignedTeknisiNama: trackingTeknisiUser.nama,
+        );
+        final repo = FakeTrackingRepository(
+          initialReport: report,
+          initialTechnicians: const [trackingTeknisiUser, tekB],
+          initialLogs: [
+            ReportLog(
+              id: 'log-reassign',
+              actorUid: trackingAdminUser.uid,
+              actorNama: trackingAdminUser.nama,
+              actorRole: UserRole.admin,
+              statusLama: ReportStatus.inProgress,
+              statusBaru: ReportStatus.assigned,
+              catatan:
+                  'Teknisi dipindahkan dari Teknisi Lama ke Teknisi Lapangan',
+              createdAt: DateTime(2026, 12, 4, 10, 0),
+            ),
+          ],
+        );
+        final service = FakeTrackingService();
+
+        await pumpTracking(
+          tester,
+          report: report,
+          user: trackingAdminUser,
+          repo: repo,
+          service: service,
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        await tester.scrollUntilVisible(
+          find.text('Teknisi Dipindahkan'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Teknisi Dipindahkan'), findsOneWidget);
+
+        await tester.scrollUntilVisible(
+          find.text('Pindahkan Teknisi'),
+          -200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(find.text('Pindahkan Teknisi'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Pindahkan Teknisi'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('Teknisi saat ini: ${trackingTeknisiUser.nama}'),
+          findsOneWidget,
+        );
+        expect(
+          find.widgetWithText(ListTile, trackingTeknisiUser.nama),
+          findsNothing,
+        );
+        await tester.tap(find.widgetWithText(ListTile, 'Teknisi Budi'));
+        await tester.pump();
+        await tester.enterText(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(TextField),
+          ),
+          'Teknisi utama sedang tugas di gedung lain',
+        );
+        await tester.pump();
+        await tester.tap(find.text('Pindahkan'));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(service.statusUpdateCalls, hasLength(1));
+        expect(
+          service.statusUpdateCalls.single.newStatus,
+          ReportStatus.assigned,
+        );
+        expect(
+          service.statusUpdateCalls.single.assignedTeknisiUid,
+          'tek-2',
+        );
+        expect(
+          service.statusUpdateCalls.single.catatan,
+          'Teknisi utama sedang tugas di gedung lain',
+        );
       },
     );
   });

@@ -234,7 +234,9 @@ class _TrackingReportBody extends StatelessWidget {
     final showsAdminActions =
         isAdmin &&
         (currentReport.status == ReportStatus.reported ||
-            currentReport.status == ReportStatus.verified);
+            currentReport.status == ReportStatus.verified ||
+            currentReport.status == ReportStatus.assigned ||
+            currentReport.status == ReportStatus.inProgress);
 
     return StreamBuilder<List<ReportLog>>(
       stream: logsStream,

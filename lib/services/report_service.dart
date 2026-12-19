@@ -55,8 +55,9 @@ class ReportService {
   }
 
   /// Validasi State Machine sesuai Slide Opsi 5:
-  /// reported -> verified -> assigned -> in_progress -> resolved
-  /// serta resolved -> in_progress (hanya lewat [confirmResolution]).
+  /// reported -> verified -> assigned -> in_progress -> resolved,
+  /// serta pemindahan teknisi (assigned / in_progress -> assigned oleh admin)
+  /// dan resolved -> in_progress (hanya lewat [confirmResolution]).
   static bool isValidTransition(ReportStatus current, ReportStatus next) {
     if (current == ReportStatus.reported && next == ReportStatus.cancelled) {
       return true;
@@ -72,9 +73,9 @@ class ReportService {
       case ReportStatus.verified:
         return next == ReportStatus.assigned;
       case ReportStatus.assigned:
-        return next == ReportStatus.inProgress;
+        return next == ReportStatus.inProgress || next == ReportStatus.assigned;
       case ReportStatus.inProgress:
-        return next == ReportStatus.resolved;
+        return next == ReportStatus.resolved || next == ReportStatus.assigned;
       case ReportStatus.resolved:
         return next == ReportStatus.inProgress;
       case ReportStatus.rejected:
@@ -483,10 +484,11 @@ class ReportService {
   }) async {
     final reportRef = _db.collection('reports').doc(reportId);
     final actorRef = _db.collection('users').doc(actorUid);
+    final trimmedTeknisiUid = assignedTeknisiUid?.trim();
     final hasTeknisiUid =
-        assignedTeknisiUid != null && assignedTeknisiUid.isNotEmpty;
+        trimmedTeknisiUid != null && trimmedTeknisiUid.isNotEmpty;
     final teknisiRef = hasTeknisiUid
-        ? _db.collection('users').doc(assignedTeknisiUid)
+        ? _db.collection('users').doc(trimmedTeknisiUid)
         : null;
 
     await _db.runTransaction((transaction) async {
@@ -573,11 +575,21 @@ class ReportService {
         );
       }
 
+      final isReassignment =
+          newStatus == ReportStatus.assigned &&
+          (currentStatus == ReportStatus.assigned ||
+              currentStatus == ReportStatus.inProgress);
+
       String? teknisiNama;
       if (newStatus == ReportStatus.assigned) {
         if (!hasTeknisiUid) {
           throw Exception(
             '422 Validasi Gagal: Wajib memilih Teknisi saat mengubah status ke Assigned.',
+          );
+        }
+        if (isReassignment && currentAssignedUid == trimmedTeknisiUid) {
+          throw Exception(
+            '422 Validasi Gagal: Pilih teknisi lain untuk memindahkan tugas.',
           );
         }
         final teknisiData = teknisiSnap?.data();
@@ -595,7 +607,7 @@ class ReportService {
             '422 Validasi Gagal: Pengguna yang dipilih bukan berperan Teknisi.',
           );
         }
-        final teknisi = AppUser.fromMap(assignedTeknisiUid, teknisiData);
+        final teknisi = AppUser.fromMap(trimmedTeknisiUid, teknisiData);
         if (teknisi.nama.trim().isEmpty) {
           throw Exception(
             '422 Validasi Gagal: Profil teknisi belum lengkap (nama kosong).',
@@ -652,7 +664,7 @@ class ReportService {
       };
 
       if (newStatus == ReportStatus.assigned) {
-        updates['assigned_teknisi_uid'] = assignedTeknisiUid;
+        updates['assigned_teknisi_uid'] = trimmedTeknisiUid;
         updates['assigned_teknisi_nama'] = teknisiNama;
       }
 
@@ -670,6 +682,21 @@ class ReportService {
         transaction.delete(lockToDelete);
       }
 
+      var effectiveCatatan = trimmedCatatan;
+      if (isReassignment && teknisiNama != null) {
+        final rawPrevNama =
+            (data['assigned_teknisi_nama'] ?? '').toString().trim();
+        final prevNama =
+            rawPrevNama.isEmpty ? 'teknisi sebelumnya' : rawPrevNama;
+        final baseNote = 'Teknisi dipindahkan dari $prevNama ke $teknisiNama';
+        final combined = trimmedCatatan.isEmpty
+            ? baseNote
+            : '$baseNote · $trimmedCatatan';
+        effectiveCatatan = combined.length <= 500
+            ? combined
+            : '${combined.substring(0, 497)}...';
+      }
+
       final logRef = reportRef.collection('logs').doc();
       transaction.set(logRef, {
         'actor_uid': actorUid,
@@ -677,7 +704,7 @@ class ReportService {
         'actor_role': actor.role.name,
         'status_lama': currentStatus.value,
         'status_baru': newStatus.value,
-        'catatan': trimmedCatatan,
+        'catatan': effectiveCatatan,
         'created_at': FieldValue.serverTimestamp(),
       });
     });

@@ -154,7 +154,8 @@ class _AdminTicketInfoCardState extends State<AdminTicketInfoCard> {
   }
 }
 
-/// Kartu tindak lanjut Admin (Verifikasi, Tugaskan Teknisi, Tolak) pada Detail Tiket.
+/// Kartu tindak lanjut Admin (Verifikasi, Tugaskan/Pindahkan Teknisi, Tolak)
+/// pada Detail Tiket.
 class AdminReportActionsCard extends StatelessWidget {
   const AdminReportActionsCard({
     super.key,
@@ -168,6 +169,12 @@ class AdminReportActionsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isReassignable =
+        report.status == ReportStatus.assigned ||
+        report.status == ReportStatus.inProgress;
+    final subtitle = isReassignable
+        ? 'Pindahkan penugasan tiket ini ke teknisi lain bila diperlukan.'
+        : 'Verifikasi laporan masuk atau tugaskan teknisi untuk penanganan.';
     return Card(
       child: Padding(
         padding: AppSpacing.paddingAllLg,
@@ -183,7 +190,7 @@ class AdminReportActionsCard extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              'Verifikasi laporan masuk atau tugaskan teknisi untuk penanganan.',
+              subtitle,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: AppColors.muted,
               ),

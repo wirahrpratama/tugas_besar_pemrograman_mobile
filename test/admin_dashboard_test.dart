@@ -570,6 +570,144 @@ void main() {
       expect(find.text('Riwayat Pembaruan'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'admin dapat memindahkan tugas dari teknisi A ke teknisi B dengan alasan',
+    (tester) async {
+      const tekA = AppUser(
+        uid: 'tek-a',
+        nama: 'Teknisi A',
+        identityNumber: '199001012020011001',
+        email: 'teka@usu.ac.id',
+        subRole: 'teknisi',
+        role: UserRole.teknisi,
+      );
+      const tekB = AppUser(
+        uid: 'tek-b',
+        nama: 'Teknisi B',
+        identityNumber: '199001012020011002',
+        email: 'tekb@usu.ac.id',
+        subRole: 'teknisi',
+        role: UserRole.teknisi,
+      );
+      final report = _report(
+        'TKT-REASSIGN',
+        'tinggi',
+        status: ReportStatus.assigned,
+        assignedTeknisiUid: 'tek-a',
+        assignedTeknisiNama: 'Teknisi A',
+      );
+      final repository = _FakeReportRepository([report], users: [tekA, tekB]);
+      final reportService = _FakeReportService();
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            Provider<ReportRepository>.value(value: repository),
+            Provider<ReportService>.value(value: reportService),
+          ],
+          child: const MaterialApp(home: AdminDashboard(user: _admin)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(find.text('TKT-REASSIGN'), 200);
+      await tester.tap(find.text('TKT-REASSIGN'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Pindahkan Teknisi'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pindahkan Teknisi'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Teknisi saat ini: Teknisi A'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Teknisi A'), findsNothing);
+      expect(find.widgetWithText(ListTile, 'Teknisi B'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(ListTile, 'Teknisi B'));
+      await tester.pump();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        'Teknisi A sedang mengerjakan tugas mendesak lain.',
+      );
+      await tester.pump();
+      await tester.tap(find.text('Pindahkan'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(reportService.calls, [
+        (
+          reportId: 'TKT-REASSIGN',
+          actorUid: 'admin-1',
+          newStatus: ReportStatus.assigned,
+          catatan: 'Teknisi A sedang mengerjakan tugas mendesak lain.',
+          assignedTeknisiUid: 'tek-b',
+        ),
+      ]);
+      expect(
+        find.text('Tugas TKT-REASSIGN dipindahkan ke Teknisi B.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'admin memindahkan tiket in_progress menampilkan pesan saat tidak ada teknisi lain',
+    (tester) async {
+      const tekA = AppUser(
+        uid: 'tek-a',
+        nama: 'Teknisi A',
+        identityNumber: '199001012020011001',
+        email: 'teka@usu.ac.id',
+        subRole: 'teknisi',
+        role: UserRole.teknisi,
+      );
+      final report = _report(
+        'TKT-SOLO-TEK',
+        'sedang',
+        status: ReportStatus.inProgress,
+        assignedTeknisiUid: 'tek-a',
+        assignedTeknisiNama: 'Teknisi A',
+      );
+      final repository = _FakeReportRepository([report], users: [tekA]);
+      final reportService = _FakeReportService();
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            Provider<ReportRepository>.value(value: repository),
+            Provider<ReportService>.value(value: reportService),
+          ],
+          child: const MaterialApp(home: AdminDashboard(user: _admin)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(find.text('TKT-SOLO-TEK'), 200);
+      await tester.tap(find.text('TKT-SOLO-TEK'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Pindahkan Teknisi'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pindahkan Teknisi'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Tidak ada teknisi lain yang tersedia.'),
+        findsOneWidget,
+      );
+      final submitButton = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Pindahkan'),
+      );
+      expect(submitButton.onPressed, isNull);
+      await tester.tap(find.text('Batal'));
+      await tester.pumpAndSettle();
+      expect(reportService.calls, isEmpty);
+    },
+  );
 }
 
 const _admin = AppUser(
@@ -591,6 +729,8 @@ Report _report(
   String fotoSebelumUrl = '',
   String? fotoSesudahUrl,
   String reporterName = 'Pelapor',
+  String? assignedTeknisiUid,
+  String? assignedTeknisiNama,
 }) => Report(
   id: ticketNumber,
   ticketNumber: ticketNumber,
@@ -610,6 +750,8 @@ Report _report(
   fotoSebelumUrl: fotoSebelumUrl,
   fotoSesudahUrl: fotoSesudahUrl,
   status: status,
+  assignedTeknisiUid: assignedTeknisiUid,
+  assignedTeknisiNama: assignedTeknisiNama,
   upvotesCount: 1,
   supporterUids: const ['reporter-1'],
   confirmedByReporter: confirmed,
@@ -802,6 +944,10 @@ class _FakeReportRepository implements ReportRepository {
 
   @override
   Future<CampusLocation?> getLocationById(String locationId) async => location;
+
+  @override
+  Future<List<AppUser>> listTeknisi() async =>
+      users.where((user) => user.role == UserRole.teknisi).toList();
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

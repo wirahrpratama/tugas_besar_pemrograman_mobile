@@ -169,18 +169,21 @@ class FakeTrackingRepository implements ReportRepository {
     List<ReportLog> initialLogs = const [],
     ReportFeedback? initialFeedback,
     List<ReportChatMessage> initialMessages = const [],
+    List<AppUser> initialTechnicians = const [],
     CampusLocation? initialLocation,
     this.reporterNameOverride,
   }) : report = initialReport,
        logs = initialLogs,
        feedback = initialFeedback,
        messages = initialMessages,
+       technicians = initialTechnicians,
        location = initialLocation;
 
   Report? report;
   List<ReportLog> logs;
   ReportFeedback? feedback;
   List<ReportChatMessage> messages;
+  List<AppUser> technicians;
   CampusLocation? location;
   String? reporterNameOverride;
 
@@ -303,6 +306,9 @@ class FakeTrackingRepository implements ReportRepository {
     if (inline.isNotEmpty) return inline;
     return reporterNameOverride;
   }
+
+  @override
+  Future<List<AppUser>> listTeknisi() async => technicians;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
